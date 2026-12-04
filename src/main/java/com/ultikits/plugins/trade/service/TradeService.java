@@ -183,10 +183,12 @@ public class TradeService {
         // staked item on the server (UltiKits/UltiTrade#34).
         for (TradeSession session : activeSessions.values()) {
             try {
+                Text reason = tradeText.text("cancel_reason_shutdown");
                 if (managedWindows.containsKey(session.getSessionId())) {
                     finishTrade(session, TradeSession.TradeState.CANCELLED);
+                    recordCancellation(session, reason);
                 } else {
-                    cancelTrade(session, tradeText.text("cancel_reason_shutdown"));
+                    cancelTrade(session, reason);
                 }
             } catch (RuntimeException e) {
                 // A handler whose only job is to stop one failure costing the other trades their items
@@ -1471,6 +1473,10 @@ public class TradeService {
         }
         finishTrade(session, stakeTransfers.values().stream().anyMatch(transfer -> transfer.session == session)
                 ? TradeSession.TradeState.CANCELLING : TradeSession.TradeState.CANCELLED);
+        recordCancellation(session, reason);
+    }
+
+    private void recordCancellation(TradeSession session, Text reason) {
         for (UUID participant : Arrays.asList(session.getPlayer1(), session.getPlayer2())) {
             Player player = Bukkit.getPlayer(participant);
             if (player != null) {
@@ -1600,13 +1606,15 @@ public class TradeService {
             return;
         }
         try {
-            if (persistReturn(transfer) == ReturnOutcome.STORED) {
-                logSavedReturn(transfer.expected, summarize(items));
-            } else {
-                reportStake(transfer, items, "unloaded contents not verified in storage", null);
+            switch (persistReturn(transfer)) {
+                case STORED -> logSavedReturn(transfer.expected, summarize(items));
+                case NOT_WRITTEN -> reportStake(transfer, items, "unloaded contents not written", null);
+                case UNRESOLVED -> reportStake(transfer, items,
+                        "unloaded contents return outcome unknown; verify storage before redelivering", null);
             }
         } catch (RuntimeException failure) {
-            reportStake(transfer, items, "unloaded contents not verified in storage", failure);
+            reportStake(transfer, items,
+                    "unloaded contents return outcome unknown; verify storage before redelivering", failure);
         }
     }
 

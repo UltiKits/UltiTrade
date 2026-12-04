@@ -273,6 +273,57 @@ class TradeReviewWindowTest {
     }
 
     @Test
+    void editingAnItemClearsTheOtherConfirmationAndLocksBothButtons(ServerMock server) throws Exception {
+        Fixture fixture = startTrade(server, 0);
+        var first = fixture.first();
+        var second = fixture.second();
+        var trade = fixture.trade();
+        var originalOffer = trade.offerConfirmation();
+        assertThat(trade.acceptsConfirmation(originalOffer)).isTrue();
+        clickMainConfirm(server, second);
+        fixture.time().advanceTicks(3);
+        assertThat(trade.isConfirmed(second.getUniqueId())).isTrue();
+
+        var view = first.getOpenInventory();
+        var ingot = new ItemStack(Material.GOLD_INGOT);
+        view.setCursor(ingot.clone());
+        server.getPluginManager().callEvent(new InventoryClickEvent(view, InventoryType.SlotType.CONTAINER,
+                TradeGUI.YOUR_SLOTS[1], ClickType.LEFT, InventoryAction.PLACE_ALL));
+        fixture.time().advanceTicks(3);
+
+        assertThat(view.getCursor().getType()).isEqualTo(Material.AIR);
+        assertThat(trade.snapshotStake(first.getUniqueId())).containsExactly(DIAMONDS, ingot);
+        assertThat(trade.isConfirmed(second.getUniqueId())).isFalse();
+        assertThat(trade.matchesOffer(originalOffer)).isFalse();
+        assertThat(trade.confirmationSecondsRemaining()).isEqualTo(3);
+
+        fixture.clock().addAndGet(Duration.ofMillis(2999).toNanos());
+        fixture.time().advanceTicks(3);
+        for (var player : List.of(first, second)) {
+            assertThat(player.getOpenInventory().getItem(TradeGUI.CONFIRM_SLOT).getType())
+                    .isEqualTo(Material.GRAY_CONCRETE);
+            clickMainConfirm(server, player);
+        }
+        fixture.time().advanceTicks(3);
+        assertThat(trade.isConfirmed(first.getUniqueId())).isFalse();
+        assertThat(trade.isConfirmed(second.getUniqueId())).isFalse();
+        assertThat(trade.getState()).isEqualTo(TradeSession.TradeState.TRADING);
+
+        fixture.clock().addAndGet(Duration.ofMillis(1).toNanos());
+        fixture.time().advanceTicks(3);
+        assertThat(view.getItem(TradeGUI.CONFIRM_SLOT).getType()).isNotEqualTo(Material.GRAY_CONCRETE);
+        server.getPluginManager().callEvent(new InventoryClickEvent(view, InventoryType.SlotType.CONTAINER,
+                TradeGUI.CONFIRM_SLOT, ClickType.RIGHT, InventoryAction.PICKUP_HALF));
+        fixture.time().advanceTicks(3);
+        assertThat(trade.isConfirmed(first.getUniqueId())).isTrue();
+        assertThat(trade.getState()).isEqualTo(TradeSession.TradeState.TRADING);
+        server.getPluginManager().callEvent(new InventoryClickEvent(second.getOpenInventory(),
+                InventoryType.SlotType.CONTAINER, TradeGUI.CONFIRM_SLOT, ClickType.RIGHT, InventoryAction.PICKUP_HALF));
+        fixture.time().advanceTicks(5);
+        assertThat(trade.getState()).isEqualTo(TradeSession.TradeState.COMPLETED);
+    }
+
+    @Test
     void bothPerspectivesAndTheReadOnlyReviewDisplayTheOriginalOffer(ServerMock server) throws Exception {
         Fixture fixture = startTrade(server);
         var offer = new ItemStack(Material.DIAMOND_SWORD);
@@ -513,6 +564,10 @@ class TradeReviewWindowTest {
     }
 
     private Fixture startTrade(ServerMock server) throws Exception {
+        return startTrade(server, 1);
+    }
+
+    private Fixture startTrade(ServerMock server, int experience) throws Exception {
         var clock = new AtomicLong(System.nanoTime());
         UltiTradeTestHelper.setField(trades, "nanoTime", (LongSupplier) clock::get);
         var first = server.addPlayer();
@@ -524,7 +579,7 @@ class TradeReviewWindowTest {
         assertThat(trade).isNotNull();
         offer(server, first, DIAMONDS);
         offer(server, second, EMERALDS);
-        trade.setExp(first.getUniqueId(), 1);
+        trade.setExp(first.getUniqueId(), experience);
         clock.addAndGet(Duration.ofSeconds(4).toNanos());
         time.advanceTicks(5);
         return new Fixture(first, second, trade, time, clock);
@@ -540,6 +595,11 @@ class TradeReviewWindowTest {
     private static void acceptReview(ServerMock server, PlayerMock player) {
         server.getPluginManager().callEvent(new InventoryClickEvent(player.getOpenInventory(),
                 InventoryType.SlotType.CONTAINER, TradeConfirmPage.CONFIRM_SLOT, ClickType.LEFT, InventoryAction.PICKUP_ALL));
+    }
+
+    private static void clickMainConfirm(ServerMock server, PlayerMock player) {
+        server.getPluginManager().callEvent(new InventoryClickEvent(player.getOpenInventory(),
+                InventoryType.SlotType.CONTAINER, TradeGUI.CONFIRM_SLOT, ClickType.LEFT, InventoryAction.PICKUP_ALL));
     }
 
     private static String reviewMarker(Inventory inventory) {

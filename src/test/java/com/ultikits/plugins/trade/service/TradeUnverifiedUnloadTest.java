@@ -24,6 +24,7 @@ import org.bukkit.inventory.ItemStack;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockbukkit.mockbukkit.ServerMock;
 import org.mockbukkit.mockbukkit.entity.PlayerMock;
 
@@ -201,6 +202,27 @@ class TradeUnverifiedUnloadTest {
             assertThat(row.getId()).isEqualTo(fixture.sourceId());
             assertThat(TradeService.deserializeStacks(row.getItems())).containsExactly(fixture.stack());
         });
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void unloadDiagnosticDistinguishesKnownMissingWriteFromUnknownOutcome(boolean readable, ServerMock server)
+            throws Exception {
+        var fixture = openTrade(server);
+        var fault = new StoreFault(fixture, false);
+        fault.readable.set(readable);
+        UltiTradeTestHelper.setField(trades, "localPendingStore", true);
+        server.getPlayerList().disconnectPlayer(fixture.owner());
+        assertThat(server.getPlayer(fixture.owner().getUniqueId())).isNull();
+        assertThat(fixture.trade().snapshotStake(fixture.owner().getUniqueId())).containsExactly(fixture.stack());
+
+        var errors = unregister(fixture);
+
+        verify(fault.operator, times(1)).insert(any(PendingStakeReturn.class));
+        assertThat(fixture.storage().getById(fixture.sourceId())).isNull();
+        assertThat(errors).singleElement().satisfies(message -> assertThat(message)
+                .contains(readable ? "unloaded contents not written" : "unloaded contents return outcome unknown",
+                        fixture.sourceId(), TradeService.serializeStacks(List.of(fixture.stack()))));
     }
 
     private record Fixture(PlayerMock partner, PlayerMock owner, TestTime time, TradeSession trade, ItemStack stack,

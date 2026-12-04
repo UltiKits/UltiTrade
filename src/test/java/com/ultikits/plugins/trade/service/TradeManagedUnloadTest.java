@@ -4,6 +4,7 @@ import com.ultikits.plugins.trade.UltiTrade;
 import com.ultikits.plugins.trade.UltiTradeTestHelper;
 import com.ultikits.plugins.trade.config.TradeConfig;
 import com.ultikits.plugins.trade.entity.PendingStakeReturn;
+import com.ultikits.plugins.trade.entity.TradeLogData;
 import com.ultikits.plugins.trade.entity.TradeSession;
 import com.ultikits.plugins.trade.gui.TradeConfirmPage;
 import com.ultikits.plugins.trade.gui.TradeGUI;
@@ -24,7 +25,9 @@ import org.mockbukkit.mockbukkit.ServerMock;
 import org.mockbukkit.mockbukkit.entity.PlayerMock;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
@@ -72,6 +75,8 @@ class TradeManagedUnloadTest {
 
         var manager = ((UltiTools) server.getPluginManager().getPlugin("UltiTools")).getPluginManager();
         var module = manager.getPluginList().stream().filter(UltiTrade.class::isInstance).findFirst().orElseThrow();
+        var audit = module.getDataOperator(TradeLogData.class);
+        var shutdownReason = trades.getText().log(trades.getText().text("cancel_reason_shutdown"));
         var operator = module.getDataOperator(PendingStakeReturn.class);
         var buyer = server.addPlayer("StillHere");
         var offline = server.addPlayer("WentOffline");
@@ -114,6 +119,18 @@ class TradeManagedUnloadTest {
         assertThat(partner.getOpenInventory()).isNotSameAs(partnerReview);
         assertThat(owner.getOpenInventory().getTopInventory()).isNull();
         assertThat(partner.getOpenInventory().getTopInventory()).isNull();
+        assertThat(audit.getAll()).filteredOn(row -> row.getTradeId().equals(trade.getSessionId().toString()))
+                .singleElement().satisfies(row -> {
+                    assertThat(row.getStatus()).isEqualTo("CANCELLED");
+                    assertThat(row.getCancelReason()).isEqualTo(shutdownReason);
+                });
+        for (var player : List.of(owner, partner)) {
+            var messages = new ArrayList<String>();
+            for (String message; (message = player.nextMessage()) != null;) {
+                messages.add(message);
+            }
+            assertThat(messages).filteredOn(message -> message.contains(shutdownReason)).hasSize(1);
+        }
         assertThat(reads.get()).isEqualTo(3);
         verify(unreliable, times(1)).insert(any(PendingStakeReturn.class));
         assertThat(operator.getAll()).singleElement().satisfies(entry -> {

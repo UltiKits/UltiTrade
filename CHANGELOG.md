@@ -47,6 +47,9 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   an uncertain pending-return write does not discard the only physical copy; and a failure after
   successful payment no longer sends the purchased items back to the seller.
 - 修复三个 6.x 押注缺陷：反复取消或超时扫描不再重复返还；写入结果不明时不丢弃唯一的实物副本；付款成功后出错不再把货退给卖方。
+- As in 6.x, shutdown and unload notify online participants of cancellation and record it when trade
+  logging is enabled. Return diagnostics distinguish confirmed missing writes from uncertain outcomes.
+  与 6.x 一样，停服或卸载时会通知在线参与者交易已取消，并在开启审计日志时记录取消。待退日志区分确定未写与结果不明。
 
 ### Known limitations
 
