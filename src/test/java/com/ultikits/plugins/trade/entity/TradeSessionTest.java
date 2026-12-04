@@ -415,6 +415,8 @@ class TradeSessionTest {
                     .containsExactly(
                             TradeSession.TradeState.TRADING,
                             TradeSession.TradeState.CONFIRMED,
+                            TradeSession.TradeState.SETTLING,
+                            TradeSession.TradeState.CANCELLING,
                             TradeSession.TradeState.COMPLETED,
                             TradeSession.TradeState.CANCELLED
                     );

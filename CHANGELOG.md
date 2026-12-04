@@ -5,6 +5,15 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 本文件记录本项目的所有重要更改，格式基于 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)。
 
+## [Unreleased]
+
+### Fixed
+
+- Fixed three 6.x escrow defects: repeated cancellation or timeout no longer returns a stake twice;
+  an uncertain pending-return write no longer clears the offline owner's stake; and a failure after
+  successful payment no longer sends the purchased items back to the seller.
+- 修复三个 6.x 押注缺陷：反复取消或超时扫描不再重复返还；待返还记录写入结果不明时不清空离线方押物；付款成功后出错不再把货退给卖方。
+
 ## [2.1.0] - 2026-11-09
 
 ### Added

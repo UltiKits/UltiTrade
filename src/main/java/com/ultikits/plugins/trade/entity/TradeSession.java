@@ -1,6 +1,10 @@
 package com.ultikits.plugins.trade.entity;
 
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -28,6 +32,7 @@ public class TradeSession {
     // Items offered by each player
     private final Map<Integer, ItemStack> player1Items = new HashMap<>();
     private final Map<Integer, ItemStack> player2Items = new HashMap<>();
+    private final Map<UUID, Map<Integer, ItemStack>> finalOffers = new HashMap<>();
     
     // Money offered by each player
     private double player1Money = 0;
@@ -135,11 +140,32 @@ public class TradeSession {
     }
     
     public Map<Integer, ItemStack> getPlayerItems(UUID player) {
-        return player.equals(player1) ? player1Items : player2Items;
+        Map<Integer, ItemStack> finalOffer = finalOffers.get(player);
+        return finalOffer == null ? ownedItems(player) : finalOffer;
     }
     
     public Map<Integer, ItemStack> getOtherPlayerItems(UUID player) {
-        return player.equals(player1) ? player2Items : player1Items;
+        return getPlayerItems(getOtherPlayer(player));
+    }
+
+    public List<ItemStack> takeStake(UUID player) {
+        Map<Integer, ItemStack> owned = ownedItems(player);
+        Map<Integer, ItemStack> audit = new LinkedHashMap<>();
+        owned.forEach((slot, item) -> audit.put(slot, item.clone()));
+        List<ItemStack> stake = new ArrayList<>(owned.values());
+        finalOffers.putIfAbsent(player, Collections.unmodifiableMap(audit));
+        owned.clear();
+        return stake;
+    }
+
+    public List<ItemStack> snapshotStake(UUID player) {
+        List<ItemStack> snapshot = new ArrayList<>();
+        new LinkedHashMap<>(ownedItems(player)).values().forEach(item -> snapshot.add(item.clone()));
+        return snapshot;
+    }
+
+    private Map<Integer, ItemStack> ownedItems(UUID player) {
+        return player.equals(player1) ? player1Items : player2Items;
     }
     
     // Money management
@@ -237,6 +263,8 @@ public class TradeSession {
     public enum TradeState {
         TRADING,
         CONFIRMED,
+        SETTLING,
+        CANCELLING,
         COMPLETED,
         CANCELLED
     }
