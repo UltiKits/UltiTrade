@@ -46,6 +46,13 @@ class TradeExperienceTwoWaySettlementTest {
 
     private TradeService service;
 
+    /**
+     * Monotonic clock shared by the service and the sessions built here, so a test can wait out the
+     * three-second confirmation lock after an offer change instead of sleeping.
+     */
+    private final java.util.concurrent.atomic.AtomicLong clock =
+            new java.util.concurrent.atomic.AtomicLong(System.nanoTime());
+
     @BeforeEach
     void setUp() throws Exception {
         UltiTradeTestHelper.setUp();
@@ -61,6 +68,7 @@ class TradeExperienceTwoWaySettlementTest {
         UltiTradeTestHelper.setField(service, "plugin", plugin);
         UltiTradeTestHelper.setField(service, "config", config);
         UltiTradeTestHelper.setField(service, "logService", mock(TradeLogService.class));
+        UltiTradeTestHelper.setField(service, "nanoTime", (java.util.function.LongSupplier) clock::get);
     }
 
     @AfterEach
@@ -107,7 +115,7 @@ class TradeExperienceTwoWaySettlementTest {
         UUID bId = b.getUniqueId();
         doReturn(a).when(Bukkit.getServer()).getPlayer(aId);
         doReturn(b).when(Bukkit.getServer()).getPlayer(bId);
-        TradeSession session = new TradeSession(a, b);
+        TradeSession session = new TradeSession(a, b, 0, clock::get);
         session.setExp(a.getUniqueId(), 200_000_000);
         session.setExp(b.getUniqueId(), 100);
         Map<UUID, TradeSession> active = UltiTradeTestHelper.getField(service, "activeSessions");
@@ -132,7 +140,7 @@ class TradeExperienceTwoWaySettlementTest {
         UUID bId = b.getUniqueId();
         doReturn(a).when(Bukkit.getServer()).getPlayer(aId);
         doReturn(b).when(Bukkit.getServer()).getPlayer(bId);
-        TradeSession session = new TradeSession(a, b);
+        TradeSession session = new TradeSession(a, b, 0, clock::get);
         session.setExp(aId, expA);
         session.setExp(bId, expB);
         Map<UUID, TradeSession> active = UltiTradeTestHelper.getField(service, "activeSessions");
@@ -149,6 +157,7 @@ class TradeExperienceTwoWaySettlementTest {
         Player a = experiencePlayer("A", 21_000);
         Player b = experiencePlayer("B", 21_000);
         openTrade(a, b, 1_500_000_000, 1_500_000_000);
+        clock.addAndGet(java.util.concurrent.TimeUnit.SECONDS.toNanos(3));
 
         service.confirmTrade(a);
 

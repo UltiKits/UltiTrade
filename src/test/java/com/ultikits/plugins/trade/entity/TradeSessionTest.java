@@ -6,6 +6,8 @@ import org.junit.jupiter.api.*;
 
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -19,6 +21,9 @@ class TradeSessionTest {
     private UUID uuid2;
     private TradeSession session;
 
+    /** Monotonic clock of the session under test, so a test can wait out the confirmation lock. */
+    private final AtomicLong clock = new AtomicLong();
+
     @BeforeEach
     void setUp() {
         uuid1 = UUID.randomUUID();
@@ -28,7 +33,7 @@ class TradeSessionTest {
         when(player1.getUniqueId()).thenReturn(uuid1);
         when(player2.getUniqueId()).thenReturn(uuid2);
 
-        session = new TradeSession(player1, player2);
+        session = new TradeSession(player1, player2, 0, clock::get);
     }
 
     @Nested
@@ -248,8 +253,9 @@ class TradeSessionTest {
         @DisplayName("re-entering the same amount keeps both confirmations and the offer's revision")
         void sameMoneyChangesNothing() {
             session.setMoney(uuid1, 100.0);
-            session.setConfirmed(uuid1, true);
-            session.setConfirmed(uuid2, true);
+            clock.addAndGet(TimeUnit.SECONDS.toNanos(3)); // the lock after an offer change has run out
+            assertThat(session.setConfirmed(uuid1, true)).isTrue();
+            assertThat(session.setConfirmed(uuid2, true)).isTrue();
             int revision = session.getRevision();
 
             session.setMoney(uuid1, 100.0);
@@ -263,8 +269,9 @@ class TradeSessionTest {
         @DisplayName("re-entering the same experience keeps both confirmations and the offer's revision")
         void sameExpChangesNothing() {
             session.setExp(uuid2, 30);
-            session.setConfirmed(uuid1, true);
-            session.setConfirmed(uuid2, true);
+            clock.addAndGet(TimeUnit.SECONDS.toNanos(3)); // the lock after an offer change has run out
+            assertThat(session.setConfirmed(uuid1, true)).isTrue();
+            assertThat(session.setConfirmed(uuid2, true)).isTrue();
             int revision = session.getRevision();
 
             session.setExp(uuid2, 30);

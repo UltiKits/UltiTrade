@@ -7,6 +7,19 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- Confirming a trade now waits for a three-second lock that starts whenever either player really
+  changes the offer (an item, an amount of money, or experience). A click on Confirm inside that
+  window confirms nothing and replies how many seconds are left, so neither player can confirm an
+  offer the other one has not seen yet; the trade itself stays open and editable throughout.
+  Re-entering the same amount, clicking an empty slot with an empty hand, and opening or cancelling
+  the amount prompt do not start the lock. A configuration reload still voids confirmations already
+  given (they may have covered the old terms) but does not start the lock.
+  确认交易现在要等一段三秒锁：只要任一方真正改动报价（物品、金币或经验）就重新开始计时。锁内的确认点击不产生确认，
+  并会告知还需等待几秒，这样双方不会确认对方还没看到的新报价；锁内交易照常可编辑、可取消。重复输入相同数额、空手点空格、
+  打开或取消数额输入都不会重启锁。配置重载仍会作废已给出的确认，但不启动这段锁。
+
 ### Fixed
 
 - Fixed three 6.x escrow defects: repeated cancellation or timeout no longer returns a stake twice;

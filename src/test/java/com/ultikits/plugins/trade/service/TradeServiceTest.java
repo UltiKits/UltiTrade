@@ -42,6 +42,28 @@ class TradeServiceTest {
     private UUID uuid1;
     private UUID uuid2;
 
+    /** Monotonic clock shared by the service and the sessions built below, so a test can pass a lock. */
+    private final java.util.concurrent.atomic.AtomicLong confirmationClock =
+            new java.util.concurrent.atomic.AtomicLong();
+
+    /**
+     * Registers a running trade between player1 and player2 whose lifetimes (the open-window deadline
+     * and the three-second confirmation lock) are read from {@link #confirmationClock}.
+     */
+    private TradeSession sessionWithConfirmationClock() throws Exception {
+        UltiTradeTestHelper.setField(service, "nanoTime",
+                (java.util.function.LongSupplier) confirmationClock::get);
+        TradeSession session = new TradeSession(player1, player2, 0, confirmationClock::get);
+        @SuppressWarnings("unchecked")
+        Map<UUID, TradeSession> activeSessions = UltiTradeTestHelper.getField(service, "activeSessions");
+        @SuppressWarnings("unchecked")
+        Map<UUID, UUID> playerSessionMap = UltiTradeTestHelper.getField(service, "playerSessionMap");
+        activeSessions.put(session.getSessionId(), session);
+        playerSessionMap.put(uuid1, session.getSessionId());
+        playerSessionMap.put(uuid2, session.getSessionId());
+        return session;
+    }
+
     @BeforeEach
     void setUp() throws Exception {
         UltiTradeTestHelper.setUp();
@@ -1021,6 +1043,32 @@ class TradeServiceTest {
             service.confirmTrade(player1);
 
             assertThat(session.getState()).isEqualTo(TradeSession.TradeState.COMPLETED);
+        }
+
+        @Test
+        @DisplayName("a confirmation clicked inside the lock after an offer change confirms nothing")
+        void confirmInsideConfirmationLock() throws Exception {
+            TradeSession session = sessionWithConfirmationClock();
+            session.setItem(uuid1, 0, new ItemStack(Material.DIRT, 1));
+
+            service.confirmTrade(player1);
+
+            assertThat(session.isConfirmed(uuid1)).as("a click inside the lock confirms nothing").isFalse();
+            assertThat(session.getState()).isEqualTo(TradeSession.TradeState.TRADING);
+            verify(player1).sendMessage(contains("刚刚发生变化"));
+        }
+
+        @Test
+        @DisplayName("the same click confirms once the three-second lock has run out")
+        void confirmAfterConfirmationLockExpires() throws Exception {
+            TradeSession session = sessionWithConfirmationClock();
+            session.setItem(uuid1, 0, new ItemStack(Material.DIRT, 1));
+            confirmationClock.addAndGet(java.util.concurrent.TimeUnit.SECONDS.toNanos(3));
+
+            service.confirmTrade(player1);
+
+            assertThat(session.isConfirmed(uuid1)).isTrue();
+            verify(player1, never()).sendMessage(contains("刚刚发生变化"));
         }
     }
 
@@ -2186,14 +2234,10 @@ class TradeServiceTest {
         void largeMoneyTrade() throws Exception {
             when(config.getConfirmThreshold()).thenReturn(100.0);
 
-            TradeSession session = new TradeSession(player1, player2);
+            TradeSession session = sessionWithConfirmationClock();
             session.setMoney(uuid1, 500.0);
-
-            Map<UUID, TradeSession> activeSessions = UltiTradeTestHelper.getField(service, "activeSessions");
-            Map<UUID, UUID> playerSessionMap = UltiTradeTestHelper.getField(service, "playerSessionMap");
-            activeSessions.put(session.getSessionId(), session);
-            playerSessionMap.put(uuid1, session.getSessionId());
-            playerSessionMap.put(uuid2, session.getSessionId());
+            // The offer changed, so the three-second confirmation lock is running; let it run out.
+            confirmationClock.addAndGet(java.util.concurrent.TimeUnit.SECONDS.toNanos(3));
 
             service.confirmTrade(player1);
 
@@ -2208,15 +2252,11 @@ class TradeServiceTest {
         void alreadyConfirmedSkipsPage() throws Exception {
             when(config.getConfirmThreshold()).thenReturn(100.0);
 
-            TradeSession session = new TradeSession(player1, player2);
+            TradeSession session = sessionWithConfirmationClock();
             session.setMoney(uuid1, 500.0);
-            session.setConfirmed(uuid1, true); // Already confirmed once
-
-            Map<UUID, TradeSession> activeSessions = UltiTradeTestHelper.getField(service, "activeSessions");
-            Map<UUID, UUID> playerSessionMap = UltiTradeTestHelper.getField(service, "playerSessionMap");
-            activeSessions.put(session.getSessionId(), session);
-            playerSessionMap.put(uuid1, session.getSessionId());
-            playerSessionMap.put(uuid2, session.getSessionId());
+            confirmationClock.addAndGet(java.util.concurrent.TimeUnit.SECONDS.toNanos(3));
+            assertThat(session.setConfirmed(uuid1, true))
+                    .as("the offer changed three seconds ago, so a confirmation is accepted now").isTrue();
 
             org.bukkit.Server server = org.bukkit.Bukkit.getServer();
             when(server.getPlayer(uuid2)).thenReturn(player2);
@@ -2232,14 +2272,9 @@ class TradeServiceTest {
         void largeExpTrade() throws Exception {
             when(config.getConfirmThreshold()).thenReturn(100.0);
 
-            TradeSession session = new TradeSession(player1, player2);
+            TradeSession session = sessionWithConfirmationClock();
             session.setExp(uuid1, 500);
-
-            Map<UUID, TradeSession> activeSessions = UltiTradeTestHelper.getField(service, "activeSessions");
-            Map<UUID, UUID> playerSessionMap = UltiTradeTestHelper.getField(service, "playerSessionMap");
-            activeSessions.put(session.getSessionId(), session);
-            playerSessionMap.put(uuid1, session.getSessionId());
-            playerSessionMap.put(uuid2, session.getSessionId());
+            confirmationClock.addAndGet(java.util.concurrent.TimeUnit.SECONDS.toNanos(3));
 
             service.confirmTrade(player1);
 

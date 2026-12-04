@@ -284,12 +284,24 @@ public class TradeSession {
     }
     
     // Confirmation
-    public void setConfirmed(UUID player, boolean confirmed) {
+    /**
+     * Records {@code player}'s confirmation, unless it is a confirmation taken while the offer's
+     * three-second lock is still running: the other player may not have seen this offer yet, so such
+     * a click confirms nothing (approved design m4trade-design.md section 6). Clearing a confirmation
+     * is always allowed.
+     *
+     * @return whether {@code confirmed} was recorded
+     */
+    public boolean setConfirmed(UUID player, boolean confirmed) {
+        if (confirmed && confirmationSecondsRemaining() > 0) {
+            return false;
+        }
         if (player.equals(player1)) {
             player1Confirmed = confirmed;
         } else {
             player2Confirmed = confirmed;
         }
+        return true;
     }
     
     public boolean isConfirmed(UUID player) {

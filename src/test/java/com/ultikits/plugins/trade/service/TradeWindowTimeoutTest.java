@@ -26,6 +26,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -41,6 +42,13 @@ class TradeWindowTimeoutTest {
     private Economy economy;
     private PlayerMock alice;
     private PlayerMock bob;
+
+    /**
+     * The service's monotonic clock, seeded at the real one so the deadline helpers below can still
+     * place a deadline relative to {@code System.nanoTime()}. Advancing it is how a test waits out the
+     * three-second confirmation lock without waiting for it.
+     */
+    private final AtomicLong clock = new AtomicLong(System.nanoTime());
 
     @BeforeEach
     void setUp() throws Exception {
@@ -64,6 +72,7 @@ class TradeWindowTimeoutTest {
         UltiTradeTestHelper.setField(service, "logService", log);
         UltiTradeTestHelper.setField(service, "economy", economy);
         UltiTradeTestHelper.setField(service, "bukkitPlugin", MockBukkit.createMockPlugin());
+        UltiTradeTestHelper.setField(service, "nanoTime", (java.util.function.LongSupplier) clock::get);
     }
 
     @AfterEach
@@ -233,7 +242,9 @@ class TradeWindowTimeoutTest {
         session.setItem(alice.getUniqueId(), 0, new ItemStack(Material.DIAMOND));
         session.setMoney(alice.getUniqueId(), 10);
         session.setExp(bob.getUniqueId(), 10);
+        clock.addAndGet(seconds(3)); // the confirmation lock that followed the offer change has run out
         service.confirmTrade(alice);
+        assertThat(session.isConfirmed(alice.getUniqueId())).as("the confirmation itself was taken").isTrue();
         service.cancelConfirmation(alice);
         assertThat(started(session)).isEqualTo(original);
         at(session, seconds(30));
@@ -288,6 +299,7 @@ class TradeWindowTimeoutTest {
         TradeSession session = open(30);
         config.setConfirmThreshold(1);
         session.setMoney(alice.getUniqueId(), 10);
+        clock.addAndGet(seconds(3)); // the confirmation lock that followed the offer change has run out
         service.confirmTrade(alice);
         server.getScheduler().performOneTick();
         TradeConfirmPage page = (TradeConfirmPage) alice.getOpenInventory().getTopInventory().getHolder();
@@ -319,6 +331,7 @@ class TradeWindowTimeoutTest {
     void completionBeforeDeadlineStaysCompleted() throws Exception {
         TradeSession session = open(30);
         session.setItem(alice.getUniqueId(), 0, new ItemStack(Material.DIAMOND, 2));
+        clock.addAndGet(seconds(3)); // the confirmation lock that followed the offer change has run out
         service.confirmTrade(alice);
         service.confirmTrade(bob);
         at(session, seconds(60));

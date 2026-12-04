@@ -47,6 +47,25 @@ class TradeConfirmationLockTest {
     }
 
     @Test
+    void confirmationClickedInsideTheLockIsRefusedAndAcceptedOnceItExpires() {
+        session.setExp(session.getPlayer1(), 5);
+        assertThat(session.confirmationSecondsRemaining()).isEqualTo(3);
+
+        assertThat(session.setConfirmed(session.getPlayer1(), true)).isFalse();
+        assertThat(session.isConfirmed(session.getPlayer1())).isFalse();
+
+        now.addAndGet(TimeUnit.SECONDS.toNanos(3));
+        assertThat(session.setConfirmed(session.getPlayer1(), true)).isTrue();
+        assertThat(session.isConfirmed(session.getPlayer1())).isTrue();
+
+        // Withdrawing a confirmation is never locked: the player may change their mind immediately.
+        now.set(0);
+        assertThat(session.confirmationSecondsRemaining()).isEqualTo(3);
+        assertThat(session.setConfirmed(session.getPlayer1(), false)).isTrue();
+        assertThat(session.isConfirmed(session.getPlayer1())).isFalse();
+    }
+
+    @Test
     void sameAmountDoesNotExtendLockOrInvalidateAnUnchangedOffer() {
         session.setExp(session.getPlayer2(), 7);
         now.addAndGet(TimeUnit.SECONDS.toNanos(2));

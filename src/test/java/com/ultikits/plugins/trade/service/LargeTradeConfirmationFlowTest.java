@@ -76,6 +76,15 @@ class LargeTradeConfirmationFlowTest {
     private UUID uuid2;
 
     private final List<Runnable> queue = new ArrayList<>();
+
+    /**
+     * The service's monotonic clock, shared with the sessions it creates. {@link #startLargeTrade()}
+     * advances it past the three-second confirmation lock that follows the offers it places, so these
+     * rows describe a player who confirmed after the lock had run out; a row that wants the lock
+     * running advances nothing.
+     */
+    private final java.util.concurrent.atomic.AtomicLong clock =
+            new java.util.concurrent.atomic.AtomicLong(System.nanoTime());
     private final Map<Player, Inventory> screens = new HashMap<>();
 
     @BeforeEach
@@ -101,6 +110,7 @@ class LargeTradeConfirmationFlowTest {
         lenient().when(logService.isTradeEnabled(any())).thenReturn(true);
 
         service = new TradeService();
+        UltiTradeTestHelper.setField(service, "nanoTime", (java.util.function.LongSupplier) clock::get);
         UltiTradeTestHelper.setField(service, "plugin", UltiTradeTestHelper.getMockPlugin());
         UltiTradeTestHelper.setField(service, "config", config);
         UltiTradeTestHelper.setField(service, "logService", logService);
@@ -194,6 +204,7 @@ class LargeTradeConfirmationFlowTest {
         TradeSession session = service.getSession(uuid1);
         session.setMoney(uuid1, 500.0);
         session.setItem(uuid2, 0, new ItemStack(Material.DIAMOND, 5));
+        clock.addAndGet(java.util.concurrent.TimeUnit.SECONDS.toNanos(3));
         return session;
     }
 

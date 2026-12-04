@@ -83,6 +83,13 @@ class TradeReloadReconciliationTest {
     private UltiTrade plugin;
     private TradeConfig config;
     private TradeService tradeService;
+
+    /**
+     * Monotonic clock shared by the service and the sessions built here, so a test can wait out the
+     * three-second confirmation lock after an offer change instead of sleeping.
+     */
+    private final java.util.concurrent.atomic.AtomicLong clock =
+            new java.util.concurrent.atomic.AtomicLong(System.nanoTime());
     private TradeLogService logService;
 
     @BeforeEach
@@ -106,6 +113,8 @@ class TradeReloadReconciliationTest {
         tradeService = new TradeService();
         UltiTradeTestHelper.setField(tradeService, "plugin", UltiTradeTestHelper.getMockPlugin());
         UltiTradeTestHelper.setField(tradeService, "config", config);
+        UltiTradeTestHelper.setField(tradeService, "nanoTime",
+                (java.util.function.LongSupplier) clock::get);
 
         logService = new TradeLogService();
         UltiTradeTestHelper.setField(logService, "plugin", UltiTradeTestHelper.getMockPlugin());
@@ -429,7 +438,7 @@ class TradeReloadReconciliationTest {
             loadConfig("enable-money-trade: true\ntrade-tax: 0.0\n");
             tradeService.init();
 
-            session = new TradeSession(offerer, counterparty);
+            session = new TradeSession(offerer, counterparty, 0, clock::get);
             diamond = new ItemStack(Material.DIAMOND, 3);
             emerald = new ItemStack(Material.EMERALD, 5);
             session.setItem(offererId, 0, diamond);
@@ -504,6 +513,7 @@ class TradeReloadReconciliationTest {
             verify(counterpartyView).setTitle(contains("Reloaded Offerer"));
 
             // Both confirm against the redrawn windows: the charged tax is the displayed 1000.00.
+            clock.addAndGet(java.util.concurrent.TimeUnit.SECONDS.toNanos(3)); // the lock that followed the last offer change has run out
             session.setConfirmed(offerer.getUniqueId(), true);
             tradeService.confirmTrade(counterparty);
             verify(vaultEconomy).withdrawPlayer(offerer, 1000.0);
@@ -707,7 +717,7 @@ class TradeReloadReconciliationTest {
             tradeService.init();
             assertThat(tradeService.hasEconomy()).isTrue();
 
-            session = new TradeSession(offerer, counterparty);
+            session = new TradeSession(offerer, counterparty, 0, clock::get);
             // Real stacks of two distinguishable materials, not mocks: the delivery path copies the
             // stack it hands over (UltiKits/UltiTrade#37) and a Mockito mock's clone() is null, while the
             // verifications below match by equality and so stay exactly as discriminating as before.
@@ -737,6 +747,8 @@ class TradeReloadReconciliationTest {
             verify(offerer).sendMessage(contains(MONEY_OFFER_WITHDRAWN));
             verify(counterparty).sendMessage(contains(MONEY_OFFER_WITHDRAWN));
 
+            clock.addAndGet(java.util.concurrent.TimeUnit.SECONDS.toNanos(3)); // the lock that followed the last offer change has run out
+
             session.setConfirmed(offerer.getUniqueId(), true);
             tradeService.confirmTrade(counterparty);
 
@@ -763,6 +775,7 @@ class TradeReloadReconciliationTest {
         @Test
         @DisplayName("provider still held but enable-money-trade already false in memory (hook not reached): the money trade is cancelled")
         void heldProviderWithMoneyTradeOffCancelsTrade() throws Exception {
+            clock.addAndGet(java.util.concurrent.TimeUnit.SECONDS.toNanos(3)); // the lock that followed the last offer change has run out
             session.setConfirmed(offerer.getUniqueId(), true);
 
             // Only the configuration changes: onReload() is not run, so the provider stays held.
@@ -779,6 +792,7 @@ class TradeReloadReconciliationTest {
         @DisplayName("one player confirmed, then a reload changes trade-tax: the trade does not complete on the other player's confirmation and both must confirm again")
         void reloadResetsConfirmationsBeforeChangedTermsApply() throws Exception {
             loadConfig("enable-money-trade: true\ntrade-tax: 0.0\n");
+            clock.addAndGet(java.util.concurrent.TimeUnit.SECONDS.toNanos(3)); // the lock that followed the last offer change has run out
             session.setConfirmed(offerer.getUniqueId(), true);
 
             reload("enable-money-trade: true\ntrade-tax: 1.0\n");
@@ -803,6 +817,8 @@ class TradeReloadReconciliationTest {
             verify(offerer).sendMessage(contains(EXP_OFFER_WITHDRAWN));
             verify(counterparty).sendMessage(contains(EXP_OFFER_WITHDRAWN));
 
+            clock.addAndGet(java.util.concurrent.TimeUnit.SECONDS.toNanos(3)); // the lock that followed the last offer change has run out
+
             session.setConfirmed(offerer.getUniqueId(), true);
             tradeService.confirmTrade(counterparty);
 
@@ -826,6 +842,7 @@ class TradeReloadReconciliationTest {
             session.setMoney(offerer.getUniqueId(), 0.0);
 
             reload("enable-money-trade: false\n");
+            clock.addAndGet(java.util.concurrent.TimeUnit.SECONDS.toNanos(3)); // the lock that followed the last offer change has run out
             session.setConfirmed(offerer.getUniqueId(), true);
             tradeService.confirmTrade(counterparty);
 

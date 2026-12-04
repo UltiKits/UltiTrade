@@ -36,6 +36,8 @@ import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
@@ -1608,10 +1610,13 @@ class TradeListenerTest {
 
         private void assertInvalidExperienceAmount(String typed, boolean enabled) throws Exception {
             com.ultikits.plugins.trade.i18n.TradeSeams.speak(tradeService, "en");
-            TradeSession session = new TradeSession(player1, player2);
+            AtomicLong clock = new AtomicLong();
+            TradeSession session = new TradeSession(player1, player2, 0, clock::get);
             session.setExp(uuid1, 7);
-            session.setConfirmed(uuid1, true);
-            session.setConfirmed(uuid2, true);
+            // Both players confirmed after the three-second lock that followed the offer change.
+            clock.addAndGet(TimeUnit.SECONDS.toNanos(3));
+            assertThat(session.setConfirmed(uuid1, true)).isTrue();
+            assertThat(session.setConfirmed(uuid2, true)).isTrue();
             when(tradeService.getSession(uuid1)).thenReturn(session);
             when(config.isEnableExpTrade()).thenReturn(enabled);
             // A readable player's maximum possible balance must not hide the narrowing bug.

@@ -91,6 +91,13 @@ public class TradeService {
     private boolean processingReturns;
     private boolean shuttingDown;
 
+    /**
+     * Monotonic clock for every lifetime this service judges: the open-window deadline and the
+     * three-second confirmation lock. A test replaces it to move past a lock or a deadline without
+     * waiting, as the approved design asks (m4trade-design.md section 7).
+     */
+    private java.util.function.LongSupplier nanoTime = System::nanoTime;
+
     // Economy integration. Volatile: a reload replaces it on the main thread while the async chat
     // handler may read it; callers read it once per operation. Held as Object, not Economy: this
     // module declares NEITHER a hard depend NOR a softdepend on Vault in plugin.yml, so nothing
@@ -113,6 +120,15 @@ public class TradeService {
      */
     public String i18n(String key) {
         return plugin == null ? key : plugin.i18n(key);
+    }
+
+    /**
+     * Tells {@code player} that a confirmation cannot be taken yet: {@code seconds} of the
+     * three-second lock after an offer change are still running.
+     */
+    private void sendConfirmationLocked(Player player, int seconds) {
+        player.sendMessage(text(Placeholders.fill(i18n("confirm_locked"),
+                "{SECONDS}", String.valueOf(seconds))));
     }
 
     /** {@link #i18n} with {@code &} colour codes applied. */
@@ -707,7 +723,7 @@ public class TradeService {
      * Start a trade between two players.
      */
     public void startTrade(Player player1, Player player2) {
-        TradeSession session = new TradeSession(player1, player2, config.getWindowTimeout());
+        TradeSession session = new TradeSession(player1, player2, config.getWindowTimeout(), nanoTime);
         
         activeSessions.put(session.getSessionId(), session);
         playerSessionMap.put(player1.getUniqueId(), session.getSessionId());
@@ -765,7 +781,16 @@ public class TradeService {
             return;
         }
         
-        if (cancelIfWindowExpired(session, System.nanoTime())) {
+        if (cancelIfWindowExpired(session, nanoTime.getAsLong())) {
+            return;
+        }
+
+        int lockSeconds = session.confirmationSecondsRemaining();
+        if (lockSeconds > 0) {
+            // An offer changed less than three seconds ago: the other player may not have seen it yet,
+            // so this click confirms nothing and says how long is left (approved design
+            // m4trade-design.md section 6). The trade itself stays open and editable.
+            sendConfirmationLocked(player, lockSeconds);
             return;
         }
 
@@ -853,7 +878,7 @@ public class TradeService {
         if (!isCurrentSession(uuid, session)) {
             return;
         }
-        if (cancelIfWindowExpired(session, System.nanoTime())) {
+        if (cancelIfWindowExpired(session, nanoTime.getAsLong())) {
             return;
         }
         if (session.getRevision() != shownRevision) {
@@ -861,7 +886,11 @@ public class TradeService {
             reopenTradeWindow(session, player);
             return;
         }
-        session.setConfirmed(uuid, true);
+        // The page's final confirmation is held to the same lock as the trade window's button.
+        if (!session.setConfirmed(uuid, true)) {
+            sendConfirmationLocked(player, session.confirmationSecondsRemaining());
+            return;
+        }
         notifyConfirmation(session, player);
         // The same completion the below-threshold path performs: a large trade used to stop here with
         // both players confirmed and never complete (UltiKits/UltiTrade#21).
@@ -955,7 +984,7 @@ public class TradeService {
     }
 
     private void settleTrade(TradeSession session, List<StakeTransfer> transfers) {
-        if (session.getWindowSecondsRemaining(System.nanoTime()) == 0) {
+        if (session.getWindowSecondsRemaining(nanoTime.getAsLong()) == 0) {
             cancelSettlement(session, i18n("cancel_reason_window_timeout"));
             return;
         }
@@ -2382,7 +2411,7 @@ public class TradeService {
      */
     @Scheduled(period = 20, async = false)
     public void cleanupExpiredTradeWindows() {
-        cleanupExpiredTradeWindows(System.nanoTime());
+        cleanupExpiredTradeWindows(nanoTime.getAsLong());
     }
 
     // Explicit time makes boundary tests deterministic without sleeping or altering the server clock.
