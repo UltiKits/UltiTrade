@@ -1,5 +1,7 @@
 package com.ultikits.plugins.trade.service;
 
+import com.ultikits.ultitools.text.Text;
+
 import com.ultikits.plugins.trade.UltiTrade;
 import com.ultikits.plugins.trade.UltiTradeTestHelper;
 import com.ultikits.plugins.trade.config.TradeConfig;
@@ -96,7 +98,7 @@ class TradeMoneySettlementTest {
         UltiTrade plugin = mock(UltiTrade.class);
         logger = mock(PluginLogger.class);
         lenient().when(plugin.getLogger()).thenReturn(logger);
-        lenient().when(plugin.i18n(anyString())).thenAnswer(CatalogueText.answer("en"));
+        com.ultikits.plugins.trade.i18n.CatalogueText.install(plugin, "en");
         TradeConfig config = UltiTradeTestHelper.createDefaultConfig();
         lenient().when(config.isEnableSounds()).thenReturn(false);
         lenient().when(config.isEnableParticles()).thenReturn(false);
@@ -148,6 +150,7 @@ class TradeMoneySettlementTest {
 
         service = new TradeService();
         UltiTradeTestHelper.setField(service, "plugin", plugin);
+        com.ultikits.plugins.trade.i18n.CatalogueText.install(service, "en");
         UltiTradeTestHelper.setField(service, "config", config);
         UltiTradeTestHelper.setField(service, "logService", mock(TradeLogService.class));
         UltiTradeTestHelper.setField(service, "economy", economy);
@@ -419,7 +422,7 @@ class TradeMoneySettlementTest {
         }).when(service).setTotalExperience(alice, 3);
 
         service.completeTrade(session);
-        service.cancelTrade(session, "repeated cancellation");
+        service.cancelTrade(session, Text.plain("repeated cancellation"));
         server.getScheduler().performTicks(40);
         service.cleanupExpiredTradeWindows();
 

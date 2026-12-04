@@ -1,5 +1,7 @@
 package com.ultikits.plugins.trade.service;
 
+import com.ultikits.ultitools.text.Text;
+
 import com.ultikits.plugins.trade.UltiTradeTestHelper;
 import com.ultikits.ultitools.interfaces.DataOperator;
 import com.ultikits.plugins.trade.config.TradeConfig;
@@ -75,6 +77,7 @@ class TradeServiceTest {
         service = new TradeService();
         // The module plugin, whose language file the service reads (UltiKits/UltiTrade#16)
         UltiTradeTestHelper.setField(service, "plugin", UltiTradeTestHelper.getMockPlugin());
+        com.ultikits.plugins.trade.i18n.CatalogueText.install(service, "zh");
 
         // Inject dependencies via reflection
         UltiTradeTestHelper.setField(service, "config", config);
@@ -695,7 +698,7 @@ class TradeServiceTest {
 
             service.sendRequest(player1, player2);
 
-            verify(player2.spigot()).sendMessage(any(net.md_5.bungee.api.chat.TextComponent.class));
+            verify(player2).sendMessage(contains("[接受]"));
         }
 
         @Test
@@ -1404,7 +1407,7 @@ class TradeServiceTest {
             when(server.getPlayer(uuid2)).thenReturn(player2);
             when(player1.getInventory().addItem(any(ItemStack.class))).thenReturn(new HashMap<>());
 
-            service.cancelTrade(session, "test reason");
+            service.cancelTrade(session, Text.plain("test reason"));
 
             // player1 should get their diamond back
             verify(player1.getInventory()).addItem(UltiTradeTestHelper.deliveredCopyOf(diamond));
@@ -1432,7 +1435,7 @@ class TradeServiceTest {
             when(view.getTopInventory()).thenReturn(topInventory);
             when(player1.getOpenInventory()).thenReturn(view);
 
-            service.cancelTrade(session, "test reason");
+            service.cancelTrade(session, Text.plain("test reason"));
 
             verify(confirmPage).dismiss();
         }
@@ -1449,7 +1452,7 @@ class TradeServiceTest {
             playerSessionMap.put(uuid2, session.getSessionId());
 
             // Both players offline (null from Bukkit.getPlayer)
-            service.cancelTrade(session, "test");
+            service.cancelTrade(session, Text.plain("test"));
 
             assertThat(session.getState()).isEqualTo(TradeSession.TradeState.CANCELLED);
         }
@@ -1468,7 +1471,7 @@ class TradeServiceTest {
             when(server.getPlayer(uuid1)).thenReturn(player1);
             when(server.getPlayer(uuid2)).thenReturn(player2);
 
-            service.cancelTrade(session, "player disconnected");
+            service.cancelTrade(session, Text.plain("player disconnected"));
 
             verify(player1).sendMessage(contains("player disconnected"));
         }
@@ -1502,7 +1505,7 @@ class TradeServiceTest {
             playerSessionMap.put(uuid1, session.getSessionId());
             playerSessionMap.put(uuid2, session.getSessionId());
 
-            service.cancelTrade(session, "test reason");
+            service.cancelTrade(session, Text.plain("test reason"));
 
             verify(logService).logCancelledTrade(session, "test reason");
         }
@@ -1581,6 +1584,7 @@ class TradeServiceTest {
 
             TradeLogService realLogService = new TradeLogService();
             UltiTradeTestHelper.setField(realLogService, "plugin", UltiTradeTestHelper.getMockPlugin());
+            com.ultikits.plugins.trade.i18n.CatalogueText.install(realLogService, "zh");
             UltiTradeTestHelper.setField(realLogService, "config", config);
             UltiTradeTestHelper.setField(realLogService, "logOperator", logOperator);
             UltiTradeTestHelper.setField(realLogService, "settingsOperator", mock(DataOperator.class));
@@ -1755,7 +1759,7 @@ class TradeServiceTest {
             when(server.getPlayer(uuid2)).thenReturn(player2);
             stubMergingInventory(player1, 60);
 
-            service.cancelTrade(session, "test reason");
+            service.cancelTrade(session, Text.plain("test reason"));
 
             verify(player1.getInventory()).addItem(any(ItemStack.class));
             assertThat(session.getPlayerItems(uuid1).get(0).getAmount()).isEqualTo(64);
@@ -2119,7 +2123,7 @@ class TradeServiceTest {
             when(player1.getInventory().addItem(any(ItemStack.class))).thenReturn(new HashMap<>());
             when(player2.getInventory().addItem(any(ItemStack.class))).thenReturn(new HashMap<>());
 
-            service.cancelTrade(session, "test reason");
+            service.cancelTrade(session, Text.plain("test reason"));
 
             verify(player1.getInventory()).addItem(UltiTradeTestHelper.deliveredCopyOf(diamond));
             verify(player2.getInventory()).addItem(UltiTradeTestHelper.deliveredCopyOf(gold));
@@ -2146,7 +2150,7 @@ class TradeServiceTest {
             overflow.put(0, diamond);
             when(player1.getInventory().addItem(any(ItemStack.class))).thenReturn(overflow);
 
-            service.cancelTrade(session, "test");
+            service.cancelTrade(session, Text.plain("test"));
 
             verify(player1.getWorld()).dropItemNaturally(eq(player1.getLocation()), eq(diamond));
         }
@@ -2168,7 +2172,7 @@ class TradeServiceTest {
             when(server.getPlayer(uuid1)).thenReturn(player1);
             when(server.getPlayer(uuid2)).thenReturn(player2);
 
-            service.cancelTrade(session, "test");
+            service.cancelTrade(session, Text.plain("test"));
 
             verify(player1).playSound(any(Location.class), eq(org.bukkit.Sound.ENTITY_VILLAGER_NO), eq(1.0f), eq(1.0f));
             verify(player1.getWorld()).spawnParticle(eq(XParticle.SMOKE.get()), any(Location.class), anyInt(), anyDouble(), anyDouble(), anyDouble(), anyDouble());
@@ -2315,6 +2319,7 @@ class TradeServiceTest {
         @DisplayName("init should warn and leave economy unset when Vault plugin is absent")
         void initWithoutVault() throws Exception {
             UltiTradeTestHelper.setField(service, "plugin", UltiTradeTestHelper.getMockPlugin());
+            com.ultikits.plugins.trade.i18n.CatalogueText.install(service, "zh");
             UltiTradeTestHelper.setField(service, "economy", null);
             when(config.isEnableMoneyTrade()).thenReturn(true);
             // Vault absent: PluginManager.getPlugin("Vault") returns null by default
@@ -2330,6 +2335,7 @@ class TradeServiceTest {
         @DisplayName("init should leave economy unset when Vault is present but no provider is registered")
         void initVaultPresentNoProvider() throws Exception {
             UltiTradeTestHelper.setField(service, "plugin", UltiTradeTestHelper.getMockPlugin());
+            com.ultikits.plugins.trade.i18n.CatalogueText.install(service, "zh");
             UltiTradeTestHelper.setField(service, "economy", null);
             when(config.isEnableMoneyTrade()).thenReturn(true);
 
@@ -2354,6 +2360,7 @@ class TradeServiceTest {
         @DisplayName("init should adopt the registered Vault economy provider when one is available")
         void initVaultPresentWithProvider() throws Exception {
             UltiTradeTestHelper.setField(service, "plugin", UltiTradeTestHelper.getMockPlugin());
+            com.ultikits.plugins.trade.i18n.CatalogueText.install(service, "zh");
             UltiTradeTestHelper.setField(service, "economy", null);
             when(config.isEnableMoneyTrade()).thenReturn(true);
 
@@ -2378,6 +2385,7 @@ class TradeServiceTest {
         @DisplayName("init should skip economy setup entirely when money trading is disabled")
         void initMoneyTradeDisabled() throws Exception {
             UltiTradeTestHelper.setField(service, "plugin", UltiTradeTestHelper.getMockPlugin());
+            com.ultikits.plugins.trade.i18n.CatalogueText.install(service, "zh");
             UltiTradeTestHelper.setField(service, "economy", null);
             when(config.isEnableMoneyTrade()).thenReturn(false);
 
@@ -2572,7 +2580,7 @@ class TradeServiceTest {
             overflow.put(0, emerald);
             when(player2.getInventory().addItem(any(ItemStack.class))).thenReturn(overflow);
 
-            service.cancelTrade(session, "test");
+            service.cancelTrade(session, Text.plain("test"));
 
             verify(player2.getWorld()).dropItemNaturally(eq(player2.getLocation()), eq(emerald));
         }

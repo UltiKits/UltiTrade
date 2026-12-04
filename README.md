@@ -1,6 +1,6 @@
 # UltiTrade
 
-[![UltiTools-API](https://img.shields.io/badge/UltiTools--API-6.3.0%2B-blue)](https://github.com/UltiKits/UltiTools-Reborn)
+[![UltiTools-API](https://img.shields.io/badge/UltiTools--API-7.1.0%2B-blue)](https://github.com/UltiKits/UltiTools-Reborn)
 
 UltiTrade 是一个功能完整的 Minecraft 玩家间交易系统插件，基于 UltiTools-API 框架开发。支持物品、金币、经验交易，具有完善的安全机制和丰富的用户体验功能。
 
@@ -31,13 +31,16 @@ UltiTrade 是一个功能完整的 Minecraft 玩家间交易系统插件，基�
 ## 📦 安装
 
 1. 安装前置插件：
-   - [UltiTools-API](https://github.com/UltiKits/UltiTools-Reborn) 6.3.0 或更高版本 (必需)。本模块声明 `api-version: 630`，更早的框架会拒绝加载它
+   - [UltiTools-API](https://github.com/UltiKits/UltiTools-Reborn) 7.1.0 或更高版本（必需）。本模块声明 `api-version: 710`
    - [Vault](https://www.spigotmc.org/resources/vault.34315/) (金币交易)
-   - [PlaceholderAPI](https://www.spigotmc.org/resources/placeholderapi.6245/) (可选)
+   - [PlaceholderAPI](https://www.spigotmc.org/resources/placeholderapi.6245/) 2.12.3 或更高版本（可选）
 
 2. 将 `UltiTrade.jar` 放入 `plugins/UltiTools/plugins/` 目录
 
 3. 重启服务器（`/ul reload` 只重载配置，不会加载新的模块 JAR）
+
+从 6.x 升级时，按[文案迁移对照表](docs/migration-6x-to-7x.md#moving-customized-messages)把自定义文案移到
+`plugins/UltiTools/pluginConfig/UltiTrade/messages/<locale>.yml`。旧语言文件不会自动导入。
 
 ## 🎮 命令
 
@@ -174,7 +177,7 @@ enable-clickable-buttons: true # 启用聊天可点击按钮
 
 - Added an opt-in fixed trade-window lifetime (`window-timeout`), with localized notices and safe stake return on expiry (#41).
 - Added optional `server-name` for the claim label in `/trade pending list`; the resolved-meanwhile warning now asks for a duplicate check (#95). 新增可选 `server-name`，用于 `/trade pending list` 的服务器标签；“处理期间已被服主处理”的警告现在会提示检查重复物品（#95）。
-- 需要 UltiTools-API 6.3.0 或更高版本（`api-version: 630`）
+- 需要 UltiTools-API 7.1.0 或更高版本（`api-version: 710`）
 
 ### v1.0.0 (2026-02-18)
 
@@ -195,7 +198,7 @@ enable-clickable-buttons: true # 启用聊天可点击按钮
 
 ## 🔧 技术架构
 
-- **框架**: UltiTools-API 6.3.0+
+- **框架**: UltiTools-API 7.1.0+
 - **注解驱动**: `@Service`, `@Autowired`, `@CmdMapping`, `@Table`, `@Scheduled`
 - **数据持久化**: Query DSL + DataOperator ORM
 - **依赖注入**: UltiTools IoC 容器
@@ -203,7 +206,7 @@ enable-clickable-buttons: true # 启用聊天可点击按钮
 
 ### UltiTools-API 6.2.0 起的新特性应用
 
-本插件使用 UltiTools-API 6.2.0 引入的现代化模式（当前要求 6.3.0 或更高版本）：
+本插件使用 UltiTools-API 6.2.0 起引入的模式（当前要求 7.1.0 或更高版本）：
 
 #### 1. Query DSL (查询构建器)
 

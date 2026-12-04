@@ -1,10 +1,14 @@
 package com.ultikits.plugins.placeholderapi.trade;
 
+import static com.ultikits.plugins.trade.text.TradeText.arg;
+
 import com.ultikits.plugins.trade.entity.PlayerTradeSettings;
 import com.ultikits.plugins.trade.service.TradeLogService;
 import com.ultikits.plugins.trade.service.TradeService;
 
 import me.clip.placeholderapi.expansion.PlaceholderExpansion;
+import com.ultikits.ultitools.text.Arg;
+import net.kyori.adventure.audience.Audience;
 import org.bukkit.OfflinePlayer;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -87,8 +91,8 @@ public class TradePlaceholderExpansion extends PlaceholderExpansion {
             case "trade_enabled_display":
             case "enabled_display":
                 return stats.isTradeEnabled()
-                    ? tradeService.i18n("placeholder_enabled")
-                    : tradeService.i18n("placeholder_disabled");
+                    ? display(player, "placeholder_enabled")
+                    : display(player, "placeholder_disabled");
             
             // Whether player is currently in a trade
             case "is_trading":
@@ -99,7 +103,7 @@ public class TradePlaceholderExpansion extends PlaceholderExpansion {
             case "last_trade_time":
                 long lastTime = stats.getLastTradeTime();
                 if (lastTime == 0) {
-                    return tradeService.i18n("placeholder_never_traded");
+                    return display(player, "placeholder_never_traded");
                 }
                 return formatTimestamp(lastTime);
             
@@ -107,9 +111,9 @@ public class TradePlaceholderExpansion extends PlaceholderExpansion {
             case "last_trade_ago":
                 long last = stats.getLastTradeTime();
                 if (last == 0) {
-                    return tradeService.i18n("placeholder_never");
+                    return display(player, "placeholder_never");
                 }
-                return formatTimeAgo(System.currentTimeMillis() - last);
+                return formatTimeAgo(player, System.currentTimeMillis() - last);
             
             // Number of blocked players
             case "blocked_count":
@@ -131,20 +135,26 @@ public class TradePlaceholderExpansion extends PlaceholderExpansion {
     /**
      * Format time duration to readable string.
      */
-    private String formatTimeAgo(long millis) {
+    private String formatTimeAgo(OfflinePlayer player, long millis) {
         long seconds = millis / 1000;
         long minutes = seconds / 60;
         long hours = minutes / 60;
         long days = hours / 24;
         
         if (days > 0) {
-            return tradeService.i18n("placeholder_days_ago").replace("{COUNT}", String.valueOf(days));
+            return display(player, "placeholder_days_ago", arg("count", String.valueOf(days)));
         } else if (hours > 0) {
-            return tradeService.i18n("placeholder_hours_ago").replace("{COUNT}", String.valueOf(hours));
+            return display(player, "placeholder_hours_ago", arg("count", String.valueOf(hours)));
         } else if (minutes > 0) {
-            return tradeService.i18n("placeholder_minutes_ago").replace("{COUNT}", String.valueOf(minutes));
+            return display(player, "placeholder_minutes_ago", arg("count", String.valueOf(minutes)));
         } else {
-            return tradeService.i18n("placeholder_just_now");
+            return display(player, "placeholder_just_now");
         }
+    }
+
+    private String display(OfflinePlayer player, String key, Arg... args) {
+        var online = player.getPlayer();
+        var tradeText = tradeService.getText();
+        return tradeText.plain(online == null ? Audience.empty() : online, tradeText.text(key, args));
     }
 }

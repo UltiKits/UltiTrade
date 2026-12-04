@@ -42,6 +42,7 @@ class TradeLogServiceTest {
 
         // Inject dependencies via reflection
         UltiTradeTestHelper.setField(service, "plugin", UltiTradeTestHelper.getMockPlugin());
+        com.ultikits.plugins.trade.i18n.CatalogueText.install(service, "zh");
         UltiTradeTestHelper.setField(service, "config", config);
         UltiTradeTestHelper.setField(service, "logOperator", logOperator);
         UltiTradeTestHelper.setField(service, "settingsOperator", settingsOperator);

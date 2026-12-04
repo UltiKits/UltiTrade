@@ -58,7 +58,7 @@ class TradeExperienceTwoWaySettlementTest {
         UltiTradeTestHelper.setUp();
         UltiTrade plugin = mock(UltiTrade.class);
         lenient().when(plugin.getLogger()).thenReturn(mock(PluginLogger.class));
-        lenient().when(plugin.i18n(anyString())).thenAnswer(CatalogueText.answer("en"));
+        com.ultikits.plugins.trade.i18n.CatalogueText.install(plugin, "en");
         TradeConfig config = UltiTradeTestHelper.createDefaultConfig();
         lenient().when(config.isEnableSounds()).thenReturn(false);
         lenient().when(config.isEnableParticles()).thenReturn(false);
@@ -66,6 +66,7 @@ class TradeExperienceTwoWaySettlementTest {
         lenient().when(config.getExpTaxRate()).thenReturn(0.0);
         service = new TradeService();
         UltiTradeTestHelper.setField(service, "plugin", plugin);
+        com.ultikits.plugins.trade.i18n.CatalogueText.install(service, "en");
         UltiTradeTestHelper.setField(service, "config", config);
         UltiTradeTestHelper.setField(service, "logService", mock(TradeLogService.class));
         UltiTradeTestHelper.setField(service, "nanoTime", (java.util.function.LongSupplier) clock::get);
@@ -174,6 +175,7 @@ class TradeExperienceTwoWaySettlementTest {
                 com.ultikits.plugins.trade.testsupport.SharedSqliteDatabase.in(dir);
         TradeLogService log = new TradeLogService();
         UltiTradeTestHelper.setField(log, "plugin", UltiTradeTestHelper.getMockPlugin());
+        com.ultikits.plugins.trade.i18n.CatalogueText.install(log, "en");
         UltiTradeTestHelper.setField(log, "config", config);
         UltiTradeTestHelper.setField(log, "settingsOperator", database.openAs(com.ultikits.plugins.trade.entity.PlayerTradeSettings.class));
         com.ultikits.ultitools.interfaces.DataOperator<com.ultikits.plugins.trade.entity.TradeLogData> logs =

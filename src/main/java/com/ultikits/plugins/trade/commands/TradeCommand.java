@@ -1,16 +1,18 @@
 package com.ultikits.plugins.trade.commands;
 
+import static com.ultikits.plugins.trade.text.TradeText.arg;
+
 import com.ultikits.plugins.trade.service.TradeLogService;
 import com.ultikits.plugins.trade.service.TradeService;
+import com.ultikits.plugins.trade.text.TradeText;
 import com.ultikits.plugins.trade.util.SettingsWaitBudget;
-import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.abstracts.command.BaseCommandExecutor;
 import com.ultikits.ultitools.annotations.command.*;
+import com.ultikits.ultitools.text.Arg;
+import com.ultikits.ultitools.text.Text;
 
 import org.bukkit.Bukkit;
-import org.bukkit.ChatColor;
 import org.bukkit.command.CommandSender;
-import com.ultikits.plugins.trade.util.Placeholders;
 import java.util.List;
 import java.util.Date;
 import java.text.SimpleDateFormat;
@@ -29,36 +31,18 @@ import org.bukkit.entity.Player;
 @CmdExecutor(
     alias = {"trade", "t"},
     permission = "ultitrade.use",
-    description = "command_description"
+    description = "trade.command.description"
 )
 public class TradeCommand extends BaseCommandExecutor {
     
-    private final UltiToolsPlugin plugin;
+    private final TradeText tradeText;
     private final TradeService tradeService;
     private final TradeLogService logService;
 
-    public TradeCommand(UltiToolsPlugin plugin, TradeService tradeService, TradeLogService logService) {
-        this.plugin = plugin;
+    public TradeCommand(TradeText tradeText, TradeService tradeService, TradeLogService logService) {
+        this.tradeText = tradeText;
         this.tradeService = tradeService;
         this.logService = logService;
-    }
-
-    /**
-     * A reply from this module's language file ({@code lang/<language>.yml}), with {@code {PLAYER}}
-     * filled in and {@code &} colour codes applied, so it follows the server's {@code language}
-     * setting (UltiKits/UltiTrade#16, #17).
-     *
-     * @param languageText the language file's text, as {@code plugin.i18n(key)} returns it
-     * @param playerName   the name substituted for {@code {PLAYER}}
-     * @return the text to send
-     */
-    private static String withPlayer(String languageText, String playerName) {
-        return ChatColor.translateAlternateColorCodes('&', languageText.replace("{PLAYER}", playerName));
-    }
-
-    /** The language file's text, {@code &} colour codes applied. */
-    private static String text(String languageText) {
-        return ChatColor.translateAlternateColorCodes('&', languageText);
     }
 
     /**
@@ -71,11 +55,11 @@ public class TradeCommand extends BaseCommandExecutor {
      */
     private boolean replyIfNotSaved(Player player, TradeLogService.SettingsWrite write) {
         if (write == TradeLogService.SettingsWrite.BUSY) {
-            player.sendMessage(text(plugin.i18n("settings_busy")));
+            tradeText.send(player, "settings_busy");
             return false;
         }
         if (write == TradeLogService.SettingsWrite.FAILED) {
-            player.sendMessage(text(plugin.i18n("settings_not_saved")));
+            tradeText.send(player, "settings_not_saved");
             return false;
         }
         return true;
@@ -86,12 +70,12 @@ public class TradeCommand extends BaseCommandExecutor {
     public void sendRequest(@CmdSender Player sender, @CmdParam("player") String targetName) {
         Player target = Bukkit.getPlayerExact(targetName);
         if (target == null) {
-            sender.sendMessage(withPlayer(plugin.i18n("player_not_found"), targetName));
+            tradeText.send(sender, "player_not_found", arg("player", targetName));
             return;
         }
         
         if (target.equals(sender)) {
-            sender.sendMessage(text(plugin.i18n("cannot_trade_self")));
+            tradeText.send(sender, "cannot_trade_self");
             return;
         }
         
@@ -114,7 +98,7 @@ public class TradeCommand extends BaseCommandExecutor {
     @CmdMapping(format = "cancel")
     public void cancel(@CmdSender Player player) {
         if (!tradeService.isTrading(player.getUniqueId())) {
-            player.sendMessage(text(plugin.i18n("not_trading")));
+            tradeText.send(player, "not_trading");
             return;
         }
         tradeService.cancelTrade(player);
@@ -130,9 +114,7 @@ public class TradeCommand extends BaseCommandExecutor {
         boolean newState = result.getSettings() != null
             ? result.getSettings().isTradeEnabled()
             : logService.isTradeEnabled(player.getUniqueId());
-        player.sendMessage(withPlayer(newState
-            ? plugin.i18n("trade_toggle_on")
-            : plugin.i18n("trade_toggle_off"), player.getName()));
+        tradeText.send(player, newState ? "trade_toggle_on" : "trade_toggle_off", arg("player", player.getName()));
     }
     
     @CmdTarget(CmdTarget.CmdTargetType.PLAYER)
@@ -147,25 +129,25 @@ public class TradeCommand extends BaseCommandExecutor {
         Player target = Bukkit.getPlayerExact(targetName);
         if (target == null) {
             // Try to block by name even if offline
-            player.sendMessage(withPlayer(plugin.i18n("block_player_offline"), targetName));
+            tradeText.send(player, "block_player_offline", arg("player", targetName));
             return;
         }
         
         if (target.equals(player)) {
-            player.sendMessage(text(plugin.i18n("cannot_block_self")));
+            tradeText.send(player, "cannot_block_self");
             return;
         }
         
         if (logService.isBlocked(player.getUniqueId(), target.getUniqueId())) {
-            player.sendMessage(withPlayer(plugin.i18n("already_blocked"), target.getName()));
+            tradeText.send(player, "already_blocked", arg("player", target.getName()));
             return;
         }
         
         if (!replyIfNotSaved(player, logService.block(player, target.getUniqueId()))) {
             return;
         }
-        player.sendMessage(withPlayer(plugin.i18n("block_success"), target.getName()));
-        player.sendMessage(text(plugin.i18n("block_success_hint")));
+        tradeText.send(player, "block_success", arg("player", target.getName()));
+        tradeText.send(player, "block_success_hint");
     }
     
     @CmdTarget(CmdTarget.CmdTargetType.PLAYER)
@@ -179,19 +161,19 @@ public class TradeCommand extends BaseCommandExecutor {
     private void unblockPlayerInBudget(Player player, String targetName) {
         Player target = Bukkit.getPlayerExact(targetName);
         if (target == null) {
-            player.sendMessage(withPlayer(plugin.i18n("unblock_player_offline"), targetName));
+            tradeText.send(player, "unblock_player_offline", arg("player", targetName));
             return;
         }
         
         if (!logService.isBlocked(player.getUniqueId(), target.getUniqueId())) {
-            player.sendMessage(withPlayer(plugin.i18n("not_blocked"), target.getName()));
+            tradeText.send(player, "not_blocked", arg("player", target.getName()));
             return;
         }
         
         if (!replyIfNotSaved(player, logService.unblock(player, target.getUniqueId()))) {
             return;
         }
-        player.sendMessage(withPlayer(plugin.i18n("unblock_success"), target.getName()));
+        tradeText.send(player, "unblock_success", arg("player", target.getName()));
     }
     
     /**
@@ -204,19 +186,19 @@ public class TradeCommand extends BaseCommandExecutor {
     public void pendingList(@CmdSender CommandSender sender) {
         List<TradeService.HeldClaim> held = tradeService.heldClaims();
         if (held.isEmpty()) {
-            sender.sendMessage(text(plugin.i18n("pending_list_empty")));
+            tradeText.send(sender, "pending_list_empty");
             return;
         }
-        sender.sendMessage(text(plugin.i18n("pending_list_header").replace("{COUNT}", String.valueOf(held.size()))));
+        tradeText.send(sender, "pending_list_header", arg("count", String.valueOf(held.size())));
         SimpleDateFormat time = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss");
         for (TradeService.HeldClaim claim : held) {
-            sender.sendMessage(text(Placeholders.fill(plugin.i18n("pending_list_entry"),
-                "{ID}", claim.getId(),
-                "{PLAYER}", claim.getOwnerName(),
-                "{UUID}", claim.getOwnerUuid(),
-                "{TIME}", time.format(new Date(claim.getClaimedAt())),
-                "{SERVER}", claim.getServer(),
-                "{ITEMS}", claim.getItems())));
+            tradeText.send(sender, "pending_list_entry",
+                    arg("id", claim.getId()),
+                    arg("player", claim.getOwnerName()),
+                    arg("uuid", claim.getOwnerUuid()),
+                    arg("time", time.format(new Date(claim.getClaimedAt()))),
+                    arg("server", claim.getServer()),
+                    arg("items", claim.getItems()));
         }
     }
 
@@ -224,43 +206,43 @@ public class TradeCommand extends BaseCommandExecutor {
     @CmdTarget(CmdTarget.CmdTargetType.BOTH)
     @CmdMapping(format = "pending redeliver <id>", permission = "ultitrade.admin")
     public void pendingRedeliver(@CmdSender CommandSender sender, @CmdParam("id") String id) {
-        sender.sendMessage(resolution(tradeService.redeliverHeld(id), plugin.i18n("pending_redelivered"), id));
+        tradeText.send(sender, resolution(tradeService.redeliverHeld(id), "pending_redelivered", id));
     }
 
     /** Voids a held hand-over: the entry is removed and its items are not handed over again. */
     @CmdTarget(CmdTarget.CmdTargetType.BOTH)
     @CmdMapping(format = "pending void <id>", permission = "ultitrade.admin")
     public void pendingVoid(@CmdSender CommandSender sender, @CmdParam("id") String id) {
-        sender.sendMessage(resolution(tradeService.voidHeld(id), plugin.i18n("pending_voided"), id));
+        tradeText.send(sender, resolution(tradeService.voidHeld(id), "pending_voided", id));
     }
 
-    private String resolution(TradeService.HeldResolution outcome, String doneText, String id) {
-        String line = doneText;
+    private Text resolution(TradeService.HeldResolution outcome, String doneKey, String id) {
+        String key = doneKey;
         if (outcome == TradeService.HeldResolution.NOT_HELD) {
-            line = plugin.i18n("pending_not_held");
+            key = "pending_not_held";
         } else if (outcome == TradeService.HeldResolution.FAILED) {
-            line = plugin.i18n("pending_resolve_failed");
+            key = "pending_resolve_failed";
         }
-        return text(line.replace("{ID}", id));
+        return tradeText.text(key, arg("id", id));
     }
 
     @CmdTarget(CmdTarget.CmdTargetType.PLAYER)
     @CmdMapping(format = "")
     public void help(@CmdSender Player player) {
-        player.sendMessage(text(plugin.i18n("help_header")));
-        player.sendMessage(text(plugin.i18n("help_request")));
-        player.sendMessage(text(plugin.i18n("help_accept")));
-        player.sendMessage(text(plugin.i18n("help_deny")));
-        player.sendMessage(text(plugin.i18n("help_cancel")));
-        player.sendMessage(text(plugin.i18n("help_toggle")));
-        player.sendMessage(text(plugin.i18n("help_block")));
-        player.sendMessage(text(plugin.i18n("help_unblock")));
-        player.sendMessage("");
+        tradeText.send(player, "help_header");
+        tradeText.send(player, "help_request");
+        tradeText.send(player, "help_accept");
+        tradeText.send(player, "help_deny");
+        tradeText.send(player, "help_cancel");
+        tradeText.send(player, "help_toggle");
+        tradeText.send(player, "help_block");
+        tradeText.send(player, "help_unblock");
+        tradeText.send(player, Text.plain(""));
         
         // Show current status
         boolean tradeEnabled = logService.isTradeEnabled(player.getUniqueId());
-        String status = tradeEnabled ? plugin.i18n("help_status_on") : plugin.i18n("help_status_off");
-        player.sendMessage(text(plugin.i18n("help_status").replace("{STATUS}", status)));
+        Text status = tradeText.text(tradeEnabled ? "help_status_on" : "help_status_off");
+        tradeText.send(player, "help_status", Arg.text("status", status));
     }
     
     @Override

@@ -18,13 +18,6 @@ class TradeConfigTest {
     @BeforeEach
     void setUp() {
         config = new TradeConfig();
-        // Bound to a plugin answering from the Chinese language file, as the framework's init() binds
-        // it: a blank text setting reads its text from there (UltiKits/UltiTrade#16).
-        com.ultikits.ultitools.abstracts.UltiToolsPlugin plugin =
-                org.mockito.Mockito.mock(com.ultikits.ultitools.abstracts.UltiToolsPlugin.class);
-        org.mockito.Mockito.when(plugin.i18n(org.mockito.ArgumentMatchers.anyString()))
-                .thenAnswer(com.ultikits.plugins.trade.i18n.CatalogueText.answer("zh"));
-        com.ultikits.plugins.trade.i18n.TradeSeams.bind(config, plugin);
     }
 
 

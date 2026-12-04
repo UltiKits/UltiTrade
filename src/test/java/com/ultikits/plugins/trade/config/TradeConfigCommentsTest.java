@@ -3,28 +3,28 @@ package com.ultikits.plugins.trade.config;
 import com.ultikits.plugins.trade.UltiTrade;
 import com.ultikits.plugins.trade.i18n.CatalogueText;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.ultitools.annotations.Autowired;
 import com.ultikits.ultitools.annotations.ConfigEntry;
+import com.ultikits.ultitools.testkit.UltiToolsTest;
 
 import org.bukkit.configuration.file.YamlConfiguration;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
+import org.bukkit.Bukkit;
+import org.bukkit.plugin.java.JavaPlugin;
 
 import java.io.File;
 import java.io.IOException;
 import java.lang.reflect.Field;
-import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 
 /**
  * UltiKits/UltiTrade#51: under {@code language: en} a fresh install writes {@code config/trade.yml} with
@@ -35,14 +35,27 @@ import static org.mockito.Mockito.when;
  * real catalogues, so a token whose key is missing, misspelt or empty in a catalogue shows up as the token
  * itself in the file, which is what the assertions below look for.
  */
+@UltiToolsTest(UltiTrade.class)
 @DisplayName("config/trade.yml comments follow the server language (UltiKits/UltiTrade#51)")
 class TradeConfigCommentsTest {
 
     /** The settings whose comments were Chinese: the adoption's scope, counted at master 17e5a6e. */
     private static final int TOKEN_COMMENTS = 26;
 
-    @TempDir
-    Path tempDir;
+    @Autowired
+    private UltiTrade module;
+
+    private byte[] originalConfig;
+
+    @BeforeEach
+    void snapshotFixture() throws IOException {
+        originalConfig = Files.readAllBytes(file().toPath());
+    }
+
+    @AfterEach
+    void restoreFixture() throws IOException {
+        Files.write(file().toPath(), originalConfig);
+    }
 
     /** Every {@code @ConfigEntry} of the entity: path -> declared comment. */
     private static Map<String, String> declaredComments() {
@@ -71,7 +84,7 @@ class TradeConfigCommentsTest {
     }
 
     private File file() {
-        return new File(tempDir.toFile(), TradeConfig.CONFIG_FILE);
+        return new File(framework().getDataFolder(), "pluginConfig/UltiTrade/" + TradeConfig.CONFIG_FILE);
     }
 
     private YamlConfiguration fileOnDisk() throws Exception {
@@ -81,21 +94,13 @@ class TradeConfigCommentsTest {
         return yaml;
     }
 
-    /** A mock module whose configuration folder is the temporary directory and whose {@code i18n} answers in {@code language}. */
-    @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // getConfigFile is protected final on the framework base class
+    private static JavaPlugin framework() {
+        return (JavaPlugin) Bukkit.getPluginManager().getPlugin("UltiTools");
+    }
+
     private UltiTrade plugin(String language) {
-        try {
-            UltiTrade plugin = mock(UltiTrade.class);
-            when(plugin.getPluginName()).thenReturn("UltiTrade");
-            when(plugin.i18n(anyString())).thenAnswer(CatalogueText.answer(language));
-            Method configFile = UltiToolsPlugin.class.getDeclaredMethod("getConfigFile", String.class);
-            configFile.setAccessible(true);
-            when(configFile.invoke(plugin, anyString())).thenAnswer(
-                    inv -> new File(tempDir.toFile(), inv.<String>getArgument(0)));
-            return plugin;
-        } catch (ReflectiveOperationException e) {
-            throw new IllegalStateException("cannot stub the module's configuration folder", e);
-        }
+        framework().getConfig().set("fallback-language", language);
+        return module;
     }
 
     /** Loads (and, on a fresh folder, writes) the configuration file as the framework does at module start. */
@@ -112,7 +117,7 @@ class TradeConfigCommentsTest {
             if (!isToken(e.getValue())) {
                 continue;
             }
-            String expected = CatalogueText.text(language, keyOf(e.getValue()));
+            String expected = CatalogueText.catalogue(language).get(keyOf(e.getValue()));
             assertThat(yaml.getComments(e.getKey())).as("comment of " + e.getKey() + " under " + language)
                     .containsExactly(expected);
             checked++;
@@ -144,7 +149,7 @@ class TradeConfigCommentsTest {
         for (String line : Files.readAllLines(file().toPath(), StandardCharsets.UTF_8)) {
             if (line.trim().startsWith("#")) {
                 assertThat(containsHan(line)).as("a comment line under en holds no Chinese: " + line).isFalse();
-                assertThat(line).as("no unresolved token is left in the file").doesNotContain("{config_comment_");
+                assertThat(line).as("no unresolved token is left in the file").doesNotContain("{trade.config.comment.");
             }
         }
     }
@@ -242,7 +247,7 @@ class TradeConfigCommentsTest {
         assertThat(first.getRequestTimeout()).as("an operator's value is untouched").isEqualTo(45);
         assertThat(first.getTradeTax()).isEqualTo(0.25);
         assertThat(fileOnDisk().getComments("request-timeout"))
-                .containsExactly(CatalogueText.text("en", keyOf(declaredComments().get("request-timeout"))));
+                .containsExactly(CatalogueText.catalogue("en").get(keyOf(declaredComments().get("request-timeout"))));
         assertCommentsIn("en");
         byte[] afterFirstStart = Files.readAllBytes(file().toPath());
 

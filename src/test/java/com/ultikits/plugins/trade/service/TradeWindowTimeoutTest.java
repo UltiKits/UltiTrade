@@ -63,11 +63,12 @@ class TradeWindowTimeoutTest {
         config.setTradeCancelledMessage("&cTrade cancelled!");
         config.setTradeCompleteMessage("&aTrade completed!");
         UltiTrade plugin = mock(UltiTrade.class);
-        when(plugin.i18n(anyString())).thenAnswer(CatalogueText.answer("en"));
+        com.ultikits.plugins.trade.i18n.CatalogueText.install(plugin, "en");
         log = mock(TradeLogService.class);
         economy = UltiTradeTestHelper.createMockEconomy();
         service = new TradeService();
         UltiTradeTestHelper.setField(service, "plugin", plugin);
+        com.ultikits.plugins.trade.i18n.CatalogueText.install(service, "en");
         UltiTradeTestHelper.setField(service, "config", config);
         UltiTradeTestHelper.setField(service, "logService", log);
         UltiTradeTestHelper.setField(service, "economy", economy);

@@ -73,6 +73,7 @@ class TradeStatsSharedDatabaseTest {
     private TradeLogService server() throws Exception {
         TradeLogService service = new TradeLogService();
         UltiTradeTestHelper.setField(service, "plugin", UltiTradeTestHelper.getMockPlugin());
+        com.ultikits.plugins.trade.i18n.CatalogueText.install(service, "zh");
         UltiTradeTestHelper.setField(service, "config", UltiTradeTestHelper.createDefaultConfig());
         UltiTradeTestHelper.setField(service, "settingsOperator", database.openAs(PlayerTradeSettings.class));
         UltiTradeTestHelper.setField(service, "logOperator", database.openAs(TradeLogData.class));

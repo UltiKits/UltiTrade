@@ -149,7 +149,7 @@ class TradeTextLanguageTest {
     void setUp() throws Exception {
         UltiTradeTestHelper.setUp();
         plugin = UltiTradeTestHelper.getMockPlugin();
-        when(plugin.i18n(anyString())).thenAnswer(CatalogueText.answer("en"));
+        com.ultikits.plugins.trade.i18n.CatalogueText.install(plugin, "en");
         server = Bukkit.getServer();
     }
 
@@ -179,7 +179,7 @@ class TradeTextLanguageTest {
         void build() {
             service = serviceSpeakingEnglish();
             logService = mock(TradeLogService.class);
-            command = new TradeCommand(plugin, service, logService);
+            command = new TradeCommand(com.ultikits.plugins.trade.i18n.CatalogueText.renderer("en"), service, logService);
             player = UltiTradeTestHelper.createMockPlayer("Steve", UUID.randomUUID());
         }
 
@@ -188,7 +188,7 @@ class TradeTextLanguageTest {
         void description() {
             String key = TradeCommand.class.getAnnotation(CmdExecutor.class).description();
 
-            assertThat(CatalogueText.entries("en").get(key)).isEqualTo("Player trading system");
+            assertThat(CatalogueText.catalogue("en").get(key)).isEqualTo("Player trading system");
         }
 
         @Test
@@ -264,6 +264,7 @@ class TradeTextLanguageTest {
             logService = mock(TradeLogService.class);
             service = new TradeService();
             UltiTradeTestHelper.setField(service, "plugin", plugin);
+            com.ultikits.plugins.trade.i18n.CatalogueText.install(service, "en");
             UltiTradeTestHelper.setField(service, "config", config);
             UltiTradeTestHelper.setField(service, "logService", logService);
             alice = UltiTradeTestHelper.createMockPlayer("Alice", UUID.randomUUID());
@@ -450,7 +451,7 @@ class TradeTextLanguageTest {
             PluginLogger logger = mock(PluginLogger.class);
             when(module.getLogger()).thenReturn(logger);
             when(module.getContext()).thenReturn(mock(SimpleContainer.class));
-            when(module.i18n(anyString())).thenAnswer(CatalogueText.answer("en"));
+            com.ultikits.plugins.trade.i18n.CatalogueText.install(module, "en");
             when(module.registerSelf()).thenCallRealMethod();
 
             module.registerSelf();
@@ -464,10 +465,10 @@ class TradeTextLanguageTest {
             File file = new File(dir, "trade.yml");
             Files.write(file.toPath(), "trade-timeout: 120\n".getBytes(StandardCharsets.UTF_8));
             UltiTrade module = mock(UltiTrade.class);
-            when(module.i18n(anyString())).thenAnswer(CatalogueText.answer("zh"));
+            com.ultikits.plugins.trade.i18n.CatalogueText.install(module, "zh");
             List<String> warnings = new ArrayList<>();
 
-            TradeSeams.warnAboutLeftovers(file, warnings::add, module);
+            com.ultikits.plugins.trade.config.RemovedConfigKeys.warnAboutLeftovers(file, warnings::add, CatalogueText.renderer("zh"));
 
             assertThat(warnings).containsExactly(console("zh", "removed_key_warning",
                     "{FILE}", file.getPath(),

@@ -34,18 +34,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @DisplayName("RemovedConfigKeys (UltiKits/UltiTrade#17, #18)")
 class RemovedConfigKeysTest {
 
-    /**
-     * The module, answering {@code i18n} from its English catalogue: the assertions below quote the
-     * English guidance an operator reads under {@code language: en} (UltiKits/UltiTrade#16).
-     */
-    private static final UltiToolsPlugin ENGLISH = englishPlugin();
-
-    private static UltiToolsPlugin englishPlugin() {
-        UltiToolsPlugin plugin = org.mockito.Mockito.mock(UltiToolsPlugin.class);
-        org.mockito.Mockito.when(plugin.i18n(org.mockito.ArgumentMatchers.anyString()))
-                .thenAnswer(CatalogueText.answer("en"));
-        return plugin;
-    }
+    private static final com.ultikits.plugins.trade.text.TradeText ENGLISH = com.ultikits.plugins.trade.i18n.CatalogueText.renderer("en");
 
 
     /**
@@ -96,7 +85,7 @@ class RemovedConfigKeysTest {
         File file = write(odd, "trade-timeout: 120\n");
         List<String> warnings = new ArrayList<>();
 
-        TradeSeams.warnAboutLeftovers(file, warnings::add, ENGLISH);
+        RemovedConfigKeys.warnAboutLeftovers(file, warnings::add, ENGLISH);
 
         assertThat(warnings).hasSize(1);
         assertThat(warnings.get(0)).startsWith(file.getPath() + " still contains 'trade-timeout'");
@@ -108,7 +97,7 @@ class RemovedConfigKeysTest {
         File file = write(dir, "trade-timeout: 120\n");
         List<String> warnings = new ArrayList<>();
 
-        TradeSeams.warnAboutLeftovers(file, warnings::add, ENGLISH);
+        RemovedConfigKeys.warnAboutLeftovers(file, warnings::add, ENGLISH);
 
         assertThat(warnings).containsExactly(file.getPath() + " still contains 'trade-timeout', which this version of"
                 + " UltiTrade no longer reads. It never took effect and is still ignored. To opt into a fixed"
@@ -124,7 +113,7 @@ class RemovedConfigKeysTest {
         File file = write(dir, FILE_WITH_EVERY_REMOVED_KEY);
         List<String> warnings = new ArrayList<>();
 
-        TradeSeams.warnAboutLeftovers(file, warnings::add, ENGLISH);
+        RemovedConfigKeys.warnAboutLeftovers(file, warnings::add, ENGLISH);
 
         assertThat(warnings).hasSize(7);
         List<String> keys = new ArrayList<>(RemovedConfigKeys.removedKeys().keySet());
@@ -156,7 +145,7 @@ class RemovedConfigKeysTest {
         File file = write(dir, body);
         List<String> warnings = new ArrayList<>();
 
-        TradeSeams.warnAboutLeftovers(file, warnings::add, ENGLISH);
+        RemovedConfigKeys.warnAboutLeftovers(file, warnings::add, ENGLISH);
 
         assertThat(warnings).hasSize(1);
         assertThat(warnings.get(0))
@@ -177,7 +166,7 @@ class RemovedConfigKeysTest {
         File file = write(dir, "messages:\n  toggle-on: ''\n");
         List<String> warnings = new ArrayList<>();
 
-        TradeSeams.warnAboutLeftovers(file, warnings::add, ENGLISH);
+        RemovedConfigKeys.warnAboutLeftovers(file, warnings::add, ENGLISH);
 
         assertThat(warnings).hasSize(1);
     }
@@ -188,7 +177,7 @@ class RemovedConfigKeysTest {
         File file = write(dir, FILE_WITHOUT_ANY_REMOVED_KEY);
         List<String> warnings = new ArrayList<>();
 
-        TradeSeams.warnAboutLeftovers(file, warnings::add, ENGLISH);
+        RemovedConfigKeys.warnAboutLeftovers(file, warnings::add, ENGLISH);
 
         assertThat(warnings).isEmpty();
     }
@@ -198,9 +187,9 @@ class RemovedConfigKeysTest {
     void silentWithoutAReadableFile(@TempDir File dir) throws IOException {
         List<String> warnings = new ArrayList<>();
 
-        TradeSeams.warnAboutLeftovers(new File(dir, "absent.yml"), warnings::add, ENGLISH);
-        TradeSeams.warnAboutLeftovers(null, warnings::add, ENGLISH);
-        TradeSeams.warnAboutLeftovers(write(dir, "trade-timeout: [unclosed\n"), warnings::add, ENGLISH);
+        RemovedConfigKeys.warnAboutLeftovers(new File(dir, "absent.yml"), warnings::add, ENGLISH);
+        RemovedConfigKeys.warnAboutLeftovers(null, warnings::add, ENGLISH);
+        RemovedConfigKeys.warnAboutLeftovers(write(dir, "trade-timeout: [unclosed\n"), warnings::add, ENGLISH);
 
         assertThat(warnings).isEmpty();
     }

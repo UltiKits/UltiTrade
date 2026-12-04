@@ -1,12 +1,14 @@
 package com.ultikits.plugins.trade.service;
 
+import static com.ultikits.plugins.trade.text.TradeText.arg;
+
 import com.ultikits.plugins.trade.config.TradeConfig;
 import com.ultikits.plugins.trade.entity.PendingStakeReturn;
 import com.ultikits.plugins.trade.entity.TradeRequest;
 import com.ultikits.plugins.trade.entity.TradeSession;
 import com.ultikits.plugins.trade.gui.TradeConfirmPage;
 import com.ultikits.plugins.trade.gui.TradeGUI;
-import com.ultikits.plugins.trade.util.Placeholders;
+import com.ultikits.plugins.trade.text.TradeText;
 import com.ultikits.plugins.trade.util.SettingsWaitBudget;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
@@ -15,12 +17,11 @@ import com.ultikits.ultitools.annotations.Scheduled;
 import com.ultikits.ultitools.annotations.Service;
 import com.ultikits.ultitools.entities.WhereCondition;
 import com.ultikits.ultitools.interfaces.DataOperator;
+import com.ultikits.ultitools.text.Text;
 
 import com.cryptomorin.xseries.particles.XParticle;
-import net.md_5.bungee.api.chat.ClickEvent;
-import net.md_5.bungee.api.chat.HoverEvent;
-import net.md_5.bungee.api.chat.TextComponent;
-import net.md_5.bungee.api.chat.hover.content.Text;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.event.ClickEvent;
 import net.milkbowl.vault.economy.Economy;
 import net.milkbowl.vault.economy.EconomyResponse;
 import org.bukkit.*;
@@ -108,18 +109,11 @@ public class TradeService {
     // as UltiKits/UltiTrade#48's PlaceholderAPI field, just for a different soft dependency.
     private volatile Object economy;
     
-    /**
-     * This module's language-file text for {@code key}, in the server's language. The GUIs, the
-     * listener and the placeholder expansion reach the language file through this service
-     * (UltiKits/UltiTrade#16). Without an injected plugin there is no language to read, and the key
-     * itself is returned, as the framework renders a missing key: a trade cancelled during shutdown
-     * must still hand its items back when this service never received a plugin (UltiKits/UltiTrade#34).
-     *
-     * @param key the language-file key
-     * @return the text for the key
-     */
-    public String i18n(String key) {
-        return plugin == null ? key : plugin.i18n(key);
+    @Autowired
+    private TradeText tradeText = new TradeText(null);
+
+    public TradeText getText() {
+        return tradeText;
     }
 
     /**
@@ -127,13 +121,7 @@ public class TradeService {
      * three-second lock after an offer change are still running.
      */
     private void sendConfirmationLocked(Player player, int seconds) {
-        player.sendMessage(text(Placeholders.fill(i18n("confirm_locked"),
-                "{SECONDS}", String.valueOf(seconds))));
-    }
-
-    /** {@link #i18n} with {@code &} colour codes applied. */
-    private String text(String languageText) {
-        return ChatColor.translateAlternateColorCodes('&', languageText);
+        tradeText.send(player, "confirm_locked", arg("seconds", String.valueOf(seconds)));
     }
 
     /**
@@ -167,7 +155,7 @@ public class TradeService {
         // staked item on the server (UltiKits/UltiTrade#34).
         for (TradeSession session : activeSessions.values()) {
             try {
-                cancelTrade(session, i18n("cancel_reason_shutdown"));
+                cancelTrade(session, tradeText.text("cancel_reason_shutdown"));
             } catch (RuntimeException e) {
                 // A handler whose only job is to stop one failure costing the other trades their items
                 // must not be able to throw itself. The injected plugin is the only thing it needs, and
@@ -175,7 +163,7 @@ public class TradeService {
                 // abort it exists to prevent (measured: this line raised a NullPointerException from
                 // inside the catch).
                 if (plugin != null) {
-                    plugin.getLogger().warn(e, i18n("log_shutdown_cancel_failed"));
+                    plugin.getLogger().warn(e, tradeText.log("log_shutdown_cancel_failed"));
                 }
             }
         }
@@ -205,13 +193,13 @@ public class TradeService {
         // stays in place.
         Economy found = null;
         if (Bukkit.getPluginManager().getPlugin("Vault") == null) {
-            plugin.getLogger().warn(i18n("log_vault_missing"));
+            plugin.getLogger().warn(tradeText.log("log_vault_missing"));
         } else {
             RegisteredServiceProvider<Economy> rsp = Bukkit.getServicesManager().getRegistration(Economy.class);
             if (rsp != null) {
                 found = rsp.getProvider();
             } else {
-                plugin.getLogger().warn(i18n("log_no_economy_provider"));
+                plugin.getLogger().warn(tradeText.log("log_no_economy_provider"));
             }
         }
         economy = found;
@@ -268,10 +256,10 @@ public class TradeService {
                     continue;
                 }
                 if (moneyWithdrawn) {
-                    player.sendMessage(text(i18n("offer_withdrawn_money_unavailable")));
+                    tradeText.send(player, "offer_withdrawn_money_unavailable");
                 }
                 if (expWithdrawn) {
-                    player.sendMessage(text(i18n("offer_withdrawn_exp_unavailable")));
+                    tradeText.send(player, "offer_withdrawn_exp_unavailable");
                 }
             }
         }
@@ -299,7 +287,7 @@ public class TradeService {
             for (UUID participant : new UUID[] {first, second}) {
                 Player player = Bukkit.getPlayer(participant);
                 if (player != null) {
-                    player.sendMessage(text(i18n("reconfirm_after_reload")));
+                    tradeText.send(player, "reconfirm_after_reload");
                 }
             }
         }
@@ -334,7 +322,7 @@ public class TradeService {
                 try {
                     refreshOpenTradeWindow(session, player);
                 } catch (RuntimeException | LinkageError e) {
-                    plugin.getLogger().error(e, i18n("log_window_redraw_failed").replace("{PLAYER}", player.getName()));
+                    plugin.getLogger().error(e, tradeText.log("log_window_redraw_failed", arg("player", player.getName())));
                     notRedrawn.add(player.getName());
                 }
             }
@@ -368,7 +356,7 @@ public class TradeService {
                 // (UltiKits/UltiTrade#47 review).
                 openOrCancel(player, session, gui.getInventory());
             } catch (RuntimeException | LinkageError e) {
-                cancelTrade(session, i18n("cancel_reason_reload_window_failed"));
+                cancelTrade(session, tradeText.text("cancel_reason_reload_window_failed"));
                 throw e;
             }
         }
@@ -391,7 +379,7 @@ public class TradeService {
         if (player.openInventory(inventory) != null) {
             return true;
         }
-        cancelTrade(session, i18n("cancel_reason_window_refused"));
+        cancelTrade(session, tradeText.text("cancel_reason_window_refused"));
         return false;
     }
 
@@ -466,39 +454,37 @@ public class TradeService {
     private boolean sendRequestInBudget(Player sender, Player target) {
         // Check if sender has trade enabled
         if (!logService.isTradeEnabled(sender.getUniqueId())) {
-            sender.sendMessage(text(i18n("sender_trade_disabled")));
+            tradeText.send(sender, "sender_trade_disabled");
             return false;
         }
         
         // Check if target has trade enabled
         if (!logService.isTradeEnabled(target.getUniqueId())) {
-            String msg = config.getTradeDisabledMessage().replace("{PLAYER}", target.getName());
-            sender.sendMessage(ChatColor.translateAlternateColorCodes('&', msg));
+            tradeText.send(sender, tradeText.configured("message_trade_disabled", config.getTradeDisabledMessage(), target.getName()));
             return false;
         }
         
         // Check if sender is blocked by target
         if (logService.isBlocked(target.getUniqueId(), sender.getUniqueId())) {
-            String msg = config.getPlayerBlockedMessage().replace("{PLAYER}", target.getName());
-            sender.sendMessage(ChatColor.translateAlternateColorCodes('&', msg));
+            tradeText.send(sender, tradeText.configured("message_player_blocked", config.getPlayerBlockedMessage(), target.getName()));
             return false;
         }
         
         // Check if target is blocked by sender
         if (logService.isBlocked(sender.getUniqueId(), target.getUniqueId())) {
-            sender.sendMessage(text(i18n("you_blocked_target").replace("{PLAYER}", target.getName())));
+            tradeText.send(sender, "you_blocked_target", arg("player", target.getName()));
             return false;
         }
         
         // Check if sender is already trading
         if (isTrading(sender.getUniqueId())) {
-            sender.sendMessage(text(i18n("already_trading")));
+            tradeText.send(sender, "already_trading");
             return false;
         }
         
         // Check if target is already trading
         if (isTrading(target.getUniqueId())) {
-            sender.sendMessage(text(i18n("target_trading").replace("{PLAYER}", target.getName())));
+            tradeText.send(sender, "target_trading", arg("player", target.getName()));
             return false;
         }
         
@@ -515,7 +501,7 @@ public class TradeService {
         // Check if there's already a pending request from sender
         TradeRequest existingRequest = pendingRequests.get(target.getUniqueId());
         if (existingRequest != null && existingRequest.getSender().equals(sender.getUniqueId())) {
-            sender.sendMessage(text(i18n("request_already_sent")));
+            tradeText.send(sender, "request_already_sent");
             return false;
         }
         
@@ -533,8 +519,7 @@ public class TradeService {
         pendingRequests.put(target.getUniqueId(), request);
         
         // Notify sender
-        String sentMsg = config.getRequestSentMessage().replace("{PLAYER}", target.getName());
-        sender.sendMessage(ChatColor.translateAlternateColorCodes('&', sentMsg));
+        tradeText.send(sender, tradeText.configured("message_request_sent", config.getRequestSentMessage(), target.getName()));
         playSound(sender, Sound.BLOCK_NOTE_BLOCK_PLING);
         
         // Notify target
@@ -556,7 +541,7 @@ public class TradeService {
     private boolean checkLocationPolicy(Player player, Player other) {
         boolean sameWorld = player.getWorld().equals(other.getWorld());
         if (!config.isAllowCrossWorld() && !sameWorld) {
-            player.sendMessage(text(i18n("cross_world_disabled")));
+            tradeText.send(player, "cross_world_disabled");
             return false;
         }
 
@@ -564,7 +549,7 @@ public class TradeService {
         int maxDistance = config.getMaxDistance();
         if (sameWorld && maxDistance > 0
                 && player.getLocation().distance(other.getLocation()) > maxDistance) {
-            player.sendMessage(text(i18n("too_far_away")));
+            tradeText.send(player, "too_far_away");
             return false;
         }
         return true;
@@ -575,29 +560,16 @@ public class TradeService {
      */
     private void notifyTradeRequest(Player target, Player sender) {
         if (config.isEnableClickableButtons()) {
-            // Create clickable message
-            TextComponent message = new TextComponent(
-                text(i18n("request_received_clickable").replace("{PLAYER}", sender.getName())));
-            
-            // Accept button
-            TextComponent acceptBtn = new TextComponent(text(i18n("request_accept_button")));
-            acceptBtn.setClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/trade accept"));
-            acceptBtn.setHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, 
-                new Text(text(i18n("request_accept_hover")))));
-            
-            // Deny button
-            TextComponent denyBtn = new TextComponent(text(i18n("request_deny_button")));
-            denyBtn.setClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/trade deny"));
-            denyBtn.setHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, 
-                new Text(text(i18n("request_deny_hover")))));
-            
-            message.addExtra(acceptBtn);
-            message.addExtra(denyBtn);
-            
-            target.spigot().sendMessage(message);
+            Component message = tradeText.render(target, "request_received_clickable", arg("player", sender.getName()));
+            Component accept = tradeText.render(target, "request_accept_button")
+                    .clickEvent(ClickEvent.runCommand("/trade accept"))
+                    .hoverEvent(tradeText.render(target, "request_accept_hover"));
+            Component deny = tradeText.render(target, "request_deny_button")
+                    .clickEvent(ClickEvent.runCommand("/trade deny"))
+                    .hoverEvent(tradeText.render(target, "request_deny_hover"));
+            tradeText.send(target, Text.literal(Component.text().append(message, accept, deny)));
         } else {
-            String receivedMsg = config.getRequestReceivedMessage().replace("{PLAYER}", sender.getName());
-            target.sendMessage(ChatColor.translateAlternateColorCodes('&', receivedMsg));
+            tradeText.send(target, tradeText.configured("message_request_received", config.getRequestReceivedMessage(), sender.getName()));
         }
         
         playSound(target, Sound.BLOCK_NOTE_BLOCK_BELL);
@@ -611,7 +583,7 @@ public class TradeService {
         removeBossBar(target.getUniqueId());
         
         BossBar bar = Bukkit.createBossBar(
-            bossBarTitle(senderName, timeoutSeconds),
+            bossBarTitle(target, senderName, timeoutSeconds),
             BarColor.YELLOW,
             BarStyle.SOLID
         );
@@ -630,7 +602,7 @@ public class TradeService {
             
             double progress = (double) remaining[0] / timeoutSeconds;
             bar.setProgress(Math.max(0, progress));
-            bar.setTitle(bossBarTitle(senderName, remaining[0]));
+            bar.setTitle(bossBarTitle(target, senderName, remaining[0]));
             
             // Change color when time is running out
             if (remaining[0] <= 5) {
@@ -643,11 +615,8 @@ public class TradeService {
         bossBarTasks.put(target.getUniqueId(), task);
     }
     
-    /** The request countdown's title, in the server's language. */
-    private String bossBarTitle(String senderName, int secondsLeft) {
-        return text(i18n("bossbar_request")
-            .replace("{PLAYER}", senderName)
-            .replace("{SECONDS}", String.valueOf(secondsLeft)));
+    private String bossBarTitle(Player viewer, String senderName, int secondsLeft) {
+        return tradeText.legacy(viewer, "bossbar_request", arg("player", senderName), arg("seconds", secondsLeft));
     }
 
     /**
@@ -676,13 +645,13 @@ public class TradeService {
         
         TradeRequest request = pendingRequests.remove(player.getUniqueId());
         if (request == null || request.isExpired()) {
-            player.sendMessage(text(i18n("no_pending_request")));
+            tradeText.send(player, "no_pending_request");
             return false;
         }
         
         Player sender = Bukkit.getPlayer(request.getSender());
         if (sender == null || !sender.isOnline()) {
-            player.sendMessage(text(i18n("player_offline")));
+            tradeText.send(player, "player_offline");
             return false;
         }
         
@@ -705,17 +674,17 @@ public class TradeService {
         
         TradeRequest request = pendingRequests.remove(player.getUniqueId());
         if (request == null) {
-            player.sendMessage(text(i18n("no_pending_request")));
+            tradeText.send(player, "no_pending_request");
             return false;
         }
         
         Player sender = Bukkit.getPlayer(request.getSender());
         if (sender != null && sender.isOnline()) {
-            sender.sendMessage(text(i18n("request_denied").replace("{PLAYER}", player.getName())));
+            tradeText.send(sender, "request_denied", arg("player", player.getName()));
             playSound(sender, Sound.ENTITY_VILLAGER_NO);
         }
         
-        player.sendMessage(text(i18n("request_denied_self")));
+        tradeText.send(player, "request_denied_self");
         return true;
     }
     
@@ -745,7 +714,7 @@ public class TradeService {
         }
 
         if (session.getWindowTimeoutSeconds() > 0) {
-            notifyWindowLifetime(session, i18n("window_timeout_started"), session.getWindowTimeoutSeconds());
+            notifyWindowLifetime(session, "window_timeout_started", session.getWindowTimeoutSeconds());
         }
 
         // Play sound
@@ -882,7 +851,7 @@ public class TradeService {
             return;
         }
         if (session.getRevision() != shownRevision) {
-            player.sendMessage(text(i18n("confirm_page_offer_changed")));
+            tradeText.send(player, "confirm_page_offer_changed");
             reopenTradeWindow(session, player);
             return;
         }
@@ -942,7 +911,7 @@ public class TradeService {
     private void notifyConfirmation(TradeSession session, Player confirmer) {
         Player other = Bukkit.getPlayer(session.getOtherPlayer(confirmer.getUniqueId()));
         if (other != null) {
-            other.sendMessage(text(i18n("other_confirmed").replace("{PLAYER}", confirmer.getName())));
+            tradeText.send(other, "other_confirmed", arg("player", confirmer.getName()));
             playSound(other, Sound.BLOCK_NOTE_BLOCK_PLING);
         }
     }
@@ -985,14 +954,14 @@ public class TradeService {
 
     private void settleTrade(TradeSession session, List<StakeTransfer> transfers) {
         if (session.getWindowSecondsRemaining(nanoTime.getAsLong()) == 0) {
-            cancelSettlement(session, i18n("cancel_reason_window_timeout"));
+            cancelSettlement(session, tradeText.text("cancel_reason_window_timeout"));
             return;
         }
         Player player1 = Bukkit.getPlayer(session.getPlayer1());
         Player player2 = Bukkit.getPlayer(session.getPlayer2());
         
         if (player1 == null || player2 == null) {
-            cancelSettlement(session, i18n("cancel_reason_player_offline"));
+            cancelSettlement(session, tradeText.text("cancel_reason_player_offline"));
             return;
         }
         for (StakeTransfer transfer : transfers) {
@@ -1011,7 +980,7 @@ public class TradeService {
         // Never move items or experience while silently dropping offered money (UltiKits/UltiTrade#26):
         // money is only withdrawn here, so cancelling leaves every balance untouched and returns items.
         if ((money1 > 0 || money2 > 0) && !moneyAvailable) {
-            cancelSettlement(session, i18n("cancel_reason_money_unavailable"));
+            cancelSettlement(session, tradeText.text("cancel_reason_money_unavailable"));
             return;
         }
 
@@ -1020,7 +989,7 @@ public class TradeService {
         int exp2 = session.getPlayerExp(session.getPlayer2());
         boolean expAvailable = config.isEnableExpTrade();
         if ((exp1 > 0 || exp2 > 0) && !expAvailable) {
-            cancelSettlement(session, i18n("cancel_reason_exp_unavailable"));
+            cancelSettlement(session, tradeText.text("cancel_reason_exp_unavailable"));
             return;
         }
         for (StakeTransfer transfer : transfers) {
@@ -1034,11 +1003,11 @@ public class TradeService {
         double moneyTax2 = money2 * taxRate;
         if (moneyAvailable) {
             if (money1 > 0 && currentEconomy.getBalance(player1) < money1) {
-                cancelSettlement(session, i18n("cancel_reason_insufficient_money").replace("{PLAYER}", player1.getName()));
+                cancelSettlement(session, tradeText.text("cancel_reason_insufficient_money", arg("player", player1.getName())));
                 return;
             }
             if (money2 > 0 && currentEconomy.getBalance(player2) < money2) {
-                cancelSettlement(session, i18n("cancel_reason_insufficient_money").replace("{PLAYER}", player2.getName()));
+                cancelSettlement(session, tradeText.text("cancel_reason_insufficient_money", arg("player", player2.getName())));
                 return;
             }
         }
@@ -1046,19 +1015,19 @@ public class TradeService {
             // A total above Integer.MAX_VALUE is read capped, and the rebuild below would set the sender to the cap less
             // the offer, taking far more than offered: such an offer is refused (UltiKits/UltiTrade#65, gate-1 F1).
             if (exp1 > 0 && !isExperienceTotalReadable(player1)) {
-                cancelSettlement(session, i18n("cancel_reason_exp_unreadable").replace("{PLAYER}", player1.getName()));
+                cancelSettlement(session, tradeText.text("cancel_reason_exp_unreadable", arg("player", player1.getName())));
                 return;
             }
             if (exp2 > 0 && !isExperienceTotalReadable(player2)) {
-                cancelSettlement(session, i18n("cancel_reason_exp_unreadable").replace("{PLAYER}", player2.getName()));
+                cancelSettlement(session, tradeText.text("cancel_reason_exp_unreadable", arg("player", player2.getName())));
                 return;
             }
             if (exp1 > 0 && getTotalExperience(player1) < exp1) {
-                cancelSettlement(session, i18n("cancel_reason_insufficient_exp").replace("{PLAYER}", player1.getName()));
+                cancelSettlement(session, tradeText.text("cancel_reason_insufficient_exp", arg("player", player1.getName())));
                 return;
             }
             if (exp2 > 0 && getTotalExperience(player2) < exp2) {
-                cancelSettlement(session, i18n("cancel_reason_insufficient_exp").replace("{PLAYER}", player2.getName()));
+                cancelSettlement(session, tradeText.text("cancel_reason_insufficient_exp", arg("player", player2.getName())));
                 return;
             }
         }
@@ -1111,9 +1080,9 @@ public class TradeService {
         logService.logCompletedTrade(session, player1, player2, moneyTax, expTax);
         
         // Notify players
-        String completeMsg = ChatColor.translateAlternateColorCodes('&', config.getTradeCompleteMessage());
-        player1.sendMessage(completeMsg);
-        player2.sendMessage(completeMsg);
+        Text completeMsg = tradeText.configured("trade_complete", config.getTradeCompleteMessage());
+        tradeText.send(player1, completeMsg);
+        tradeText.send(player2, completeMsg);
         
         // Play success effects
         playSuccessEffects(player1);
@@ -1151,8 +1120,8 @@ public class TradeService {
             if (moved(economy, payers[i], amounts[i], true) != Moved.YES) {
                 boolean restored = refundWithdrawn(economy, payers, payees, amounts, withdrawn);
                 cancelSettlement(session, restored
-                        ? i18n("cancel_reason_money_withdraw_refused").replace("{PLAYER}", payers[i].getName())
-                        : i18n("cancel_reason_money_not_restored"));
+                        ? tradeText.text("cancel_reason_money_withdraw_refused", arg("player", payers[i].getName()))
+                        : tradeText.text("cancel_reason_money_not_restored"));
                 return false;
             }
             withdrawn[i] = true;
@@ -1170,7 +1139,7 @@ public class TradeService {
                     }
                     Moved takenBack = moved(economy, payees[j], amounts[j] - taxes[j], true);
                     if (takenBack == Moved.REFUSED) {
-                        logLostMoney(i18n("log_trade_money_takeback_failed"), economy, payees[j], payers[j], amounts[j] - taxes[j]);
+                        logLostMoney("log_trade_money_takeback_failed", economy, payees[j], payers[j], amounts[j] - taxes[j]);
                     }
                     // UNKNOWN: moved() already logged the outcome-unknown line; a second, certain "take it back by hand"
                     // line would have an operator take it twice if the call went through (gate-1 F6 of PR #66).
@@ -1181,8 +1150,8 @@ public class TradeService {
                 restored &= refundWithdrawn(economy, payers, payees, amounts, withdrawn);
                 // "Nothing was transferred" is said only when it is true (gate-1 top-up r3 M1).
                 cancelSettlement(session, restored
-                        ? i18n("cancel_reason_money_deposit_refused").replace("{PLAYER}", payees[i].getName())
-                        : i18n("cancel_reason_money_not_restored"));
+                        ? tradeText.text("cancel_reason_money_deposit_refused", arg("player", payees[i].getName()))
+                        : tradeText.text("cancel_reason_money_not_restored"));
                 return false;
             }
             deposited[i] = true;
@@ -1203,7 +1172,7 @@ public class TradeService {
             }
             Moved refunded = moved(economy, payers[i], amounts[i], false);
             if (refunded == Moved.REFUSED) {
-                logLostMoney(i18n("log_trade_money_refund_failed"), economy, payers[i], payees[i], amounts[i]);
+                logLostMoney("log_trade_money_refund_failed", economy, payers[i], payees[i], amounts[i]);
             }
             // UNKNOWN: moved() already logged the outcome-unknown line, which is the only instruction: a certain
             // "give it back by hand" line would have an operator refund twice if the call went through (gate-1 F6).
@@ -1230,10 +1199,9 @@ public class TradeService {
             EconomyResponse response = withdraw ? vault.withdrawPlayer(player, amount) : vault.depositPlayer(player, amount);
             return response != null && response.transactionSuccess() ? Moved.YES : Moved.REFUSED;
         } catch (RuntimeException e) {
-            String template = withdraw ? i18n("log_trade_money_withdraw_threw") : i18n("log_trade_money_deposit_threw");
-            String line = Placeholders.fill(template,
-                    "{PLAYER}", player.getName(),
-                    "{AMOUNT}", exactAmount(amount)); // exact: the operator checks this amount
+            String key = withdraw ? "log_trade_money_withdraw_threw" : "log_trade_money_deposit_threw";
+            String line = tradeText.log(key, arg("player", player.getName()),
+                    arg("amount", exactAmount(amount))); // exact: the operator checks this amount
             logQuietly(() -> plugin.getLogger().error(e, line));
             return Moved.UNKNOWN;
         }
@@ -1254,28 +1222,28 @@ public class TradeService {
         return Double.isFinite(amount) ? BigDecimal.valueOf(amount).toPlainString() : String.valueOf(amount);
     }
 
-    /** The SEVERE line for money a failed trade could not put back: {@code template} says whose and why. */
-    private void logLostMoney(String template, Object economy, Player holder, Player other, double amount) {
+    /** The SEVERE line for money a failed trade could not put back: {@code key} says whose and why. */
+    private void logLostMoney(String key, Object economy, Player holder, Player other, double amount) {
         String currency;
         try {
             currency = ((Economy) economy).currencyNamePlural();
         } catch (RuntimeException e) {
             currency = "?";
         }
-        String line = Placeholders.fill(template,
-                "{PLAYER}", holder.getName(),
-                "{UUID}", holder.getUniqueId().toString(),
-                "{OTHER}", other.getName(),
-                "{OTHER_UUID}", other.getUniqueId().toString(),
-                "{AMOUNT}", exactAmount(amount), // exact: the operator restores this by hand
-                "{CURRENCY}", String.valueOf(currency));
+        String line = tradeText.log(key,
+                arg("player", holder.getName()),
+                arg("uuid", holder.getUniqueId()),
+                arg("other", other.getName()),
+                arg("other_uuid", other.getUniqueId()),
+                arg("amount", exactAmount(amount)), // exact: the operator restores this by hand
+                arg("currency", currency));
         logQuietly(() -> plugin.getLogger().error(line));
     }
 
     /**
      * Cancel a trade.
      */
-    public void cancelTrade(TradeSession session, String reason) {
+    public void cancelTrade(TradeSession session, Text reason) {
         if (session.getState() != TradeSession.TradeState.TRADING) {
             return;
         }
@@ -1284,12 +1252,12 @@ public class TradeService {
         finishCancellation(session, reason);
     }
 
-    private void cancelSettlement(TradeSession session, String reason) {
+    private void cancelSettlement(TradeSession session, Text reason) {
         session.setState(TradeSession.TradeState.CANCELLING);
         finishCancellation(session, reason);
     }
 
-    private void finishCancellation(TradeSession session, String reason) {
+    private void finishCancellation(TradeSession session, Text reason) {
         if (!shuttingDown) {
             processReturns(session.getSessionId(), false);
         }
@@ -1299,13 +1267,12 @@ public class TradeService {
             Player player = Bukkit.getPlayer(participant);
             if (player != null) {
                 logQuietly(() -> {
-                    String msg = config.getTradeCancelledMessage();
-                    player.sendMessage(text(reason == null ? msg : msg + " (" + reason + ")"));
+                    tradeText.send(player, tradeText.cancellation(player, config.getTradeCancelledMessage(), reason));
                     playFailEffects(player);
                 });
             }
         }
-        logQuietly(() -> logService.logCancelledTrade(session, reason));
+        logQuietly(() -> logService.logCancelledTrade(session, reason == null ? null : tradeText.log(reason)));
     }
 
     private void finishTrade(TradeSession session, TradeSession.TradeState state) {
@@ -1328,7 +1295,7 @@ public class TradeService {
     public void cancelTrade(Player player) {
         TradeSession session = getSession(player.getUniqueId());
         if (session != null) {
-            cancelTrade(session, i18n("cancel_reason_player_cancelled").replace("{PLAYER}", player.getName()));
+            cancelTrade(session, tradeText.text("cancel_reason_player_cancelled", arg("player", player.getName())));
         }
     }
     
@@ -1554,10 +1521,11 @@ public class TradeService {
             dropStake(transfer, drops, world, where);
             finishTransfer(transfer);
             logQuietly(() -> plugin.getLogger().error(new IllegalStateException("Pending return not saved"),
-                    Placeholders.fill(i18n("log_pending_return_save_failed"),
-                            "{PLAYER}", describeOwner(transfer.owner), "{COUNT}", String.valueOf(count),
-                            "{LOCATION}", world.getName() + " " + where.getBlockX() + " " + where.getBlockY() + " " + where.getBlockZ(),
-                            "{ITEMS}", summary)));
+                    tradeText.log("log_pending_return_save_failed",
+                            arg("player", describeOwner(transfer.owner)),
+                            arg("count", String.valueOf(count)),
+                            arg("location", world.getName() + " " + where.getBlockX() + " " + where.getBlockY() + " " + where.getBlockZ()),
+                            arg("items", summary))));
             return ReturnOutcome.NOT_WRITTEN;
         }
         UUID initiator = transfer.session.getPlayer1();
@@ -1565,16 +1533,17 @@ public class TradeService {
             return ReturnOutcome.UNRESOLVED;
         }
         transfer.recipient = initiator;
-        logQuietly(() -> plugin.getLogger().warn(Placeholders.fill(i18n("log_pending_return_redirected"),
-                "{OWNER}", describeOwner(transfer.owner), "{RECIPIENT}", describeOwner(initiator),
-                "{ITEMS}", summarize(transfer.remaining()))));
+        logQuietly(() -> plugin.getLogger().warn(tradeText.log("log_pending_return_redirected",
+                arg("owner", describeOwner(transfer.owner)),
+                arg("recipient", describeOwner(initiator)),
+                arg("items", summarize(transfer.remaining())))));
         Player player = Bukkit.getPlayer(initiator);
         if (player == null) {
             return finishStoredReturn(transfer, null);
         }
         deliverStake(transfer, player);
         finishTransfer(transfer);
-        logQuietly(() -> player.sendMessage(text(i18n("message_pending_return_redirected"))));
+        logQuietly(() -> tradeText.send(player, "message_pending_return_redirected"));
         return ReturnOutcome.NOT_WRITTEN;
     }
 
@@ -1635,9 +1604,10 @@ public class TradeService {
     }
 
     private void logSavedReturn(PendingStakeReturn entry, String summary) {
-        logQuietly(() -> plugin.getLogger().warn(Placeholders.fill(i18n("log_pending_return_saved"),
-                "{PLAYER}", describeOwner(UUID.fromString(entry.getOwnerUuid())),
-                "{COUNT}", String.valueOf(entry.getStackCount()), "{ITEMS}", summary)));
+        logQuietly(() -> plugin.getLogger().warn(tradeText.log("log_pending_return_saved",
+                arg("player", describeOwner(UUID.fromString(entry.getOwnerUuid()))),
+                arg("count", String.valueOf(entry.getStackCount())),
+                arg("items", summary))));
     }
 
     private IllegalStateException pendingReturnFailure(String reason, PendingStakeReturn entry,
@@ -1645,9 +1615,11 @@ public class TradeService {
         String details = reason + ": " + entry.getId() + "; original owner " + originalOwner
                 + "; recipient " + entry.getOwnerUuid() + "; items " + summary;
         logQuietly(() -> plugin.getLogger().error(cause,
-                Placeholders.fill(i18n("log_pending_return_storage_failed"),
-                        "{OWNER}", describeOwner(originalOwner), "{RECIPIENT}", entry.getOwnerUuid(),
-                        "{ID}", entry.getId(), "{ITEMS}", summary)));
+                tradeText.log("log_pending_return_storage_failed",
+                        arg("owner", describeOwner(originalOwner)),
+                        arg("recipient", entry.getOwnerUuid()),
+                        arg("id", entry.getId()),
+                        arg("items", summary))));
         return new IllegalStateException(details, cause);
     }
 
@@ -1689,8 +1661,7 @@ public class TradeService {
             entries = pendingReturns.getAll(WhereCondition.builder()
                     .column("owner_uuid").value(player.getUniqueId().toString()).build());
         } catch (RuntimeException e) {
-            plugin.getLogger().error(e, i18n("log_pending_return_lookup_failed")
-                    .replace("{PLAYER}", player.getName()));
+            plugin.getLogger().error(e, tradeText.log("log_pending_return_lookup_failed", arg("player", player.getName())));
             return;
         }
         int delivered = 0;
@@ -1706,9 +1677,7 @@ public class TradeService {
                 // Claimed by a hand-over that was never confirmed (a crash, or a failed save): never
                 // handed over by a join; the operator resolves it with /trade pending (maintainer
                 // decision of 2026-10-04).
-                plugin.getLogger().info(i18n("log_pending_return_held_skipped")
-                        .replace("{PLAYER}", player.getName())
-                        .replace("{ID}", String.valueOf(entry.getId())));
+                plugin.getLogger().info(tradeText.log("log_pending_return_held_skipped", arg("player", player.getName()), arg("id", String.valueOf(entry.getId()))));
                 continue;
             }
             if (entry.getDeliveryToken() != null && !settleLegacy(player, entry)) {
@@ -1723,9 +1692,7 @@ public class TradeService {
             try {
                 stacks = deserializeStacks(entry.getItems());
             } catch (RuntimeException e) {
-                plugin.getLogger().error(e, i18n("log_pending_return_unreadable")
-                        .replace("{PLAYER}", player.getName())
-                        .replace("{ID}", String.valueOf(entry.getId())));
+                plugin.getLogger().error(e, tradeText.log("log_pending_return_unreadable", arg("player", player.getName()), arg("id", String.valueOf(entry.getId()))));
                 continue;
             }
             int[] outcome = handOver(player, entry, stacks);
@@ -1736,24 +1703,19 @@ public class TradeService {
         pruneLegacyDeliveries(player, entries);
         if (held > 0) {
             // Once per join, with the count of held entries (maintainer decision of 2026-10-04: 告诉玩家正在核对).
-            player.sendMessage(text(i18n("message_pending_return_held").replace("{COUNT}", String.valueOf(held))));
+            tradeText.send(player, "message_pending_return_held", arg("count", String.valueOf(held)));
         }
         if (retry) {
-            player.sendMessage(text(i18n("message_pending_return_retry")));
+            tradeText.send(player, "message_pending_return_retry");
         }
         if (kept > 0) {
-            player.sendMessage(text(i18n("message_pending_return_partial")
-                    .replace("{COUNT}", String.valueOf(kept))));
-            plugin.getLogger().info(i18n("log_pending_return_kept")
-                    .replace("{PLAYER}", player.getName())
-                    .replace("{COUNT}", String.valueOf(kept)));
+            tradeText.send(player, "message_pending_return_partial", arg("count", String.valueOf(kept)));
+            plugin.getLogger().info(tradeText.log("log_pending_return_kept", arg("player", player.getName()), arg("count", String.valueOf(kept))));
         } else if (delivered > 0) {
-            player.sendMessage(text(i18n("message_pending_return_delivered")));
+            tradeText.send(player, "message_pending_return_delivered");
         }
         if (delivered > 0) {
-            plugin.getLogger().info(i18n("log_pending_return_delivered")
-                    .replace("{PLAYER}", player.getName())
-                    .replace("{COUNT}", String.valueOf(delivered)));
+            plugin.getLogger().info(tradeText.log("log_pending_return_delivered", arg("player", player.getName()), arg("count", String.valueOf(delivered))));
         }
     }
 
@@ -1933,11 +1895,11 @@ public class TradeService {
             return outcome;
         }
         HeldClaim described = describeHeld(entry);
-        logQuietly(() -> plugin.getLogger().warn(Placeholders.fill(i18n("log_pending_return_released"),
-                "{ID}", String.valueOf(entry.getId()),
-                "{PLAYER}", described.getOwnerName(),
-                "{UUID}", described.getOwnerUuid(),
-                "{ITEMS}", described.getItems())));
+        logQuietly(() -> plugin.getLogger().warn(tradeText.log("log_pending_return_released",
+                arg("id", String.valueOf(entry.getId())),
+                arg("player", described.getOwnerName()),
+                arg("uuid", described.getOwnerUuid()),
+                arg("items", described.getItems()))));
         Player online = onlineOwner(entry);
         if (online != null) {
             deliverPendingReturns(online);
@@ -1965,17 +1927,16 @@ public class TradeService {
             return outcome;
         }
         HeldClaim described = describeHeld(entry);
-        logQuietly(() -> plugin.getLogger().warn(Placeholders.fill(i18n("log_pending_return_voided"),
-                "{ID}", String.valueOf(entry.getId()),
-                "{PLAYER}", described.getOwnerName(),
-                "{UUID}", described.getOwnerUuid(),
-                "{ITEMS}", described.getItems())));
+        logQuietly(() -> plugin.getLogger().warn(tradeText.log("log_pending_return_voided",
+                arg("id", String.valueOf(entry.getId())),
+                arg("player", described.getOwnerName()),
+                arg("uuid", described.getOwnerUuid()),
+                arg("items", described.getItems()))));
         try {
             pendingReturns.delById(entry.getId());
         } catch (RuntimeException e) {
             // The entry is now unclaimed and empty: a later join removes it.
-            plugin.getLogger().warn(e, i18n("log_pending_return_void_remove_failed")
-                    .replace("{ID}", String.valueOf(entry.getId())));
+            plugin.getLogger().warn(e, tradeText.log("log_pending_return_void_remove_failed", arg("id", String.valueOf(entry.getId()))));
         }
         return HeldResolution.DONE;
     }
@@ -1994,8 +1955,7 @@ public class TradeService {
                     .column("delivery_token").value(entry.getDeliveryToken()).build())
                     ? HeldResolution.DONE : HeldResolution.NOT_HELD;
         } catch (RuntimeException e) {
-            plugin.getLogger().error(e, i18n("log_pending_return_resolve_failed")
-                    .replace("{ID}", String.valueOf(entry.getId())));
+            plugin.getLogger().error(e, tradeText.log("log_pending_return_resolve_failed", arg("id", String.valueOf(entry.getId()))));
             return HeldResolution.FAILED;
         }
     }
@@ -2025,11 +1985,11 @@ public class TradeService {
         try {
             count = heldClaims().size();
         } catch (RuntimeException e) {
-            plugin.getLogger().warn(e, i18n("log_pending_return_held_lookup_failed"));
+            plugin.getLogger().warn(e, tradeText.log("log_pending_return_held_lookup_failed"));
             return 0;
         }
         if (count > 0) {
-            plugin.getLogger().warn(i18n("log_pending_return_held_count").replace("{COUNT}", String.valueOf(count)));
+            plugin.getLogger().warn(tradeText.log("log_pending_return_held_count", arg("count", String.valueOf(count))));
         }
         return count;
     }
@@ -2067,15 +2027,11 @@ public class TradeService {
             won = pendingReturns.updateIf(settled, WhereCondition.builder()
                     .column("items").value(entry.getItems()).build());
         } catch (RuntimeException e) {
-            plugin.getLogger().error(e, i18n("log_pending_return_mark_failed")
-                    .replace("{PLAYER}", player.getName())
-                    .replace("{ID}", String.valueOf(entry.getId())));
+            plugin.getLogger().error(e, tradeText.log("log_pending_return_mark_failed", arg("player", player.getName()), arg("id", String.valueOf(entry.getId()))));
             return false;
         }
         if (!won) {
-            plugin.getLogger().warn(i18n("log_pending_return_claim_lost")
-                    .replace("{PLAYER}", player.getName())
-                    .replace("{ID}", String.valueOf(entry.getId())));
+            plugin.getLogger().warn(tradeText.log("log_pending_return_claim_lost", arg("player", player.getName()), arg("id", String.valueOf(entry.getId()))));
             return false;
         }
         entry.setItems(settled.getItems());
@@ -2159,11 +2115,11 @@ public class TradeService {
         claimed.setAfterDelivery(serializeStacks(given));
         claimed.setDeliveryToken(marker);
         String summary = summarize(given);
-        logQuietly(() -> plugin.getLogger().info(Placeholders.fill(i18n("log_pending_return_handing_over"),
-                "{ID}", String.valueOf(entry.getId()),
-                "{PLAYER}", player.getName(),
-                "{UUID}", player.getUniqueId().toString(),
-                "{ITEMS}", summary)));
+        logQuietly(() -> plugin.getLogger().info(tradeText.log("log_pending_return_handing_over",
+                arg("id", String.valueOf(entry.getId())),
+                arg("player", player.getName()),
+                arg("uuid", player.getUniqueId().toString()),
+                arg("items", summary))));
         boolean won;
         try {
             won = Boolean.TRUE.equals(pendingReturns.transaction(() -> {
@@ -2187,17 +2143,13 @@ public class TradeService {
             won = carriesMarker(entry.getId(), marker);
             if (!won) {
                 player.getInventory().removeItem(given.toArray(new ItemStack[0]));
-                plugin.getLogger().error(e, i18n("log_pending_return_mark_failed")
-                        .replace("{PLAYER}", player.getName())
-                        .replace("{ID}", String.valueOf(entry.getId())));
+                plugin.getLogger().error(e, tradeText.log("log_pending_return_mark_failed", arg("player", player.getName()), arg("id", String.valueOf(entry.getId()))));
                 return new int[] {0, 0, 1};
             }
         }
         if (!won) {
             player.getInventory().removeItem(given.toArray(new ItemStack[0]));
-            plugin.getLogger().warn(i18n("log_pending_return_claim_lost")
-                    .replace("{PLAYER}", player.getName())
-                    .replace("{ID}", String.valueOf(entry.getId())));
+            plugin.getLogger().warn(tradeText.log("log_pending_return_claim_lost", arg("player", player.getName()), arg("id", String.valueOf(entry.getId()))));
             return new int[] {0, 0, 1};
         }
         try {
@@ -2206,9 +2158,7 @@ public class TradeService {
             // Unreachable on Paper, whose saveData() catches its own write failure (logging "Failed to save
             // player data for <name>"); kept because the Bukkit API does not promise it. The entry is not
             // confirmed, so it stays held for the operator.
-            plugin.getLogger().warn(e, i18n("log_pending_return_player_save_failed")
-                    .replace("{COUNT}", String.valueOf(givenCount))
-                    .replace("{PLAYER}", player.getName()));
+            plugin.getLogger().warn(e, tradeText.log("log_pending_return_player_save_failed", arg("count", String.valueOf(givenCount)), arg("player", player.getName())));
             return new int[] {givenCount, keptCount, 0};
         }
         // Confirm: the player's data save returned, so the entry is removed -- only while it still carries
@@ -2222,21 +2172,17 @@ public class TradeService {
             confirmed.setDeliveryToken(null);
             if (!pendingReturns.updateIf(confirmed, WhereCondition.builder()
                     .column("delivery_token").value(marker).build())) {
-                plugin.getLogger().warn(i18n("log_pending_return_resolved_meanwhile")
-                        .replace("{PLAYER}", player.getName())
-                        .replace("{ID}", String.valueOf(entry.getId())));
+                plugin.getLogger().warn(tradeText.log("log_pending_return_resolved_meanwhile", arg("player", player.getName()), arg("id", String.valueOf(entry.getId()))));
                 return new int[] {givenCount, keptCount, 0};
             }
             removeEmpty(player, confirmed);
-            logQuietly(() -> plugin.getLogger().info(Placeholders.fill(i18n("log_pending_return_handed_over"),
-                    "{ID}", String.valueOf(entry.getId()),
-                    "{PLAYER}", player.getName(),
-                    "{UUID}", player.getUniqueId().toString(),
-                    "{ITEMS}", summary)));
+            logQuietly(() -> plugin.getLogger().info(tradeText.log("log_pending_return_handed_over",
+                    arg("id", String.valueOf(entry.getId())),
+                    arg("player", player.getName()),
+                    arg("uuid", player.getUniqueId().toString()),
+                    arg("items", summary))));
         } catch (RuntimeException e) {
-            plugin.getLogger().warn(e, i18n("log_pending_return_remove_failed")
-                    .replace("{PLAYER}", player.getName())
-                    .replace("{ID}", String.valueOf(entry.getId())));
+            plugin.getLogger().warn(e, tradeText.log("log_pending_return_remove_failed", arg("player", player.getName()), arg("id", String.valueOf(entry.getId()))));
         }
         return new int[] {givenCount, keptCount, 0};
     }
@@ -2259,9 +2205,7 @@ public class TradeService {
         try {
             pendingReturns.delById(entry.getId());
         } catch (RuntimeException e) {
-            plugin.getLogger().warn(e, i18n("log_pending_return_empty_remove_failed")
-                    .replace("{PLAYER}", player.getName())
-                    .replace("{ID}", String.valueOf(entry.getId())));
+            plugin.getLogger().warn(e, tradeText.log("log_pending_return_empty_remove_failed", arg("player", player.getName()), arg("id", String.valueOf(entry.getId()))));
         }
     }
 
@@ -2287,7 +2231,7 @@ public class TradeService {
 
     /**
      * Write a log line after the stake's fate is settled, without letting a logging failure escape:
-     * {@link #cancelTrade(TradeSession, String)} must still reach {@code cleanupSession}, or a later
+     * {@link #cancelTrade(TradeSession, Text)} must still reach {@code cleanupSession}, or a later
      * cancel of the same session would save or drop the stake a second time.
      */
     private void logQuietly(Runnable line) {
@@ -2397,8 +2341,7 @@ public class TradeService {
                 // Notify receiver
                 Player receiver = Bukkit.getPlayer(entry.getKey());
                 if (receiver != null) {
-                    receiver.sendMessage(ChatColor.translateAlternateColorCodes('&', 
-                        config.getRequestTimeoutMessage()));
+                    tradeText.send(receiver, tradeText.configured("request_timeout", config.getRequestTimeoutMessage()));
                 }
             }
         }
@@ -2427,12 +2370,12 @@ public class TradeService {
                 }
                 int remaining = session.getWindowSecondsRemaining(nowNanos);
                 if (remaining > 0 && remaining <= 10 && session.markWindowTimeoutWarning()) {
-                    notifyWindowLifetime(session, i18n("window_timeout_warning"), remaining);
+                    notifyWindowLifetime(session, "window_timeout_warning", remaining);
                 }
             } catch (RuntimeException e) {
                 // In particular, a cancelled-trade log can fail after the stakes were safely returned.
                 // That must not prevent the remaining sessions' deadlines from being enforced.
-                logQuietly(() -> plugin.getLogger().warn(e, i18n("log_window_timeout_failed")));
+                logQuietly(() -> plugin.getLogger().warn(e, tradeText.log("log_window_timeout_failed")));
             }
         }
     }
@@ -2445,16 +2388,16 @@ public class TradeService {
         if (session.getWindowSecondsRemaining(nowNanos) != 0) {
             return false;
         }
-        cancelTrade(session, i18n("cancel_reason_window_timeout"));
+        cancelTrade(session, tradeText.text("cancel_reason_window_timeout"));
         return true;
     }
 
-    private void notifyWindowLifetime(TradeSession session, String template, int seconds) {
-        String message = text(template.replace("{SECONDS}", String.valueOf(seconds)));
+    private void notifyWindowLifetime(TradeSession session, String key, int seconds) {
+        Text message = tradeText.text(key, arg("seconds", seconds));
         for (UUID participant : new UUID[] {session.getPlayer1(), session.getPlayer2()}) {
             Player player = Bukkit.getPlayer(participant);
             if (player != null) {
-                player.sendMessage(message);
+                tradeText.send(player, message);
             }
         }
     }
@@ -2484,7 +2427,7 @@ public class TradeService {
             if (happyVillager != null) {
                 player.getWorld().spawnParticle(happyVillager, loc, 30, 0.5, 0.5, 0.5, 0.1);
             } else {
-                plugin.getLogger().warn(i18n("log_success_particle_missing"));
+                plugin.getLogger().warn(tradeText.log("log_success_particle_missing"));
             }
             player.getWorld().spawnParticle(Particle.END_ROD, loc, 15, 0.3, 0.5, 0.3, 0.05);
         }
@@ -2504,7 +2447,7 @@ public class TradeService {
             if (smoke != null) {
                 player.getWorld().spawnParticle(smoke, loc, 20, 0.3, 0.3, 0.3, 0.05);
             } else {
-                plugin.getLogger().warn(i18n("log_fail_particle_missing"));
+                plugin.getLogger().warn(tradeText.log("log_fail_particle_missing"));
             }
         }
     }

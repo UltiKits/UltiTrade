@@ -9,6 +9,15 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- UltiTrade now uses the UltiTools-API 7.1.0 message catalogue. Move custom translations to
+  `plugins/UltiTools/pluginConfig/UltiTrade/messages/<locale>.yml` using the
+  [migration table](docs/migration-6x-to-7x.md#moving-customized-messages); old `lang/` files are not imported.
+  Startup and reload no longer rewrite the trade title or the seven configured replies. Shipped defaults
+  follow the recipient's language; custom values still honor `&` colors and `{PLAYER}` where applicable.
+  文案迁移至 UltiTools-API 7.1.0 消息目录。自定义文案须按对照表迁移，旧 `lang/` 文件不会自动导入。
+  启动和重载不再改写交易标题及七条配置消息；出厂文案按收件人语言显示，自定义值保留旧颜色码和占位符写法。
+- The optional PlaceholderAPI integration requires 2.12.3 or later. 可选的 PlaceholderAPI 集成需要 2.12.3 或更高版本。
+
 - Confirming a trade now waits for a three-second lock that starts whenever either player really
   changes the offer (an item, an amount of money, or experience). A click on Confirm inside that
   window confirms nothing and replies how many seconds are left, so neither player can confirm an

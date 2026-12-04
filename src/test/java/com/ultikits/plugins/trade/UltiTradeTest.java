@@ -46,7 +46,7 @@ class UltiTradeTest {
         SimpleContainer context = mock(SimpleContainer.class);
         when(plugin.getLogger()).thenReturn(logger);
         when(plugin.getContext()).thenReturn(context);
-        when(plugin.i18n(anyString())).thenAnswer(com.ultikits.plugins.trade.i18n.CatalogueText.answer("zh"));
+        com.ultikits.plugins.trade.i18n.CatalogueText.install(plugin, "zh");
         when(plugin.registerSelf()).thenCallRealMethod();
 
         boolean result = plugin.registerSelf();
@@ -76,7 +76,7 @@ class UltiTradeTest {
             when(plugin.getContext()).thenReturn(context);
             when(context.getBean(TradeService.class)).thenReturn(tradeService);
             when(context.getBean(TradeLogService.class)).thenReturn(logService);
-            when(plugin.i18n(anyString())).thenAnswer(com.ultikits.plugins.trade.i18n.CatalogueText.answer("zh"));
+            com.ultikits.plugins.trade.i18n.CatalogueText.install(plugin, "zh");
             doCallRealMethod().when(plugin).onUnregister();
         }
 
@@ -333,7 +333,7 @@ class UltiTradeTest {
             when(plugin.getContext()).thenReturn(context);
             when(context.getBean(TradeService.class)).thenReturn(tradeService);
             when(context.getBean(TradeLogService.class)).thenReturn(logService);
-            when(plugin.i18n(anyString())).thenAnswer(com.ultikits.plugins.trade.i18n.CatalogueText.answer("en"));
+            com.ultikits.plugins.trade.i18n.CatalogueText.install(plugin, "en");
             when(plugin.operatorConfigFile()).thenReturn(file);
             return plugin;
         }
@@ -341,7 +341,7 @@ class UltiTradeTest {
         private List<String> warnings() {
             ArgumentCaptor<String> captor = ArgumentCaptor.forClass(String.class);
             verify(logger, atLeast(0)).warn(captor.capture());
-            return captor.getAllValues();
+            return captor.getAllValues().stream().filter(line -> line.contains("still contains '")).toList();
         }
 
         @Test

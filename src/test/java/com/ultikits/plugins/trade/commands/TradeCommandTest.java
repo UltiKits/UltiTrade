@@ -41,9 +41,7 @@ class TradeCommandTest {
         tradeService = mock(TradeService.class);
         com.ultikits.plugins.trade.i18n.TradeSeams.speak(tradeService, "zh");
         logService = mock(TradeLogService.class);
-        answerI18nFrom("en");
-        command = constructLikeTheContainer(
-                UltiTradeTestHelper.getMockPlugin(), tradeService, logService);
+        command = constructLikeTheContainer(com.ultikits.plugins.trade.i18n.CatalogueText.renderer("en"), tradeService, logService);
 
         playerUuid = UUID.randomUUID();
         targetUuid = UUID.randomUUID();
@@ -94,11 +92,6 @@ class TradeCommandTest {
         return (TradeCommand) widest.newInstance(args);
     }
 
-    /**
-     * Makes the module's {@code i18n(key)} answer from this module's own shipped catalogue,
-     * {@code lang/<code>.yml}, and return an unknown key unchanged, as the framework's
-     * {@code Language#getLocalizedText} does.
-     */
     /** A toggle that was written, leaving trading {@code enabled} (UltiKits/UltiTrade#54). */
     private TradeLogService.SettingsChangeResult written(boolean enabled) {
         PlayerTradeSettings settings = new PlayerTradeSettings(playerUuid, "Player");
@@ -106,23 +99,15 @@ class TradeCommandTest {
         return new TradeLogService.SettingsChangeResult(TradeLogService.SettingsWrite.WRITTEN, settings);
     }
 
-    private static YamlConfiguration answerI18nFrom(String code) throws Exception {
-        YamlConfiguration catalogue = catalogue(code);
-        when(UltiTradeTestHelper.getMockPlugin().i18n(anyString())).thenAnswer(inv -> {
-            String key = inv.getArgument(0);
-            return catalogue.getString(key, key);
-        });
-        return catalogue;
+    private YamlConfiguration useCatalogue(String code) {
+        command = new TradeCommand(com.ultikits.plugins.trade.i18n.CatalogueText.renderer(code), tradeService, logService);
+        return catalogue(code);
     }
 
-    private static YamlConfiguration catalogue(String code) throws Exception {
-        String path = "/lang/" + code + ".yml";
-        try (InputStream in = TradeCommandTest.class.getResourceAsStream(path)) {
-            assertThat(in).as(path + " is on the classpath").isNotNull();
-            try (Reader reader = new InputStreamReader(in, StandardCharsets.UTF_8)) {
-                return YamlConfiguration.loadConfiguration(reader);
-            }
-        }
+    private static YamlConfiguration catalogue(String code) {
+        YamlConfiguration configuration = new YamlConfiguration();
+        com.ultikits.plugins.trade.i18n.CatalogueText.entries(code).forEach(configuration::set);
+        return configuration;
     }
 
     /** What a player sees for a catalogue entry: {PLAYER} filled in, '&' colour codes applied. */
@@ -148,11 +133,11 @@ class TradeCommandTest {
     @DisplayName("replies come from the language catalogue (UltiKits/UltiTrade#17)")
     class RepliesFromTheCatalogue {
 
-        @ParameterizedTest(name = "lang/{0}.yml")
+        @ParameterizedTest(name = "messages/{0}.yml")
         @ValueSource(strings = {"en", "zh"})
         @DisplayName("/trade toggle, turning trading on, answers with trade_toggle_on")
         void toggleOn(String code) throws Exception {
-            YamlConfiguration catalogue = answerI18nFrom(code);
+            YamlConfiguration catalogue = useCatalogue(code);
             when(logService.toggle(player)).thenReturn(written(true));
 
             command.toggle(player);
@@ -161,11 +146,11 @@ class TradeCommandTest {
             verify(player, times(1)).sendMessage(anyString());
         }
 
-        @ParameterizedTest(name = "lang/{0}.yml")
+        @ParameterizedTest(name = "messages/{0}.yml")
         @ValueSource(strings = {"en", "zh"})
         @DisplayName("/trade toggle, turning trading off, answers with trade_toggle_off")
         void toggleOff(String code) throws Exception {
-            YamlConfiguration catalogue = answerI18nFrom(code);
+            YamlConfiguration catalogue = useCatalogue(code);
             when(logService.toggle(player)).thenReturn(written(false));
 
             command.toggle(player);
@@ -174,11 +159,11 @@ class TradeCommandTest {
             verify(player, times(1)).sendMessage(anyString());
         }
 
-        @ParameterizedTest(name = "lang/{0}.yml")
+        @ParameterizedTest(name = "messages/{0}.yml")
         @ValueSource(strings = {"en", "zh"})
         @DisplayName("/trade toggle whose row another server kept changing answers with settings_busy only (UltiTrade#54)")
         void toggleBusy(String code) throws Exception {
-            YamlConfiguration catalogue = answerI18nFrom(code);
+            YamlConfiguration catalogue = useCatalogue(code);
             when(logService.toggle(player)).thenReturn(
                     new TradeLogService.SettingsChangeResult(TradeLogService.SettingsWrite.BUSY, null));
 
@@ -188,11 +173,11 @@ class TradeCommandTest {
             verify(player, times(1)).sendMessage(anyString());
         }
 
-        @ParameterizedTest(name = "lang/{0}.yml")
+        @ParameterizedTest(name = "messages/{0}.yml")
         @ValueSource(strings = {"en", "zh"})
         @DisplayName("/trade toggle that the storage refused answers with settings_not_saved only (UltiTrade#54)")
         void toggleNotSaved(String code) throws Exception {
-            YamlConfiguration catalogue = answerI18nFrom(code);
+            YamlConfiguration catalogue = useCatalogue(code);
             when(logService.toggle(player)).thenReturn(
                     new TradeLogService.SettingsChangeResult(TradeLogService.SettingsWrite.FAILED, null));
 
@@ -202,11 +187,11 @@ class TradeCommandTest {
             verify(player, times(1)).sendMessage(anyString());
         }
 
-        @ParameterizedTest(name = "lang/{0}.yml")
+        @ParameterizedTest(name = "messages/{0}.yml")
         @ValueSource(strings = {"en", "zh"})
         @DisplayName("/trade unblock whose row another server kept changing answers with settings_busy only (UltiTrade#54)")
         void unblockBusy(String code) throws Exception {
-            YamlConfiguration catalogue = answerI18nFrom(code);
+            YamlConfiguration catalogue = useCatalogue(code);
             when(server.getPlayerExact("Target")).thenReturn(target);
             when(logService.isBlocked(playerUuid, targetUuid)).thenReturn(true);
             when(logService.unblock(player, targetUuid)).thenReturn(TradeLogService.SettingsWrite.BUSY);
@@ -217,11 +202,11 @@ class TradeCommandTest {
             verify(player, times(1)).sendMessage(anyString());
         }
 
-        @ParameterizedTest(name = "lang/{0}.yml")
+        @ParameterizedTest(name = "messages/{0}.yml")
         @ValueSource(strings = {"en", "zh"})
         @DisplayName("/trade unblock that the storage refused answers with settings_not_saved only (UltiTrade#54)")
         void unblockNotSaved(String code) throws Exception {
-            YamlConfiguration catalogue = answerI18nFrom(code);
+            YamlConfiguration catalogue = useCatalogue(code);
             when(server.getPlayerExact("Target")).thenReturn(target);
             when(logService.isBlocked(playerUuid, targetUuid)).thenReturn(true);
             when(logService.unblock(player, targetUuid)).thenReturn(TradeLogService.SettingsWrite.FAILED);
@@ -232,11 +217,11 @@ class TradeCommandTest {
             verify(player, times(1)).sendMessage(anyString());
         }
 
-        @ParameterizedTest(name = "lang/{0}.yml")
+        @ParameterizedTest(name = "messages/{0}.yml")
         @ValueSource(strings = {"en", "zh"})
         @DisplayName("/trade block answers with block_success, naming the blocked player")
         void blockSuccess(String code) throws Exception {
-            YamlConfiguration catalogue = answerI18nFrom(code);
+            YamlConfiguration catalogue = useCatalogue(code);
             when(server.getPlayerExact("Target")).thenReturn(target);
             when(logService.isBlocked(playerUuid, targetUuid)).thenReturn(false);
             when(logService.block(player, targetUuid)).thenReturn(TradeLogService.SettingsWrite.WRITTEN);
@@ -247,11 +232,11 @@ class TradeCommandTest {
             verify(player).sendMessage(rendered(catalogue, "block_success", "Target"));
         }
 
-        @ParameterizedTest(name = "lang/{0}.yml")
+        @ParameterizedTest(name = "messages/{0}.yml")
         @ValueSource(strings = {"en", "zh"})
         @DisplayName("/trade block whose row another server kept changing answers with settings_busy, not block_success (UltiTrade#54)")
         void blockBusy(String code) throws Exception {
-            YamlConfiguration catalogue = answerI18nFrom(code);
+            YamlConfiguration catalogue = useCatalogue(code);
             when(server.getPlayerExact("Target")).thenReturn(target);
             when(logService.isBlocked(playerUuid, targetUuid)).thenReturn(false);
             when(logService.block(player, targetUuid)).thenReturn(TradeLogService.SettingsWrite.BUSY);
@@ -262,11 +247,11 @@ class TradeCommandTest {
             verify(player, times(1)).sendMessage(anyString());
         }
 
-        @ParameterizedTest(name = "lang/{0}.yml")
+        @ParameterizedTest(name = "messages/{0}.yml")
         @ValueSource(strings = {"en", "zh"})
         @DisplayName("/trade block that the storage refused answers with settings_not_saved, not block_success (UltiTrade#54)")
         void blockNotSaved(String code) throws Exception {
-            YamlConfiguration catalogue = answerI18nFrom(code);
+            YamlConfiguration catalogue = useCatalogue(code);
             when(server.getPlayerExact("Target")).thenReturn(target);
             when(logService.isBlocked(playerUuid, targetUuid)).thenReturn(false);
             when(logService.block(player, targetUuid)).thenReturn(TradeLogService.SettingsWrite.FAILED);
@@ -277,11 +262,11 @@ class TradeCommandTest {
             verify(player, times(1)).sendMessage(anyString());
         }
 
-        @ParameterizedTest(name = "lang/{0}.yml")
+        @ParameterizedTest(name = "messages/{0}.yml")
         @ValueSource(strings = {"en", "zh"})
         @DisplayName("/trade block on an already-blocked player answers with already_blocked")
         void alreadyBlocked(String code) throws Exception {
-            YamlConfiguration catalogue = answerI18nFrom(code);
+            YamlConfiguration catalogue = useCatalogue(code);
             when(server.getPlayerExact("Target")).thenReturn(target);
             when(logService.isBlocked(playerUuid, targetUuid)).thenReturn(true);
 
@@ -292,11 +277,11 @@ class TradeCommandTest {
             verify(logService, never()).block(any(), any());
         }
 
-        @ParameterizedTest(name = "lang/{0}.yml")
+        @ParameterizedTest(name = "messages/{0}.yml")
         @ValueSource(strings = {"en", "zh"})
         @DisplayName("/trade unblock answers with unblock_success, naming the unblocked player")
         void unblockSuccess(String code) throws Exception {
-            YamlConfiguration catalogue = answerI18nFrom(code);
+            YamlConfiguration catalogue = useCatalogue(code);
             when(server.getPlayerExact("Target")).thenReturn(target);
             when(logService.isBlocked(playerUuid, targetUuid)).thenReturn(true);
             when(logService.unblock(player, targetUuid)).thenReturn(TradeLogService.SettingsWrite.WRITTEN);
@@ -308,11 +293,11 @@ class TradeCommandTest {
             verify(player, times(1)).sendMessage(anyString());
         }
 
-        @ParameterizedTest(name = "lang/{0}.yml")
+        @ParameterizedTest(name = "messages/{0}.yml")
         @ValueSource(strings = {"en", "zh"})
         @DisplayName("/trade unblock on a player who is not blocked answers with not_blocked")
         void notBlocked(String code) throws Exception {
-            YamlConfiguration catalogue = answerI18nFrom(code);
+            YamlConfiguration catalogue = useCatalogue(code);
             when(server.getPlayerExact("Target")).thenReturn(target);
             when(logService.isBlocked(playerUuid, targetUuid)).thenReturn(false);
 

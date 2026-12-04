@@ -104,20 +104,21 @@ class TradeReloadReconciliationTest {
         // No language is loaded and no framework instance runs in a unit test: answer i18n from the
         // Chinese file this module ships, and hand the module its own configuration, as the framework
         // does (UltiKits/UltiTrade#16)
-        doAnswer(com.ultikits.plugins.trade.i18n.CatalogueText.answer("zh")).when(plugin).i18n(anyString());
+        com.ultikits.plugins.trade.i18n.CatalogueText.install(plugin, "zh");
         doReturn(config).when(plugin).getConfig(TradeConfig.class);
         // The framework's language setting (UltiTools' config.yml), which the config-text pass reads;
         // no framework instance runs here.
-        doReturn("zh").when(plugin).getLanguageCode();
 
         tradeService = new TradeService();
         UltiTradeTestHelper.setField(tradeService, "plugin", UltiTradeTestHelper.getMockPlugin());
+        com.ultikits.plugins.trade.i18n.CatalogueText.install(tradeService, "zh");
         UltiTradeTestHelper.setField(tradeService, "config", config);
         UltiTradeTestHelper.setField(tradeService, "nanoTime",
                 (java.util.function.LongSupplier) clock::get);
 
         logService = new TradeLogService();
         UltiTradeTestHelper.setField(logService, "plugin", UltiTradeTestHelper.getMockPlugin());
+        com.ultikits.plugins.trade.i18n.CatalogueText.install(logService, "zh");
         UltiTradeTestHelper.setField(logService, "config", config);
         // TradeLogService#init always resolves this before any reload can reach the service; without it
         // the service looks like one belonging to a disabled plugin, which production code now treats as
@@ -531,8 +532,7 @@ class TradeReloadReconciliationTest {
             // TradeGUI reads text through tradeService#i18n, which forwards to the plugin
             // UltiTradeTestHelper bound into tradeService's own "plugin" field (UltiTradeTestHelper#setUp),
             // not the local "plugin" mock reload() drives -- restub that one to switch languages.
-            lenient().when(UltiTradeTestHelper.getMockPlugin().i18n(anyString()))
-                    .thenAnswer(com.ultikits.plugins.trade.i18n.CatalogueText.answer("en"));
+            com.ultikits.plugins.trade.i18n.CatalogueText.install(tradeService, "en");
             reload("enable-money-trade: true\ntrade-tax: 0.0\n");
 
             ArgumentCaptor<ItemStack> cancelSlot = ArgumentCaptor.forClass(ItemStack.class);

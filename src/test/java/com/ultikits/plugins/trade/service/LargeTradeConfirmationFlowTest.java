@@ -1,5 +1,7 @@
 package com.ultikits.plugins.trade.service;
 
+import com.ultikits.ultitools.text.Text;
+
 import com.ultikits.plugins.trade.UltiTradeTestHelper;
 import com.ultikits.plugins.trade.config.TradeConfig;
 import com.ultikits.plugins.trade.entity.TradeSession;
@@ -112,6 +114,7 @@ class LargeTradeConfirmationFlowTest {
         service = new TradeService();
         UltiTradeTestHelper.setField(service, "nanoTime", (java.util.function.LongSupplier) clock::get);
         UltiTradeTestHelper.setField(service, "plugin", UltiTradeTestHelper.getMockPlugin());
+        com.ultikits.plugins.trade.i18n.CatalogueText.install(service, "zh");
         UltiTradeTestHelper.setField(service, "config", config);
         UltiTradeTestHelper.setField(service, "logService", logService);
         UltiTradeTestHelper.setField(service, "economy", economy);
@@ -334,7 +337,7 @@ class LargeTradeConfirmationFlowTest {
         runScheduled();
         assertThat(holderShownTo(player1)).isInstanceOf(TradeConfirmPage.class);
 
-        service.cancelTrade(session, "test");
+        service.cancelTrade(session, Text.plain("test"));
 
         // Nothing is scheduled at all: the session is finalised (state set, session unregistered)
         // before the module closes either window, so neither close is seen as "a running trade lost

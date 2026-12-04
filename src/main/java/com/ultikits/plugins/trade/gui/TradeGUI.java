@@ -1,8 +1,15 @@
 package com.ultikits.plugins.trade.gui;
 
+import static com.ultikits.plugins.trade.text.TradeText.arg;
+
 import com.ultikits.plugins.trade.entity.TradeSession;
 import com.ultikits.plugins.trade.service.TradeService;
 
+import com.ultikits.ultitools.text.Arg;
+import com.ultikits.ultitools.text.Text;
+
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.Material;
@@ -83,9 +90,9 @@ public class TradeGUI implements InventoryHolder {
      */
     public String buildTitle() {
         Player other = Bukkit.getPlayer(session.getOtherPlayer(viewer.getUniqueId()));
-        String title = tradeService.getConfig().getGuiTitle()
-            .replace("{PLAYER}", other != null ? other.getName() : "???");
-        return ChatColor.translateAlternateColorCodes('&', title);
+        var tradeText = tradeService.getText();
+        return tradeText.legacy(viewer, tradeText.configured("gui_title", tradeService.getConfig().getGuiTitle(),
+                other != null ? other.getName() : "???"));
     }
 
     /**
@@ -119,7 +126,7 @@ public class TradeGUI implements InventoryHolder {
             if (item != null) {
                 inventory.setItem(YOUR_SLOTS[i], item);
             } else {
-                inventory.setItem(YOUR_SLOTS[i], createItem(Material.LIME_STAINED_GLASS_PANE, text(tradeService.i18n("gui_your_items"))));
+                inventory.setItem(YOUR_SLOTS[i], createItem(Material.LIME_STAINED_GLASS_PANE, legacy("gui_your_items")));
             }
         }
         
@@ -130,7 +137,7 @@ public class TradeGUI implements InventoryHolder {
             if (item != null) {
                 inventory.setItem(THEIR_SLOTS[i], createItemWithDetails(item));
             } else {
-                inventory.setItem(THEIR_SLOTS[i], createItem(Material.CYAN_STAINED_GLASS_PANE, text(tradeService.i18n("gui_their_items"))));
+                inventory.setItem(THEIR_SLOTS[i], createItem(Material.CYAN_STAINED_GLASS_PANE, legacy("gui_their_items")));
             }
         }
         
@@ -154,11 +161,11 @@ public class TradeGUI implements InventoryHolder {
         // Add separator
         lore.add("");
         lore.add(ChatColor.DARK_GRAY + "───────────────");
-        lore.add(text(tradeService.i18n("item_details")));
+        lore.add(legacy("item_details"));
         
         // Add enchantments
         if (!item.getEnchantments().isEmpty()) {
-            lore.add(text(tradeService.i18n("item_enchantments")));
+            lore.add(legacy("item_enchantments"));
             for (Map.Entry<Enchantment, Integer> ench : item.getEnchantments().entrySet()) {
                 lore.add(ChatColor.GRAY + "  • " + getEnchantmentName(ench.getKey()) + " " + toRoman(ench.getValue()));
             }
@@ -171,27 +178,28 @@ public class TradeGUI implements InventoryHolder {
             if (maxDurability > 0) {
                 int currentDurability = maxDurability - damageable.getDamage();
                 double percent = (double) currentDurability / maxDurability * 100;
-                ChatColor color = percent > 50 ? ChatColor.GREEN : (percent > 25 ? ChatColor.YELLOW : ChatColor.RED);
-                lore.add(text(tradeService.i18n("item_durability"))
-                         .replace("{CURRENT}", color.toString() + currentDurability)
-                         .replace("{MAX}", maxDurability + ChatColor.GRAY.toString())
-                         + " (" + String.format("%.1f", percent) + "%)");
+                NamedTextColor color = percent > 50 ? NamedTextColor.GREEN : (percent > 25 ? NamedTextColor.YELLOW : NamedTextColor.RED);
+                var tradeText = tradeService.getText();
+                Component durability = tradeText.render(viewer, "item_durability",
+                        arg("current", currentDurability), arg("max", maxDurability));
+                lore.add(tradeText.legacy(viewer, Text.literal(Component.empty().color(color).append(durability)))
+                        + ChatColor.GRAY + " (" + String.format("%.1f", percent) + "%)");
             }
         }
         
         // Add item flags info
         if (!meta.getItemFlags().isEmpty()) {
-            lore.add(text(tradeService.i18n("item_flags").replace("{COUNT}", String.valueOf(meta.getItemFlags().size()))));
+            lore.add(legacy("item_flags", arg("count", String.valueOf(meta.getItemFlags().size()))));
         }
         
         // Add unbreakable info
         if (meta.isUnbreakable()) {
-            lore.add(text(tradeService.i18n("item_unbreakable")));
+            lore.add(legacy("item_unbreakable"));
         }
         
         // Add custom model data
         if (meta.hasCustomModelData()) {
-            lore.add(text(tradeService.i18n("item_custom_model")).replace("{ID}", ChatColor.WHITE.toString() + meta.getCustomModelData()));
+            lore.add(legacy("item_custom_model", Arg.component("id", Component.text(meta.getCustomModelData(), NamedTextColor.WHITE))));
         }
         
         meta.setLore(lore);
@@ -243,23 +251,23 @@ public class TradeGUI implements InventoryHolder {
             double theirReceive = yourMoney - yourTax;
             
             List<String> yourLore = new ArrayList<>();
-            yourLore.add(text(tradeService.i18n("gui_money_click")));
+            yourLore.add(legacy("gui_money_click"));
             if (taxRate > 0 && yourMoney > 0) {
-                yourLore.add(taxLine(tradeService.i18n("gui_tax_rate"), "{RATE}", String.format("%.1f%%", taxRate * 100)));
-                yourLore.add(taxLine(tradeService.i18n("gui_tax"), "{AMOUNT}", String.format("%.2f", yourTax)));
-                yourLore.add(taxLine(tradeService.i18n("gui_other_receives"), "{AMOUNT}", String.format("%.2f", theirReceive)));
+                yourLore.add(legacy("gui_tax_rate", arg("rate", String.format("%.1f%%", taxRate * 100))));
+                yourLore.add(legacy("gui_tax", arg("amount", String.format("%.2f", yourTax))));
+                yourLore.add(legacy("gui_other_receives", arg("amount", String.format("%.2f", theirReceive))));
             }
             
             ItemStack yourMoneyItem = createItem(Material.GOLD_NUGGET, 
-                text(tradeService.i18n("gui_your_money")) + ": " + ChatColor.WHITE + String.format("%.2f", yourMoney),
+                legacy("gui_your_money") + ": " + ChatColor.WHITE + String.format("%.2f", yourMoney),
                 yourLore.toArray(new String[0]));
             inventory.setItem(YOUR_MONEY_SLOT, yourMoneyItem);
             
             ItemStack theirMoneyItem = createItem(Material.GOLD_NUGGET,
-                text(tradeService.i18n("gui_their_money")) + ": " + ChatColor.WHITE + String.format("%.2f", theirMoney));
+                legacy("gui_their_money") + ": " + ChatColor.WHITE + String.format("%.2f", theirMoney));
             inventory.setItem(THEIR_MONEY_SLOT, theirMoneyItem);
         } else {
-            ItemStack disabled = createItem(Material.BARRIER, text(tradeService.i18n("gui_money_disabled")));
+            ItemStack disabled = createItem(Material.BARRIER, legacy("gui_money_disabled"));
             inventory.setItem(YOUR_MONEY_SLOT, disabled);
             inventory.setItem(THEIR_MONEY_SLOT, disabled);
         }
@@ -282,27 +290,27 @@ public class TradeGUI implements InventoryHolder {
             int theirReceive = yourExp - yourTax;
             
             List<String> yourLore = new ArrayList<>();
-            yourLore.add(text(tradeService.i18n("gui_exp_click")));
+            yourLore.add(legacy("gui_exp_click"));
             // A capped total is not the player's total: show why experience cannot be offered (UltiKits/UltiTrade#65, F1)
             yourLore.add(TradeService.isExperienceTotalReadable(viewer)
-                ? taxLine(tradeService.i18n("gui_your_total_exp"), "{AMOUNT}", String.valueOf(totalExp))
-                : text(tradeService.i18n("exp_total_unreadable")));
+                ? legacy("gui_your_total_exp", arg("amount", String.valueOf(totalExp)))
+                : legacy("exp_total_unreadable"));
             if (taxRate > 0 && yourExp > 0) {
-                yourLore.add(taxLine(tradeService.i18n("gui_tax_rate"), "{RATE}", String.format("%.1f%%", taxRate * 100)));
-                yourLore.add(taxLine(tradeService.i18n("gui_tax"), "{AMOUNT}", String.valueOf(yourTax)));
-                yourLore.add(taxLine(tradeService.i18n("gui_other_receives"), "{AMOUNT}", String.valueOf(theirReceive)));
+                yourLore.add(legacy("gui_tax_rate", arg("rate", String.format("%.1f%%", taxRate * 100))));
+                yourLore.add(legacy("gui_tax", arg("amount", String.valueOf(yourTax))));
+                yourLore.add(legacy("gui_other_receives", arg("amount", String.valueOf(theirReceive))));
             }
             
             ItemStack yourExpItem = createItem(Material.EXPERIENCE_BOTTLE, 
-                text(tradeService.i18n("gui_your_exp")) + ": " + ChatColor.WHITE + yourExp,
+                legacy("gui_your_exp") + ": " + ChatColor.WHITE + yourExp,
                 yourLore.toArray(new String[0]));
             inventory.setItem(YOUR_EXP_SLOT, yourExpItem);
             
             ItemStack theirExpItem = createItem(Material.EXPERIENCE_BOTTLE,
-                text(tradeService.i18n("gui_their_exp")) + ": " + ChatColor.WHITE + theirExp);
+                legacy("gui_their_exp") + ": " + ChatColor.WHITE + theirExp);
             inventory.setItem(THEIR_EXP_SLOT, theirExpItem);
         } else {
-            ItemStack disabled = createItem(Material.BARRIER, text(tradeService.i18n("gui_exp_disabled")));
+            ItemStack disabled = createItem(Material.BARRIER, legacy("gui_exp_disabled"));
             inventory.setItem(YOUR_EXP_SLOT, disabled);
             inventory.setItem(THEIR_EXP_SLOT, disabled);
         }
@@ -320,16 +328,16 @@ public class TradeGUI implements InventoryHolder {
         ItemStack yourStatus = createItem(
             yourConfirmed ? Material.LIME_WOOL : Material.RED_WOOL,
             yourConfirmed
-                ? text(tradeService.i18n("gui_status_self_confirmed"))
-                : text(tradeService.i18n("gui_status_self_pending"))
+                ? legacy("gui_status_self_confirmed")
+                : legacy("gui_status_self_pending")
         );
         inventory.setItem(YOUR_STATUS_SLOT, yourStatus);
         
         ItemStack theirStatus = createItem(
             theirConfirmed ? Material.LIME_WOOL : Material.RED_WOOL,
             theirConfirmed
-                ? text(tradeService.i18n("gui_status_other_confirmed"))
-                : text(tradeService.i18n("gui_status_other_pending"))
+                ? legacy("gui_status_other_confirmed")
+                : legacy("gui_status_other_pending")
         );
         inventory.setItem(THEIR_STATUS_SLOT, theirStatus);
     }
@@ -342,8 +350,8 @@ public class TradeGUI implements InventoryHolder {
         
         ItemStack confirmBtn = createItem(
             confirmed ? Material.LIME_CONCRETE : Material.GREEN_CONCRETE,
-            confirmed ? text(tradeService.i18n("gui_unconfirm")) : text(tradeService.i18n("gui_confirm")),
-            confirmed ? text(tradeService.i18n("gui_confirm_locked")) : text(tradeService.i18n("gui_confirm_hint"))
+            confirmed ? legacy("gui_unconfirm") : legacy("gui_confirm"),
+            confirmed ? legacy("gui_confirm_locked") : legacy("gui_confirm_hint")
         );
         inventory.setItem(CONFIRM_SLOT, confirmBtn);
     }
@@ -358,18 +366,12 @@ public class TradeGUI implements InventoryHolder {
      * (UltiKits/UltiTrade#44).
      */
     private void updateCancelButton() {
-        ItemStack cancelBtn = createItem(Material.BARRIER, text(tradeService.i18n("gui_cancel")));
+        ItemStack cancelBtn = createItem(Material.BARRIER, legacy("gui_cancel"));
         inventory.setItem(CANCEL_SLOT, cancelBtn);
     }
 
-    /** The language file's text, {@code &} colour codes applied. */
-    private static String text(String languageText) {
-        return ChatColor.translateAlternateColorCodes('&', languageText);
-    }
-
-    /** A lore line from the language file with one placeholder filled, colour codes applied. */
-    private static String taxLine(String languageText, String placeholder, String value) {
-        return text(languageText.replace(placeholder, value));
+    private String legacy(String key, Arg... args) {
+        return tradeService.getText().legacy(viewer, key, args);
     }
 
     /**

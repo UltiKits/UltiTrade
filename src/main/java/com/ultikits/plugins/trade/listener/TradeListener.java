@@ -1,5 +1,7 @@
 package com.ultikits.plugins.trade.listener;
 
+import static com.ultikits.plugins.trade.text.TradeText.arg;
+
 import com.ultikits.plugins.trade.config.TradeConfig;
 import com.ultikits.plugins.trade.entity.TradeSession;
 import com.ultikits.plugins.trade.gui.TradeConfirmPage;
@@ -10,7 +12,6 @@ import com.ultikits.ultitools.annotations.EventListener;
 
 import net.milkbowl.vault.economy.Economy;
 import org.bukkit.Bukkit;
-import org.bukkit.ChatColor;
 import org.bukkit.Material;
 import org.bukkit.Sound;
 import org.bukkit.entity.Entity;
@@ -211,8 +212,8 @@ public class TradeListener implements Listener {
 
             // Start money input conversation
             player.closeInventory();
-            player.sendMessage(text(tradeService.i18n("input_money_prompt")));
-            player.sendMessage(text(tradeService.i18n("input_cancel")));
+            tradeService.getText().send(player, "input_money_prompt");
+            tradeService.getText().send(player, "input_cancel");
             PendingPrompt prompt = new PendingPrompt(InputType.MONEY, session);
             waitingForInput.put(player.getUniqueId(), prompt);
 
@@ -229,16 +230,15 @@ public class TradeListener implements Listener {
             // A total above Integer.MAX_VALUE cannot be read exactly, so no amount can be offered from it
             // (UltiKits/UltiTrade#65, gate-1 F1): say why instead of opening the prompt.
             if (!TradeService.isExperienceTotalReadable(player)) {
-                player.sendMessage(text(tradeService.i18n("exp_total_unreadable")));
+                tradeService.getText().send(player, "exp_total_unreadable");
                 return;
             }
 
             // Start exp input conversation
             player.closeInventory();
-            player.sendMessage(text(tradeService.i18n("input_exp_prompt")));
-            player.sendMessage(text(tradeService.i18n("input_exp_current")
-                .replace("{AMOUNT}", String.valueOf(tradeService.getTotalExperience(player)))));
-            player.sendMessage(text(tradeService.i18n("input_cancel")));
+            tradeService.getText().send(player, "input_exp_prompt");
+            tradeService.getText().send(player, "input_exp_current", arg("amount", String.valueOf(tradeService.getTotalExperience(player))));
+            tradeService.getText().send(player, "input_cancel");
             PendingPrompt prompt = new PendingPrompt(InputType.EXPERIENCE, session);
             waitingForInput.put(player.getUniqueId(), prompt);
 
@@ -377,7 +377,7 @@ public class TradeListener implements Listener {
         if (player.openInventory(inventory) != null) {
             return true;
         }
-        tradeService.cancelTrade(session, tradeService.i18n("cancel_reason_window_refused"));
+        tradeService.cancelTrade(session, tradeService.getText().text("cancel_reason_window_refused"));
         return false;
     }
 
@@ -493,7 +493,7 @@ public class TradeListener implements Listener {
 
         // Check for cancel
         if (message.equalsIgnoreCase("cancel")) {
-            player.sendMessage(text(tradeService.i18n("input_cancelled")));
+            tradeService.getText().send(player, "input_cancelled");
             Bukkit.getScheduler().runTask(getBukkitPlugin(), () -> {
                 TradeSession session = tradeService.getSession(player.getUniqueId());
                 // Only the prompt's own trade is reopened (UltiKits/UltiTrade#40).
@@ -514,12 +514,12 @@ public class TradeListener implements Listener {
             // after which every "money > 0" test at completion is false: the money transfer was
             // skipped while the items still moved (UltiKits/UltiTrade#29).
             if (!Double.isFinite(value)) {
-                player.sendMessage(text(tradeService.i18n("invalid_amount")));
+                tradeService.getText().send(player, "invalid_amount");
                 reopenGUI(player, prompt);
                 return;
             }
             if (value < 0) {
-                player.sendMessage(text(tradeService.i18n("amount_negative")));
+                tradeService.getText().send(player, "amount_negative");
                 reopenGUI(player, prompt);
                 return;
             }
@@ -528,7 +528,7 @@ public class TradeListener implements Listener {
             // when a newer one has started since, it is not applied (UltiKits/UltiTrade#40).
             TradeSession session = tradeService.getSession(player.getUniqueId());
             if (session == null || session != prompt.session) {
-                player.sendMessage(text(tradeService.i18n("trade_ended")));
+                tradeService.getText().send(player, "trade_ended");
                 return;
             }
             
@@ -542,22 +542,22 @@ public class TradeListener implements Listener {
                     // from anybody (UltiKits/UltiTrade#28).
                     if (value == 0) {
                         session.setMoney(player.getUniqueId(), 0);
-                        player.sendMessage(text(tradeService.i18n("money_set").replace("{AMOUNT}", String.valueOf(0.0))));
+                        tradeService.getText().send(player, "money_set", arg("amount", String.valueOf(0.0)));
                         reopenGUI(player, prompt);
                         return;
                     }
-                    player.sendMessage(text(tradeService.i18n("money_unavailable")));
+                    tradeService.getText().send(player, "money_unavailable");
                     reopenGUI(player, prompt);
                     return;
                 }
                 // Check balance
                 if (currentEconomy.getBalance(player) < value) {
-                    player.sendMessage(text(tradeService.i18n("insufficient_money")));
+                    tradeService.getText().send(player, "insufficient_money");
                     reopenGUI(player, prompt);
                     return;
                 }
                 session.setMoney(player.getUniqueId(), value);
-                player.sendMessage(text(tradeService.i18n("money_set").replace("{AMOUNT}", String.valueOf(value))));
+                tradeService.getText().send(player, "money_set", arg("amount", String.valueOf(value)));
             } else {
                 // Validate the typed decimal exactly, before either experience path can change the
                 // offer. A double-to-int cast caps overflow and drops fractions; validating the double
@@ -566,7 +566,7 @@ public class TradeListener implements Listener {
                 try {
                     expValue = new BigDecimal(message).intValueExact();
                 } catch (ArithmeticException e) {
-                    player.sendMessage(text(tradeService.i18n("invalid_amount")));
+                    tradeService.getText().send(player, "invalid_amount");
                     reopenGUI(player, prompt);
                     return;
                 }
@@ -576,33 +576,33 @@ public class TradeListener implements Listener {
                     // As for money: 0 withdraws an offer (UltiKits/UltiTrade#28).
                     if (expValue == 0) {
                         session.setExp(player.getUniqueId(), 0);
-                        player.sendMessage(text(tradeService.i18n("exp_set").replace("{AMOUNT}", "0")));
+                        tradeService.getText().send(player, "exp_set", arg("amount", "0"));
                         reopenGUI(player, prompt);
                         return;
                     }
-                    player.sendMessage(text(tradeService.i18n("exp_unavailable")));
+                    tradeService.getText().send(player, "exp_unavailable");
                     reopenGUI(player, prompt);
                     return;
                 }
                 // Check experience
                 if (expValue > 0 && !TradeService.isExperienceTotalReadable(player)) {
-                    player.sendMessage(text(tradeService.i18n("exp_total_unreadable")));
+                    tradeService.getText().send(player, "exp_total_unreadable");
                     reopenGUI(player, prompt);
                     return;
                 }
                 if (tradeService.getTotalExperience(player) < expValue) {
-                    player.sendMessage(text(tradeService.i18n("insufficient_exp")));
+                    tradeService.getText().send(player, "insufficient_exp");
                     reopenGUI(player, prompt);
                     return;
                 }
                 session.setExp(player.getUniqueId(), expValue);
-                player.sendMessage(text(tradeService.i18n("exp_set").replace("{AMOUNT}", String.valueOf(expValue))));
+                tradeService.getText().send(player, "exp_set", arg("amount", String.valueOf(expValue)));
             }
             
             reopenGUI(player, prompt);
             
         } catch (NumberFormatException e) {
-            player.sendMessage(text(tradeService.i18n("invalid_amount")));
+            tradeService.getText().send(player, "invalid_amount");
             reopenGUI(player, prompt);
         }
     }
@@ -788,8 +788,4 @@ public class TradeListener implements Listener {
         }
     }
 
-    /** The language file's text, {@code &} colour codes applied. */
-    private static String text(String languageText) {
-        return ChatColor.translateAlternateColorCodes('&', languageText);
-    }
 }

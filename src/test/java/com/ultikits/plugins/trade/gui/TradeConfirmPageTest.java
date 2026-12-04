@@ -117,7 +117,7 @@ class TradeConfirmPageTest {
         @DisplayName("each preview carries the trade-item marker in its lore (UltiKits/UltiTrade#43)")
         void previewsCarryTheMarker() {
             String marker = org.bukkit.ChatColor.translateAlternateColorCodes('&',
-                    tradeService.i18n("confirm_item_marker"));
+                    com.ultikits.plugins.trade.i18n.CatalogueText.text("zh", "confirm_item_marker"));
             // The shared fixture stubs the item factory, under which an item carries no meta at all;
             // the live server's own factory gives each preview a real meta whose lore can be read.
             doCallRealMethod().when(Bukkit.getServer()).getItemFactory();

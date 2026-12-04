@@ -1,5 +1,8 @@
 package com.ultikits.plugins.trade.service;
 
+import static com.ultikits.plugins.trade.text.TradeText.arg;
+
+import com.ultikits.plugins.trade.text.TradeText;
 import com.ultikits.plugins.trade.config.TradeConfig;
 import com.ultikits.plugins.trade.entity.PlayerTradeSettings;
 import com.ultikits.plugins.trade.entity.TradeLogData;
@@ -117,15 +120,8 @@ public class TradeLogService {
         });
     }
 
-    /**
-     * This module's language-file text for {@code key}, in the server's language, so the console lines
-     * follow the {@code language} setting (UltiKits/UltiTrade#16). Without an injected plugin the key
-     * itself is returned, as the framework renders a missing key: a log write must never fail for want
-     * of its failure message.
-     */
-    private String i18n(String key) {
-        return plugin == null ? key : plugin.i18n(key);
-    }
+    @Autowired
+    private TradeText tradeText = new TradeText(null);
     
     // Data operators
     private DataOperator<TradeLogData> logOperator;
@@ -182,7 +178,7 @@ public class TradeLogService {
         if (bukkitPlugin == null || !bukkitPlugin.isEnabled()) {
             // Nothing can be scheduled through a disabled plugin, and a repeating cleanup has no
             // meaning while the server is stopping (UltiKits/UltiTrade#34).
-            plugin.getLogger().warn(i18n("log_cleanup_not_scheduled"));
+            plugin.getLogger().warn(tradeText.log("log_cleanup_not_scheduled"));
             scheduledIntervalHours = intervalHours;
             return null;
         }
@@ -227,7 +223,7 @@ public class TradeLogService {
             return;
         }
         
-        submitLogWrite(i18n("log_trade_write_failed"), () -> {
+        submitLogWrite(tradeText.log("log_trade_write_failed"), () -> {
             {
                 TradeLogData log = new TradeLogData(
                     session.getSessionId(),
@@ -279,7 +275,7 @@ public class TradeLogService {
             return;
         }
         
-        submitLogWrite(i18n("log_cancelled_trade_write_failed"), () -> {
+        submitLogWrite(tradeText.log("log_cancelled_trade_write_failed"), () -> {
             {
                 Player player1 = Bukkit.getPlayer(session.getPlayer1());
                 Player player2 = Bukkit.getPlayer(session.getPlayer2());
@@ -399,12 +395,10 @@ public class TradeLogService {
             }
             
             if (deleted > 0) {
-                plugin.getLogger().info(i18n("log_logs_cleaned")
-                    .replace("{COUNT}", String.valueOf(deleted))
-                    .replace("{DAYS}", String.valueOf(retentionDays)));
+                plugin.getLogger().info(tradeText.log("log_logs_cleaned", arg("count", String.valueOf(deleted)), arg("days", String.valueOf(retentionDays))));
             }
         } catch (Exception e) {
-            plugin.getLogger().warn(e, i18n("log_logs_cleanup_failed"));
+            plugin.getLogger().warn(e, tradeText.log("log_logs_cleanup_failed"));
         }
     }
     
@@ -771,7 +765,7 @@ public class TradeLogService {
      * a storage error with its exception.
      */
     private ChangeResult change(UUID playerUuid, String playerName, SettingsChange change) {
-        String failureLine = i18n("log_settings_save_failed").replace("{PLAYER}", String.valueOf(playerName));
+        String failureLine = tradeText.log("log_settings_save_failed", arg("player", String.valueOf(playerName)));
         PlayerLock held = acquire(playerUuid);
         if (held == null) {
             // Main thread only: another write of this player did not finish within about one tick. Nothing is read or
@@ -811,7 +805,7 @@ public class TradeLogService {
                 }
                 if (attempt >= MAX_WRITE_ATTEMPTS) {
                     if (plugin != null) {
-                        plugin.getLogger().warn(failureLine + ": " + i18n("log_settings_write_contended"));
+                        plugin.getLogger().warn(failureLine + ": " + tradeText.log("log_settings_write_contended"));
                     }
                     return new ChangeResult(SettingsWrite.BUSY, null);
                 }
@@ -880,8 +874,7 @@ public class TradeLogService {
             return null; // another server inserted the row first: the change is applied to it
         }
         if (held != null && plugin != null) {
-            plugin.getLogger().warn(i18n("log_settings_row_recreated")
-                .replace("{PLAYER}", String.valueOf(base.getPlayerName())));
+            plugin.getLogger().warn(tradeText.log("log_settings_row_recreated", arg("player", String.valueOf(base.getPlayerName()))));
         }
         return null;
     }
@@ -997,7 +990,7 @@ public class TradeLogService {
             return playerLogs;
             
         } catch (Exception e) {
-            plugin.getLogger().warn(e, i18n("log_player_logs_failed"));
+            plugin.getLogger().warn(e, tradeText.log("log_player_logs_failed"));
             return new ArrayList<>();
         }
     }

@@ -1,5 +1,7 @@
 package com.ultikits.plugins.trade.service;
 
+import com.ultikits.ultitools.text.Text;
+
 import com.ultikits.plugins.trade.UltiTrade;
 import com.ultikits.plugins.trade.UltiTradeTestHelper;
 import com.ultikits.plugins.trade.commands.TradeCommand;
@@ -94,7 +96,7 @@ class TradePendingReturnTest {
         UltiTrade plugin = mock(UltiTrade.class);
         logger = mock(PluginLogger.class);
         lenient().when(plugin.getLogger()).thenReturn(logger);
-        lenient().when(plugin.i18n(anyString())).thenAnswer(CatalogueText.answer("en"));
+        com.ultikits.plugins.trade.i18n.CatalogueText.install(plugin, "en");
         store = new InMemoryPendingReturns();
         lenient().when(plugin.getDataOperator(PendingStakeReturn.class)).thenReturn(store);
 
@@ -107,6 +109,7 @@ class TradePendingReturnTest {
 
         service = new TradeService();
         UltiTradeTestHelper.setField(service, "plugin", plugin);
+        com.ultikits.plugins.trade.i18n.CatalogueText.install(service, "en");
         UltiTradeTestHelper.setField(service, "config", config);
         UltiTradeTestHelper.setField(service, "logService", logService);
         UltiTradeTestHelper.setField(service, "economy", economy);
@@ -222,7 +225,7 @@ class TradePendingReturnTest {
         Map<UUID, TradeSession> active = UltiTradeTestHelper.getField(service, "activeSessions");
         active.put(session.getSessionId(), session);
 
-        service.cancelTrade(session, "test");
+        service.cancelTrade(session, Text.plain("test"));
 
         assertThat(count(present, Material.EMERALD)).isEqualTo(4);
         assertThat(savedStacksOf(away)).containsExactly(new ItemStack(Material.DIAMOND, 10));
@@ -234,7 +237,7 @@ class TradePendingReturnTest {
         present.setTotalExperience(100);
         TradeSession session = sessionWithStakes();
 
-        service.cancelTrade(session, "test");
+        service.cancelTrade(session, Text.plain("test"));
 
         verify(economy, never()).withdrawPlayer(any(org.bukkit.OfflinePlayer.class), anyDouble());
         verify(economy, never()).depositPlayer(any(org.bukkit.OfflinePlayer.class), anyDouble());
@@ -421,7 +424,7 @@ class TradePendingReturnTest {
         try (org.mockito.MockedStatic<org.bukkit.Bukkit> bukkit = org.mockito.Mockito.mockStatic(
                 org.bukkit.Bukkit.class, org.mockito.Mockito.CALLS_REAL_METHODS)) {
             bukkit.when(() -> org.bukkit.Bukkit.getOfflinePlayer(away.getUniqueId())).thenReturn(offline);
-            service.cancelTrade(session, "test");
+            service.cancelTrade(session, Text.plain("test"));
         }
         assertThat(count(present, Material.DIAMOND)).isEqualTo(64);
         assertThat(droppedInWorld(Material.DIAMOND)).isEqualTo(6);
@@ -444,7 +447,7 @@ class TradePendingReturnTest {
                         dir.resolve("returns").toString(), PendingStakeReturn.class);
         DataOperator<PendingStakeReturn> writer = open.get();
         UltiTrade plugin = UltiTradeTestHelper.getField(service, "plugin");
-        lenient().when(plugin.i18n(anyString())).thenAnswer(CatalogueText.answer(language));
+        com.ultikits.plugins.trade.i18n.CatalogueText.install(service, language);
         UltiTradeTestHelper.setField(service, "pendingReturns", writer);
         TradeSession session = sessionWithStakes();
         present.disconnect();
@@ -452,14 +455,14 @@ class TradePendingReturnTest {
         try (org.mockito.MockedStatic<org.bukkit.Bukkit> bukkit = org.mockito.Mockito.mockStatic(
                 org.bukkit.Bukkit.class, org.mockito.Mockito.CALLS_REAL_METHODS)) {
             bukkit.when(() -> org.bukkit.Bukkit.getOfflinePlayer(away.getUniqueId())).thenReturn(offline);
-            service.cancelTrade(session, "test");
+            service.cancelTrade(session, Text.plain("test"));
         }
         // A normal stop flushes cached backends. The new operator reads real files, never old rows.
         if (writer instanceof com.ultikits.ultitools.interfaces.Cached) {
             ((com.ultikits.ultitools.interfaces.Cached) writer).flush();
         }
         TradeService restarted = new TradeService();
-        for (String field : new String[] {"plugin", "config", "logService", "economy"}) {
+        for (String field : new String[] {"plugin", "config", "logService", "economy", "tradeText"}) {
             UltiTradeTestHelper.setField(restarted, field, UltiTradeTestHelper.getField(service, field));
         }
         UltiTradeTestHelper.setField(service, "pendingReturns", null);
@@ -499,8 +502,8 @@ class TradePendingReturnTest {
         store.failAfterCommit = true;
         TradeSession session = new TradeSession(present, away);
         session.setItem(away.getUniqueId(), 0, namedSword());
-        service.cancelTrade(session, "test");
-        service.cancelTrade(session, "same source retried");
+        service.cancelTrade(session, Text.plain("test"));
+        service.cancelTrade(session, Text.plain("same source retried"));
         assertThat(store.rowsOf(away.getUniqueId())).hasSize(1);
         assertThat(savedStacksOf(away)).containsExactly(namedSword());
         assertThat(world.getEntitiesByClass(Item.class)).isEmpty();
@@ -513,7 +516,7 @@ class TradePendingReturnTest {
         store.unreadableAfterCommit = true;
         TradeSession session = new TradeSession(present, away);
         session.setItem(away.getUniqueId(), 0, namedSword());
-        service.cancelTrade(session, "test");
+        service.cancelTrade(session, Text.plain("test"));
         assertThat(session.getState()).isEqualTo(TradeSession.TradeState.CANCELLING);
         assertThat(store.rows).hasSize(1);
         assertThat(world.getEntitiesByClass(Item.class)).isEmpty();
@@ -527,7 +530,7 @@ class TradePendingReturnTest {
         store.unreadableAfterCommit = true;
         TradeSession session = sessionWithStakes(30);
         UltiTrade plugin = UltiTradeTestHelper.getField(service, "plugin");
-        TradeCommand command = new TradeCommand(plugin, service, logService);
+        TradeCommand command = new TradeCommand(com.ultikits.plugins.trade.i18n.CatalogueText.renderer("en"), service, logService);
         long expiry = System.nanoTime() + TimeUnit.SECONDS.toNanos(31);
 
         for (int attempt = 0; attempt < 3; attempt++) {
@@ -587,7 +590,7 @@ class TradePendingReturnTest {
         store.failAfterCommit = true;
         store.unreadableAfterCommit = true;
         TradeSession session = sessionWithStakes();
-        service.cancelTrade(session, "test");
+        service.cancelTrade(session, Text.plain("test"));
 
         assertThat(store.rowsOf(away.getUniqueId())).hasSize(1);
         assertThat(session.snapshotStake(away.getUniqueId())).hasSize(2);
@@ -615,7 +618,7 @@ class TradePendingReturnTest {
         TradeSession session = sessionWithStakes();
         store.failAfterCommit = true;
         store.unreadableAfterCommit = true;
-        service.cancelTrade(session, "test");
+        service.cancelTrade(session, Text.plain("test"));
         store.unreadable = false;
         store.failAfterCommit = false;
 
@@ -649,10 +652,10 @@ class TradePendingReturnTest {
     void unreadableStorageUsesSharedBackoffAndResetsAfterRecovery() throws Exception {
         TradeSession session = sessionWithStakes();
         store.unreadable = true;
-        service.cancelTrade(session, "test");
+        service.cancelTrade(session, Text.plain("test"));
         TradeSession other = new TradeSession(present, away);
         other.setItem(away.getUniqueId(), 0, namedSword());
-        service.cancelTrade(other, "test");
+        service.cancelTrade(other, Text.plain("test"));
         int previous = store.reads;
 
         for (int delay : new int[] {20, 40, 80, 160, 320, 320}) {
@@ -674,7 +677,7 @@ class TradePendingReturnTest {
         store.unreadable = true;
         TradeSession later = new TradeSession(present, away);
         later.setItem(away.getUniqueId(), 0, namedSword());
-        service.cancelTrade(later, "test");
+        service.cancelTrade(later, Text.plain("test"));
         previous = store.reads;
         server.getScheduler().performTicks(19);
         service.cleanupExpiredTradeWindows();
@@ -693,8 +696,8 @@ class TradePendingReturnTest {
         conflicting.setOwnerUuid(UUID.randomUUID().toString());
         conflicting.setItems(TradeService.serializeStacks(Collections.singletonList(namedSword())));
         store.insert(conflicting);
-        service.cancelTrade(session, "test");
-        service.cancelTrade(session, "retry");
+        service.cancelTrade(session, Text.plain("test"));
+        service.cancelTrade(session, Text.plain("retry"));
         assertThat(session.getState()).isEqualTo(TradeSession.TradeState.CANCELLING);
         assertThat(session.snapshotStake(away.getUniqueId())).containsExactly(namedSword());
         assertThat(store.rows).hasSize(1);
@@ -708,12 +711,12 @@ class TradePendingReturnTest {
     void immediateRedirectUsesTheLiteralLanguageMessage(String language, String expected) throws Exception {
         store.failOwner = away.getUniqueId();
         UltiTrade plugin = UltiTradeTestHelper.getField(service, "plugin");
-        lenient().when(plugin.i18n(anyString())).thenAnswer(CatalogueText.answer(language));
+        com.ultikits.plugins.trade.i18n.CatalogueText.install(service, language);
         org.bukkit.OfflinePlayer offline = unavailableLocation("null");
         try (org.mockito.MockedStatic<org.bukkit.Bukkit> bukkit = org.mockito.Mockito.mockStatic(
                 org.bukkit.Bukkit.class, org.mockito.Mockito.CALLS_REAL_METHODS)) {
             bukkit.when(() -> org.bukkit.Bukkit.getOfflinePlayer(away.getUniqueId())).thenReturn(offline);
-            service.cancelTrade(sessionWithStakes(), "test");
+            service.cancelTrade(sessionWithStakes(), Text.plain("test"));
         }
         List<String> messages = new ArrayList<>();
         String message;
@@ -744,7 +747,7 @@ class TradePendingReturnTest {
                 org.bukkit.Bukkit.class, org.mockito.Mockito.CALLS_REAL_METHODS)) {
             bukkit.when(() -> org.bukkit.Bukkit.getOfflinePlayer(away.getUniqueId())).thenReturn(offline);
             bukkit.when(org.bukkit.Bukkit::getWorlds).thenThrow(new AssertionError("no first world is needed"));
-            service.cancelTrade(sessionWithStakes(), "test");
+            service.cancelTrade(sessionWithStakes(), Text.plain("test"));
         }
         assertThat(count(present, Material.DIAMOND)).isEqualTo(10);
         assertThat(world.getEntitiesByClass(Item.class)).isEmpty();
@@ -760,7 +763,7 @@ class TradePendingReturnTest {
         try (org.mockito.MockedStatic<org.bukkit.Bukkit> bukkit = org.mockito.Mockito.mockStatic(
                 org.bukkit.Bukkit.class, org.mockito.Mockito.CALLS_REAL_METHODS)) {
             bukkit.when(() -> org.bukkit.Bukkit.getOfflinePlayer(away.getUniqueId())).thenReturn(offline);
-            service.cancelTrade(session, "test");
+            service.cancelTrade(session, Text.plain("test"));
         }
         assertThat(store.attemptedOwners).contains(away.getUniqueId().toString());
         assertThat(store.rowsOf(away.getUniqueId())).isEmpty();
@@ -789,7 +792,7 @@ class TradePendingReturnTest {
         try (org.mockito.MockedStatic<org.bukkit.Bukkit> bukkit = org.mockito.Mockito.mockStatic(
                 org.bukkit.Bukkit.class, org.mockito.Mockito.CALLS_REAL_METHODS)) {
             bukkit.when(() -> org.bukkit.Bukkit.getOfflinePlayer(away.getUniqueId())).thenReturn(offline);
-            service.cancelTrade(session, "test");
+            service.cancelTrade(session, Text.plain("test"));
             assertThat(session.getState()).isEqualTo(TradeSession.TradeState.CANCELLING);
             service.shutdown();
         }

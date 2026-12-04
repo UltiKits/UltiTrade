@@ -501,7 +501,7 @@ class TradeListenerTest {
 
             assertThat(newTrade.getPlayerMoney(uuid1)).isEqualTo(0.0);
             verify(player1).sendMessage(contains(org.bukkit.ChatColor.translateAlternateColorCodes('&',
-                    tradeService.i18n("trade_ended"))));
+                    com.ultikits.plugins.trade.i18n.CatalogueText.text("zh", "trade_ended"))));
         }
 
         @Test
@@ -699,6 +699,7 @@ class TradeListenerTest {
             TradeService realService = new TradeService();
             // The module plugin, whose language file the service reads (UltiKits/UltiTrade#16)
             UltiTradeTestHelper.setField(realService, "plugin", UltiTradeTestHelper.getMockPlugin());
+            com.ultikits.plugins.trade.i18n.CatalogueText.install(realService, "zh");
             UltiTradeTestHelper.setField(realService, "config", config);
             UltiTradeTestHelper.setField(realService, "logService", mock(TradeLogService.class));
             UltiTradeTestHelper.setField(listener, "tradeService", realService);
@@ -805,6 +806,7 @@ class TradeListenerTest {
             TradeService realService = new TradeService();
             // The module plugin, whose language file the service reads (UltiKits/UltiTrade#16)
             UltiTradeTestHelper.setField(realService, "plugin", UltiTradeTestHelper.getMockPlugin());
+            com.ultikits.plugins.trade.i18n.CatalogueText.install(realService, "zh");
             UltiTradeTestHelper.setField(realService, "config", config);
             UltiTradeTestHelper.setField(realService, "logService", mock(TradeLogService.class));
             UltiTradeTestHelper.setField(listener, "tradeService", realService);
@@ -963,6 +965,7 @@ class TradeListenerTest {
             TradeService realService = new TradeService();
             // The module plugin, whose language file the service reads (UltiKits/UltiTrade#16)
             UltiTradeTestHelper.setField(realService, "plugin", UltiTradeTestHelper.getMockPlugin());
+            com.ultikits.plugins.trade.i18n.CatalogueText.install(realService, "zh");
             UltiTradeTestHelper.setField(realService, "config", config);
             UltiTradeTestHelper.setField(realService, "logService", mock(TradeLogService.class));
             UltiTradeTestHelper.setField(listener, "tradeService", realService);
@@ -1640,6 +1643,7 @@ class TradeListenerTest {
         })
         @DisplayName("Whole experience amounts from zero through int maximum remain valid (#67)")
         void wholeExperienceAmountIsAcceptedExactly(String typed, int expected) throws Exception {
+            com.ultikits.plugins.trade.i18n.TradeSeams.speak(tradeService, "en");
             TradeSession session = new TradeSession(player1, player2);
             when(tradeService.getSession(uuid1)).thenReturn(session);
             when(tradeService.getTotalExperience(player1)).thenReturn(Integer.MAX_VALUE);
@@ -1649,7 +1653,7 @@ class TradeListenerTest {
 
             assertThat(session.getPlayerExp(uuid1)).isEqualTo(expected);
             verify(player1).sendMessage(org.bukkit.ChatColor.translateAlternateColorCodes('&',
-                    tradeService.i18n("exp_set").replace("{AMOUNT}", String.valueOf(expected))));
+                    com.ultikits.plugins.trade.i18n.CatalogueText.text("en", "exp_set").replace("{AMOUNT}", String.valueOf(expected))));
         }
 
         @Test
@@ -2035,6 +2039,7 @@ class TradeListenerTest {
             TradeService realService = new TradeService();
             // The module plugin, whose language file the service reads (UltiKits/UltiTrade#16)
             UltiTradeTestHelper.setField(realService, "plugin", UltiTradeTestHelper.getMockPlugin());
+            com.ultikits.plugins.trade.i18n.CatalogueText.install(realService, "zh");
             UltiTradeTestHelper.setField(realService, "config", config);
             UltiTradeTestHelper.setField(realService, "logService", mock(TradeLogService.class));
             UltiTradeTestHelper.setField(listener, "tradeService", realService);

@@ -1,10 +1,13 @@
 package com.ultikits.plugins.trade.gui;
 
+import static com.ultikits.plugins.trade.text.TradeText.arg;
+
 import com.ultikits.plugins.trade.entity.TradeSession;
 import com.ultikits.plugins.trade.service.TradeService;
 
+import com.ultikits.ultitools.text.Arg;
+
 import org.bukkit.Bukkit;
-import org.bukkit.ChatColor;
 import org.bukkit.Material;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.HumanEntity;
@@ -72,8 +75,7 @@ public class TradeConfirmPage implements InventoryHolder {
         this.onCancel = onCancel;
         
         Player other = Bukkit.getPlayer(session.getOtherPlayer(viewer.getUniqueId()));
-        String title = text(tradeService.i18n("confirm_title")
-            .replace("{PLAYER}", other != null ? other.getName() : "???"));
+        String title = legacy("confirm_title", arg("player", other != null ? other.getName() : "???"));
         
         this.inventory = Bukkit.createInventory(this, SIZE, title);
         initializeGUI();
@@ -104,87 +106,87 @@ public class TradeConfirmPage implements InventoryHolder {
         
         List<String> infoLore = new ArrayList<>();
         infoLore.add("");
-        infoLore.add(text(tradeService.i18n("confirm_needed")));
-        infoLore.add(filled(tradeService.i18n("confirm_threshold"), "{AMOUNT}", String.valueOf((int) threshold)));
+        infoLore.add(legacy("confirm_needed"));
+        infoLore.add(legacy("confirm_threshold", arg("amount", String.valueOf((int) threshold))));
         infoLore.add("");
-        infoLore.add(text(tradeService.i18n("confirm_you_give")));
-        infoLore.add(filled(tradeService.i18n("confirm_money_line"), "{AMOUNT}", String.format("%.2f", yourMoney)));
+        infoLore.add(legacy("confirm_you_give"));
+        infoLore.add(legacy("confirm_money_line", arg("amount", String.format("%.2f", yourMoney))));
         if (taxRate > 0 && yourMoney > 0) {
-            infoLore.add(filled(tradeService.i18n("confirm_tax_line"), "{AMOUNT}", String.format("%.2f", yourMoney * taxRate)));
+            infoLore.add(legacy("confirm_tax_line", arg("amount", String.format("%.2f", yourMoney * taxRate))));
         }
-        infoLore.add(filled(tradeService.i18n("confirm_exp_line"), "{AMOUNT}", String.valueOf(yourExp)));
+        infoLore.add(legacy("confirm_exp_line", arg("amount", String.valueOf(yourExp))));
         if (expTaxRate > 0 && yourExp > 0) {
-            infoLore.add(filled(tradeService.i18n("confirm_tax_line"), "{AMOUNT}", String.valueOf(TradeService.experienceTax(yourExp, expTaxRate))));
+            infoLore.add(legacy("confirm_tax_line", arg("amount", String.valueOf(TradeService.experienceTax(yourExp, expTaxRate)))));
         }
-        infoLore.add(filled(tradeService.i18n("confirm_items_line"), "{COUNT}", String.valueOf(session.getPlayerItems(viewerUuid).size())));
+        infoLore.add(legacy("confirm_items_line", arg("count", String.valueOf(session.getPlayerItems(viewerUuid).size()))));
         infoLore.add("");
-        infoLore.add(text(tradeService.i18n("confirm_you_receive")));
-        infoLore.add(filled(tradeService.i18n("confirm_money_line"), "{AMOUNT}", String.format("%.2f", theirMoney * (1 - taxRate))));
-        infoLore.add(filled(tradeService.i18n("confirm_exp_line"), "{AMOUNT}", String.valueOf(theirExp - TradeService.experienceTax(theirExp, expTaxRate))));
-        infoLore.add(filled(tradeService.i18n("confirm_items_line"), "{COUNT}", String.valueOf(session.getOtherPlayerItems(viewerUuid).size())));
+        infoLore.add(legacy("confirm_you_receive"));
+        infoLore.add(legacy("confirm_money_line", arg("amount", String.format("%.2f", theirMoney * (1 - taxRate)))));
+        infoLore.add(legacy("confirm_exp_line", arg("amount", String.valueOf(theirExp - TradeService.experienceTax(theirExp, expTaxRate)))));
+        infoLore.add(legacy("confirm_items_line", arg("count", String.valueOf(session.getOtherPlayerItems(viewerUuid).size()))));
         infoLore.add("");
-        infoLore.add(text(tradeService.i18n("confirm_check_carefully")));
+        infoLore.add(legacy("confirm_check_carefully"));
         
-        ItemStack infoItem = createItem(Material.PAPER, text(tradeService.i18n("confirm_info_title")), infoLore);
+        ItemStack infoItem = createItem(Material.PAPER, legacy("confirm_info_title"), infoLore);
         inventory.setItem(INFO_SLOT, infoItem);
         
         // Display your items (3 slots)
-        displayItems(session.getPlayerItems(viewerUuid), YOUR_ITEMS_START, YOUR_MORE_ITEMS_SLOT, text(tradeService.i18n("gui_your_items")));
+        displayItems(session.getPlayerItems(viewerUuid), YOUR_ITEMS_START, YOUR_MORE_ITEMS_SLOT, legacy("gui_your_items"));
         
         // Display their items (3 slots)
-        displayItems(session.getOtherPlayerItems(viewerUuid), THEIR_ITEMS_START, THEIR_MORE_ITEMS_SLOT, text(tradeService.i18n("gui_their_items")));
+        displayItems(session.getOtherPlayerItems(viewerUuid), THEIR_ITEMS_START, THEIR_MORE_ITEMS_SLOT, legacy("gui_their_items"));
         
         // Money display
         ItemStack yourMoneyItem = createItem(Material.GOLD_INGOT, 
-            text(tradeService.i18n("confirm_your_money")),
+            legacy("confirm_your_money"),
             Arrays.asList(
-                filled(tradeService.i18n("confirm_amount"), "{AMOUNT}", String.format("%.2f", yourMoney)),
-                taxRate > 0 ? filled(tradeService.i18n("confirm_other_receives_after_tax"), "{AMOUNT}", String.format("%.2f", yourMoney * (1 - taxRate))) : ""
+                legacy("confirm_amount", arg("amount", String.format("%.2f", yourMoney))),
+                taxRate > 0 ? legacy("confirm_other_receives_after_tax", arg("amount", String.format("%.2f", yourMoney * (1 - taxRate)))) : ""
             ));
         inventory.setItem(YOUR_MONEY_SLOT, yourMoneyItem);
         
         ItemStack theirMoneyItem = createItem(Material.GOLD_INGOT,
-            text(tradeService.i18n("confirm_their_money")),
+            legacy("confirm_their_money"),
             Arrays.asList(
-                filled(tradeService.i18n("confirm_amount"), "{AMOUNT}", String.format("%.2f", theirMoney)),
-                taxRate > 0 ? filled(tradeService.i18n("confirm_you_receive_amount"), "{AMOUNT}", String.format("%.2f", theirMoney * (1 - taxRate))) : ""
+                legacy("confirm_amount", arg("amount", String.format("%.2f", theirMoney))),
+                taxRate > 0 ? legacy("confirm_you_receive_amount", arg("amount", String.format("%.2f", theirMoney * (1 - taxRate)))) : ""
             ));
         inventory.setItem(THEIR_MONEY_SLOT, theirMoneyItem);
         
         // Exp display
         ItemStack yourExpItem = createItem(Material.EXPERIENCE_BOTTLE,
-            text(tradeService.i18n("confirm_your_exp")),
+            legacy("confirm_your_exp"),
             Arrays.asList(
-                filled(tradeService.i18n("confirm_exp_amount"), "{AMOUNT}", String.valueOf(yourExp)),
-                expTaxRate > 0 ? filled(tradeService.i18n("confirm_other_receives_after_tax"), "{AMOUNT}", String.valueOf(yourExp - TradeService.experienceTax(yourExp, expTaxRate))) : ""
+                legacy("confirm_exp_amount", arg("amount", String.valueOf(yourExp))),
+                expTaxRate > 0 ? legacy("confirm_other_receives_after_tax", arg("amount", String.valueOf(yourExp - TradeService.experienceTax(yourExp, expTaxRate)))) : ""
             ));
         inventory.setItem(YOUR_EXP_SLOT, yourExpItem);
         
         ItemStack theirExpItem = createItem(Material.EXPERIENCE_BOTTLE,
-            text(tradeService.i18n("confirm_their_exp")),
+            legacy("confirm_their_exp"),
             Arrays.asList(
-                filled(tradeService.i18n("confirm_exp_amount"), "{AMOUNT}", String.valueOf(theirExp)),
-                expTaxRate > 0 ? filled(tradeService.i18n("confirm_you_receive_amount"), "{AMOUNT}", String.valueOf(theirExp - TradeService.experienceTax(theirExp, expTaxRate))) : ""
+                legacy("confirm_exp_amount", arg("amount", String.valueOf(theirExp))),
+                expTaxRate > 0 ? legacy("confirm_you_receive_amount", arg("amount", String.valueOf(theirExp - TradeService.experienceTax(theirExp, expTaxRate)))) : ""
             ));
         inventory.setItem(THEIR_EXP_SLOT, theirExpItem);
         
         // Confirm button
         ItemStack confirmBtn = createItem(Material.LIME_CONCRETE,
-            text(tradeService.i18n("confirm_button")),
+            legacy("confirm_button"),
             Arrays.asList(
-                text(tradeService.i18n("confirm_button_lore")),
+                legacy("confirm_button_lore"),
                 "",
-                text(tradeService.i18n("confirm_button_warning"))
+                legacy("confirm_button_warning")
             ));
         inventory.setItem(CONFIRM_SLOT, confirmBtn);
         
         // Cancel button
         ItemStack cancelBtn = createItem(Material.RED_CONCRETE,
-            text(tradeService.i18n("confirm_back_button")),
+            legacy("confirm_back_button"),
             Arrays.asList(
-                text(tradeService.i18n("confirm_back_lore")),
+                legacy("confirm_back_lore"),
                 "",
-                text(tradeService.i18n("confirm_back_note"))
+                legacy("confirm_back_note")
             ));
         inventory.setItem(CANCEL_SLOT, cancelBtn);
     }
@@ -206,7 +208,7 @@ public class TradeConfirmPage implements InventoryHolder {
                 if (meta != null) {
                     List<String> lore = meta.hasLore() ? new ArrayList<>(meta.getLore()) : new ArrayList<>();
                     lore.add("");
-                    lore.add(text(tradeService.i18n("confirm_item_marker")));
+                    lore.add(legacy("confirm_item_marker"));
                     // The marker lives on this copy's lore only once it is set back on the meta
                     // (UltiKits/UltiTrade#43).
                     meta.setLore(lore);
@@ -222,8 +224,8 @@ public class TradeConfirmPage implements InventoryHolder {
         // If more than 3 items, show count
         if (itemList.size() > displaySlots) {
             ItemStack moreItem = createItem(Material.CHEST,
-                filled(tradeService.i18n("confirm_more_items"), "{COUNT}", String.valueOf(itemList.size() - displaySlots)),
-                Arrays.asList(text(tradeService.i18n("confirm_more_items_lore"))));
+                legacy("confirm_more_items", arg("count", String.valueOf(itemList.size() - displaySlots))),
+                Arrays.asList(legacy("confirm_more_items_lore")));
             inventory.setItem(moreSlot, moreItem);
         }
     }
@@ -370,13 +372,7 @@ public class TradeConfirmPage implements InventoryHolder {
         return viewer;
     }
 
-    /** The language file's text, {@code &} colour codes applied. */
-    private static String text(String languageText) {
-        return ChatColor.translateAlternateColorCodes('&', languageText);
-    }
-
-    /** A line from the language file with one placeholder filled, colour codes applied. */
-    private static String filled(String languageText, String placeholder, String value) {
-        return text(languageText.replace(placeholder, value));
+    private String legacy(String key, Arg... args) {
+        return tradeService.getText().legacy(viewer, key, args);
     }
 }

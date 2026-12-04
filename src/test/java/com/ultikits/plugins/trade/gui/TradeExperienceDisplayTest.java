@@ -82,7 +82,7 @@ class TradeExperienceDisplayTest {
     }
 
     private String line(String key, String amount) {
-        return ChatColor.translateAlternateColorCodes('&', tradeService.i18n(key).replace("{AMOUNT}", amount));
+        return ChatColor.translateAlternateColorCodes('&', com.ultikits.plugins.trade.i18n.CatalogueText.text("zh", key).replace("{AMOUNT}", amount));
     }
 
     /** The lore of the item last put into {@code slot}. */
@@ -148,7 +148,7 @@ class TradeExperienceDisplayTest {
         new TradeGUI(tradeService, session, player1);
 
         List<String> lore = loreAt(inventory, TradeGUI.YOUR_EXP_SLOT);
-        assertThat(lore).contains(ChatColor.translateAlternateColorCodes('&', tradeService.i18n("exp_total_unreadable")));
+        assertThat(lore).contains(ChatColor.translateAlternateColorCodes('&', com.ultikits.plugins.trade.i18n.CatalogueText.text("zh", "exp_total_unreadable")));
         assertThat(lore).as("no capped number presented as the total")
                 .doesNotContain(line("gui_your_total_exp", String.valueOf(Integer.MAX_VALUE)));
     }

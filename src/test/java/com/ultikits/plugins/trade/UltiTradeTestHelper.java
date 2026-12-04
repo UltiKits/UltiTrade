@@ -73,8 +73,7 @@ public final class UltiTradeTestHelper {
 
         // i18n answers from the Chinese catalogue this module really ships, so a test sees the text an
         // operator on the default language sees
-        lenient().when(mockPlugin.i18n(anyString()))
-                .thenAnswer(com.ultikits.plugins.trade.i18n.CatalogueText.answer("zh"));
+        com.ultikits.plugins.trade.i18n.CatalogueText.install(mockPlugin, "zh");
 
         // Mock getDataOperator
         lenient().when(mockPlugin.getDataOperator(any()))
