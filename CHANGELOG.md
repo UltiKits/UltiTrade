@@ -16,6 +16,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   follow the recipient's language; custom values still honor `&` colors and `{PLAYER}` where applicable.
   文案迁移至 UltiTools-API 7.1.0 消息目录。自定义文案须按对照表迁移，旧 `lang/` 文件不会自动导入。
   启动和重载不再改写交易标题及七条配置消息；出厂文案按收件人语言显示，自定义值保留旧颜色码和占位符写法。
+- UltiTools-API 7.1.0 hides subcommands the player lacks permission to run. `/trade pending list` now returns the framework's unknown-command reply instead of naming the missing `ultitrade.admin` permission; no held entries are shown.
+  UltiTools-API 7.1.0 会隐藏玩家无权执行的子命令。缺少 `ultitrade.admin` 时，`/trade pending list` 现在会提示未知命令，不再报出权限节点，也不显示暂扣清单。
 - The optional PlaceholderAPI integration requires 2.12.3 or later. 可选的 PlaceholderAPI 集成需要 2.12.3 或更高版本。
 - Trade windows show each side's original items, with 16 editable slots for your own offer and 16
   read-only slots for your partner. Click to take an offered item back onto your cursor; right-click

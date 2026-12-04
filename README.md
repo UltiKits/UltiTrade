@@ -56,6 +56,9 @@ UltiTrade 是一个功能完整的 Minecraft 玩家间交易系统插件，基�
 
 **命令别名:** `/t`
 
+UltiTools-API 7.1.0 hides subcommands the player lacks permission to run; for example, `/trade pending list` returns the framework's unknown-command reply and no held entries if the player lacks `ultitrade.admin`.
+UltiTools-API 7.1.0 会隐藏玩家无权执行的子命令；例如缺少 `ultitrade.admin` 时，`/trade pending list` 会提示未知命令，不显示暂扣清单。
+
 ## ⚙️ 配置
 
 配置文件位于 `plugins/UltiTools/pluginConfig/UltiTrade/config/trade.yml`：
