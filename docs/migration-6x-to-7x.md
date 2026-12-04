@@ -12,6 +12,15 @@
 
 ## Known limitations
 
+- If another plugin directly replaces an amount form with a Paper dialog, no close signal is sent for
+  the form. The trade returns to its main window at the 200-tick input deadline if it is still active.
+- A stake may be lost if the server stops with storage unavailable and the recipient offline. If a
+  pending return did not commit and storage remains unreadable through shutdown or unload, the stake
+  is also lost when its owner has rejoined: the module cannot safely rule out a committed return
+  and does not give a second one. The ERROR log records the source, original owner, recipient and all
+  serialized items. Reconcile the storage
+  and actual deliveries before replacing items; the log is not a backup or an automatic recovery
+  queue ([UltiTrade #104](https://github.com/UltiKits/UltiTrade/issues/104)).
 - If another plugin cancels an `ItemSpawnEvent` for overflow from a full inventory, the returned
   stake can disappear. This affects 6.x as well. UltiTrade respects the veto and retains the ordinary
   drop-at-feet behavior when the event is not cancelled. Framework-managed unload returns have the
@@ -32,6 +41,17 @@ To change the framework language settings, use a full `/ul reload` instead.
 The title and seven message values in `config/trade.yml` are no longer rewritten on start or reload.
 If a value is missing or matches a shipped default, the module shows it in the recipient's language
 (with `language: auto`); customized values still support `&` colors and `{PLAYER}` where applicable.
+
+The table keeps the old text for reference. Do not copy these retired keys:
+
+- `trade.input.cancel`, `trade.trade.ended`: the form replaces the chat prompt and ignores stale replies.
+- `trade.cancel.reason_reload_window_failed`: a refused replacement main window uses `trade.cancel.reason_window_refused`.
+- `trade.item.details`, `trade.item.enchantments`, `trade.item.durability`, `trade.item.unbreakable`,
+  `trade.item.custom_model`, `trade.item.flags`: offers retain the item's original tooltip.
+- `trade.log.config_default_save_failed`: startup and reload no longer save localized defaults.
+- `trade.log.success_particle_missing`, `trade.log.fail_particle_missing`: effects use the target
+  platform's native particles rather than compatibility aliases.
+- `trade.log.cleanup_not_scheduled`: the framework owns the cleanup task and cancels it on unload.
 
 | New key | Placeholders | Old Chinese | Old English |
 | --- | --- | --- | --- |

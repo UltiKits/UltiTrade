@@ -17,24 +17,44 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   文案迁移至 UltiTools-API 7.1.0 消息目录。自定义文案须按对照表迁移，旧 `lang/` 文件不会自动导入。
   启动和重载不再改写交易标题及七条配置消息；出厂文案按收件人语言显示，自定义值保留旧颜色码和占位符写法。
 - The optional PlaceholderAPI integration requires 2.12.3 or later. 可选的 PlaceholderAPI 集成需要 2.12.3 或更高版本。
+- Trade windows show each side's original items, with 16 editable slots for your own offer and 16
+  read-only slots for your partner. Click to take an offered item back onto your cursor; right-click
+  can split a stack. Shift-taking moves only what fits; any remainder stays in the offer. Framework
+  gestures allow shift-moving into your offer, number-key swaps and drags within your editable slots;
+  double-click collection, off-hand swaps into the offer and drags across both inventories are refused.
+  Outside-window clicks still cannot drop the cursor stack in either trade view.
+  Cancellation and settlement still give items to the recipient's inventory or drop overflow at their feet.
+  交易窗原样显示两侧物品：自己的 16 格可编辑，对方的 16 格只读。点取先到光标，右键可拆堆；Shift 取出只移动背包装得下的量。
+  框架支持 Shift 放入、数字键交换及仅经过可编辑格的拖拽；拒绝双击收集、报价区副手交换及跨区拖拽。
+  两种交易窗仍禁止点击窗外丢弃光标物品；取消和成交仍先入包、满包掉脚下。
+- Money and experience amounts are entered in a form with Submit and Cancel instead of chat. Active
+  trades keep the title they started with, including when returning from an amount form or the large-trade review.
+  金币和经验改用带提交和取消的输入框，不再读取聊天。进行中的交易保留开单标题，从输入框或大额复核页返回也不变。
 
 - Confirming a trade now waits for a three-second lock that starts whenever either player really
-  changes the offer (an item, an amount of money, or experience). A click on Confirm inside that
-  window confirms nothing and replies how many seconds are left, so neither player can confirm an
-  offer the other one has not seen yet; the trade itself stays open and editable throughout.
+  changes the offer (an item, an amount of money, or experience). The Confirm button turns gray and
+  shows the remaining time; clicks during the lock do not count. The trade stays open and editable.
   Re-entering the same amount, clicking an empty slot with an empty hand, and opening or cancelling
   the amount prompt do not start the lock. A configuration reload still voids confirmations already
   given (they may have covered the old terms) but does not start the lock.
-  确认交易现在要等一段三秒锁：只要任一方真正改动报价（物品、金币或经验）就重新开始计时。锁内的确认点击不产生确认，
-  并会告知还需等待几秒，这样双方不会确认对方还没看到的新报价；锁内交易照常可编辑、可取消。重复输入相同数额、空手点空格、
+  确认交易现在要等一段三秒锁：只要任一方真正改动报价（物品、金币或经验）就重新开始计时。锁内按钮置灰并显示剩余秒数，
+  点击不产生确认；锁内交易照常可编辑、可取消。重复输入相同数额、空手点空格、
   打开或取消数额输入都不会重启锁。配置重载仍会作废已给出的确认，但不启动这段锁。
 
 ### Fixed
 
 - Fixed three 6.x escrow defects: repeated cancellation or timeout no longer returns a stake twice;
-  an uncertain pending-return write no longer clears the offline owner's stake; and a failure after
+  an uncertain pending-return write does not discard the only physical copy; and a failure after
   successful payment no longer sends the purchased items back to the seller.
-- 修复三个 6.x 押注缺陷：反复取消或超时扫描不再重复返还；待返还记录写入结果不明时不清空离线方押物；付款成功后出错不再把货退给卖方。
+- 修复三个 6.x 押注缺陷：反复取消或超时扫描不再重复返还；写入结果不明时不丢弃唯一的实物副本；付款成功后出错不再把货退给卖方。
+
+### Known limitations
+
+- If a return write did not commit and the database is unreadable through shutdown or unload, the
+  stake is lost even if the original owner is online. The module logs the source, owner, recipient
+  and full item data at ERROR instead of risking a duplicate return. Verify storage and delivery
+  before replacing any items ([UltiTrade #104](https://github.com/UltiKits/UltiTrade/issues/104)).
+  若待退实际未提交、数据库直到停服或卸载仍不可读，即使原主在线也不会自动到账；ERROR 留下来源、原主、收件人和完整物品，补发前需对账。
 
 ## [2.1.0] - 2026-11-09
 

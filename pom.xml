@@ -51,12 +51,6 @@
             <scope>provided</scope>
         </dependency>
         <dependency>
-            <groupId>com.github.cryptomorin</groupId>
-            <artifactId>XSeries</artifactId>
-            <version>13.0.0</version>
-            <scope>provided</scope>
-        </dependency>
-        <dependency>
             <groupId>com.ultikits</groupId>
             <artifactId>UltiTools-API</artifactId>
             <version>${ultitools.version}</version>
@@ -158,9 +152,31 @@
                 </configuration>
             </plugin>
             <plugin>
+                <groupId>com.ultikits</groupId>
+                <artifactId>ultitools-maven-plugin</artifactId>
+                <version>2.1.0</version>
+                <executions>
+                    <execution>
+                        <id>check-migration</id>
+                        <goals><goal>check-migration</goal></goals>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
                 <version>3.6.1</version>
+                <configuration><failIfNoTests>true</failIfNoTests></configuration>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-failsafe-plugin</artifactId>
+                <version>3.6.1</version>
+                <executions>
+                    <execution>
+                        <goals><goal>integration-test</goal><goal>verify</goal></goals>
+                    </execution>
+                </executions>
             </plugin>
             <plugin>
                 <groupId>org.jacoco</groupId>
@@ -217,4 +233,49 @@
             </plugin>
         </plugins>
     </build>
+    <profiles>
+        <profile>
+            <id>paper-soft-dependencies</id>
+            <activation>
+                <property>
+                    <name>env.ULTITOOLS_ACCEPT_MOJANG_EULA</name>
+                    <value>true</value>
+                </property>
+            </activation>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-antrun-plugin</artifactId>
+                        <version>3.2.0</version>
+                        <executions>
+                            <execution>
+                                <id>stage-paper-soft-dependencies</id>
+                                <phase>pre-integration-test</phase>
+                                <goals><goal>run</goal></goals>
+                                <configuration>
+                                    <target>
+                                        <mkdir dir="${project.build.directory}/paper-plugins"/>
+                                        <get src="https://github.com/MilkBowl/Vault/releases/download/1.7.3/Vault.jar"
+                                             dest="${project.build.directory}/paper-plugins/Vault.jar" skipexisting="true"/>
+                                        <get src="https://github.com/PlaceholderAPI/PlaceholderAPI/releases/download/2.12.3/PlaceholderAPI-2.12.3.jar"
+                                             dest="${project.build.directory}/paper-plugins/PlaceholderAPI-2.12.3.jar" skipexisting="true"/>
+                                        <condition property="paper.plugins.verified">
+                                            <and>
+                                                <checksum file="${project.build.directory}/paper-plugins/Vault.jar"
+                                                          algorithm="SHA-256" property="a6b5ed97f43a5cf5bbaf00a7c8cd23c5afc9bd003f849875af8b36e6cf77d01d"/>
+                                                <checksum file="${project.build.directory}/paper-plugins/PlaceholderAPI-2.12.3.jar"
+                                                          algorithm="SHA-256" property="fde03259f5af6938f3c33eeb4d814000a1adabf1d2304ce14970be81f609a437"/>
+                                            </and>
+                                        </condition>
+                                        <fail unless="paper.plugins.verified" message="Paper soft-dependency checksum mismatch"/>
+                                    </target>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
 </project>
