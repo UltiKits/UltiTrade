@@ -254,7 +254,7 @@ public class TradeLogService {
 
     private static LoggedOffer snapshotOffer(TradeSession session, UUID playerId, Player player) {
         return new LoggedOffer(playerId, player == null ? "Unknown" : player.getName(),
-                session.getPlayerItems(playerId).values().stream().map(ItemStack::clone).toList(),
+                session.snapshotAuditItems(playerId),
                 session.getPlayerMoney(playerId), session.getPlayerExp(playerId));
     }
 

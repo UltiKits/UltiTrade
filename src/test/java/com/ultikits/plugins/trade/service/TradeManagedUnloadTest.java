@@ -4,16 +4,18 @@ import com.ultikits.plugins.trade.UltiTrade;
 import com.ultikits.plugins.trade.UltiTradeTestHelper;
 import com.ultikits.plugins.trade.config.TradeConfig;
 import com.ultikits.plugins.trade.entity.PendingStakeReturn;
+import com.ultikits.plugins.trade.entity.SerializedItemStack;
 import com.ultikits.plugins.trade.entity.TradeLogData;
 import com.ultikits.plugins.trade.entity.TradeSession;
 import com.ultikits.plugins.trade.gui.TradeConfirmPage;
 import com.ultikits.plugins.trade.gui.TradeGUI;
 import com.ultikits.ultitools.UltiTools;
-import com.ultikits.ultitools.annotations.Autowired;
+import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.interfaces.DataOperator;
+import com.ultikits.ultitools.manager.PluginManager;
 import com.ultikits.ultitools.testkit.UltiToolsTest;
-import com.ultikits.ultitools.testkit.config.ConfigOverride;
 import com.ultikits.ultitools.testkit.time.TestTime;
+import net.kyori.adventure.text.Component;
 import org.bukkit.Material;
 import org.bukkit.event.inventory.ClickType;
 import org.bukkit.event.inventory.InventoryAction;
@@ -41,15 +43,15 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
-@UltiToolsTest(value = UltiTrade.class, config = @ConfigOverride(module = UltiTrade.class,
-        entity = TradeConfig.class, key = "confirm-threshold", value = "1"))
+@UltiToolsTest(UltiTrade.class)
 class TradeManagedUnloadTest {
-    @Autowired
-    private TradeService trades;
-
     @Test
     @SuppressWarnings("unchecked")
     void unregisterReturnsUnviewedStakeExactlyOnceThroughTheFramework(ServerMock server) throws Exception {
+        var manager = ((UltiTools) server.getPluginManager().getPlugin("UltiTools")).getPluginManager();
+        var module = loadModule(manager);
+        module.getConfig(TradeConfig.class).setConfirmThreshold(1);
+        var trades = module.getContext().getBean(TradeService.class);
         var clock = new AtomicLong(System.nanoTime());
         UltiTradeTestHelper.setField(trades, "nanoTime", (LongSupplier) clock::get);
         var owner = server.addPlayer("StakeOwner");
@@ -59,7 +61,10 @@ class TradeManagedUnloadTest {
         time.advanceTicks(5);
         var trade = trades.getSession(owner.getUniqueId());
         var stack = new ItemStack(Material.PURPLE_SHULKER_BOX, 1);
+        var partnerStack = new ItemStack(Material.DIAMOND, 4);
+        partnerStack.lore(List.of(Component.text("Partner's escrow")));
         offer(server, owner, stack);
+        offer(server, partner, partnerStack);
         trade.setExp(owner.getUniqueId(), 1);
         clock.addAndGet(Duration.ofSeconds(3).toNanos());
         time.advanceTicks(5);
@@ -71,12 +76,24 @@ class TradeManagedUnloadTest {
         assertThat(ownerReview.getTopInventory().getSize()).isEqualTo(TradeConfirmPage.SIZE);
         assertThat(partnerReview.getTopInventory().getSize()).isEqualTo(TradeConfirmPage.SIZE);
         assertThat(trade.snapshotStake(owner.getUniqueId())).containsExactly(stack);
-        assertThat(owner.getInventory().contains(Material.PURPLE_SHULKER_BOX)).isFalse();
+        assertThat(trade.snapshotStake(partner.getUniqueId())).containsExactly(partnerStack);
+        assertThat(inventoryItems(owner)).isEmpty();
+        assertThat(inventoryItems(partner)).isEmpty();
 
-        var manager = ((UltiTools) server.getPluginManager().getPlugin("UltiTools")).getPluginManager();
-        var module = manager.getPluginList().stream().filter(UltiTrade.class::isInstance).findFirst().orElseThrow();
         var audit = module.getDataOperator(TradeLogData.class);
         var shutdownReason = trades.getText().log(trades.getText().text("cancel_reason_shutdown"));
+        DataOperator<TradeLogData> auditWrite = mock(DataOperator.class, delegatesTo(audit));
+        var inventoriesAtAudit = new ArrayList<List<ItemStack>>();
+        doAnswer(invocation -> {
+            TradeLogData row = invocation.getArgument(0);
+            if (row.getTradeId().equals(trade.getSessionId().toString())) {
+                inventoriesAtAudit.add(inventoryItems(owner));
+                inventoriesAtAudit.add(inventoryItems(partner));
+            }
+            audit.insert(row);
+            return null;
+        }).when(auditWrite).insert(any(TradeLogData.class));
+        UltiTradeTestHelper.setField(module.getContext().getBean(TradeLogService.class), "logOperator", auditWrite);
         var operator = module.getDataOperator(PendingStakeReturn.class);
         var buyer = server.addPlayer("StillHere");
         var offline = server.addPlayer("WentOffline");
@@ -112,9 +129,9 @@ class TradeManagedUnloadTest {
         assertThat(trade.getState()).isEqualTo(TradeSession.TradeState.CANCELLED);
         assertThat(trades.getSession(owner.getUniqueId())).isNull();
         assertThat(trades.getSession(partner.getUniqueId())).isNull();
-        assertThat(Arrays.stream(owner.getInventory().getContents()).filter(Objects::nonNull)
-                .filter(item -> !item.getType().isAir())).containsExactly(stack);
-        assertThat(partner.getInventory().contains(Material.PURPLE_SHULKER_BOX)).isFalse();
+        assertThat(inventoryItems(owner)).containsExactly(stack);
+        assertThat(inventoryItems(partner)).containsExactly(partnerStack);
+        assertThat(inventoriesAtAudit).containsExactly(List.of(stack), List.of(partnerStack));
         assertThat(owner.getOpenInventory()).isNotSameAs(ownerReview);
         assertThat(partner.getOpenInventory()).isNotSameAs(partnerReview);
         assertThat(owner.getOpenInventory().getTopInventory()).isNull();
@@ -123,6 +140,8 @@ class TradeManagedUnloadTest {
                 .singleElement().satisfies(row -> {
                     assertThat(row.getStatus()).isEqualTo("CANCELLED");
                     assertThat(row.getCancelReason()).isEqualTo(shutdownReason);
+                    assertThat(row.getPlayer1ItemsJson()).isEqualTo(SerializedItemStack.itemsToJson(List.of(stack)));
+                    assertThat(row.getPlayer2ItemsJson()).isEqualTo(SerializedItemStack.itemsToJson(List.of(partnerStack)));
                 });
         for (var player : List.of(owner, partner)) {
             var messages = new ArrayList<String>();
@@ -139,6 +158,56 @@ class TradeManagedUnloadTest {
             assertThat(TradeService.deserializeStacks(entry.getItems())).containsExactly(held);
         });
         assertThat(buyer.getInventory().contains(Material.EMERALD)).isFalse();
+    }
+
+    @Test
+    void unregisterAuditsTheLastCommittedEditsWithoutAnotherTick(ServerMock server) throws Exception {
+        var manager = ((UltiTools) server.getPluginManager().getPlugin("UltiTools")).getPluginManager();
+        var module = loadModule(manager);
+        var trades = module.getContext().getBean(TradeService.class);
+        var owner = server.addPlayer("LastEditOwner");
+        var partner = server.addPlayer("LastEditPartner");
+        var time = new TestTime(server);
+        trades.startTrade(owner, partner);
+        time.advanceTicks(5);
+        var trade = trades.getSession(owner.getUniqueId());
+        var audit = module.getDataOperator(TradeLogData.class);
+        var original = new ItemStack(Material.DIAMOND, 6);
+        var remainder = new ItemStack(Material.DIAMOND, 3);
+        var partnerStack = new ItemStack(Material.EMERALD, 4);
+        offer(server, owner, original);
+        var ownerView = owner.getOpenInventory();
+        server.getPluginManager().callEvent(new InventoryClickEvent(ownerView, InventoryType.SlotType.CONTAINER,
+                TradeGUI.YOUR_SLOTS[0], ClickType.RIGHT, InventoryAction.PICKUP_HALF));
+        assertThat(ownerView.getCursor()).isEqualTo(remainder);
+        owner.getInventory().setItem(0, ownerView.getCursor().clone());
+        ownerView.setCursor(ItemStack.empty());
+        offer(server, partner, partnerStack);
+        assertThat(trade.snapshotStake(owner.getUniqueId())).containsExactly(remainder);
+        assertThat(trade.snapshotStake(partner.getUniqueId())).containsExactly(partnerStack);
+
+        manager.unregister(module);
+        time.advanceTicks(25);
+
+        assertThat(inventoryItems(owner)).containsExactly(original);
+        assertThat(inventoryItems(partner)).containsExactly(partnerStack);
+        assertThat(audit.getAll()).filteredOn(row -> row.getTradeId().equals(trade.getSessionId().toString()))
+                .singleElement().satisfies(row -> {
+                    assertThat(row.getPlayer1ItemsJson()).isEqualTo(SerializedItemStack.itemsToJson(List.of(remainder)));
+                    assertThat(row.getPlayer2ItemsJson()).isEqualTo(SerializedItemStack.itemsToJson(List.of(partnerStack)));
+                });
+    }
+
+    private static UltiToolsPlugin loadModule(PluginManager manager) {
+        if (manager.getPluginList().stream().noneMatch(UltiTrade.class::isInstance)) {
+            assertThat(manager.register(UltiTrade.class)).isTrue();
+        }
+        return manager.getPluginList().stream().filter(UltiTrade.class::isInstance).findFirst().orElseThrow();
+    }
+
+    private static List<ItemStack> inventoryItems(PlayerMock player) {
+        return Arrays.stream(player.getInventory().getStorageContents()).filter(Objects::nonNull)
+                .filter(item -> !item.getType().isAir()).map(ItemStack::clone).toList();
     }
 
     private static void offer(ServerMock server, PlayerMock player, ItemStack item) {

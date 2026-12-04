@@ -3,6 +3,7 @@ package com.ultikits.plugins.trade.gui;
 import com.ultikits.plugins.trade.entity.TradeSession;
 import com.ultikits.ultitools.ui.BindingMode;
 import com.ultikits.ultitools.ui.ContainerSpec;
+import com.ultikits.ultitools.ui.ContainerState;
 import com.ultikits.ultitools.ui.Disposition;
 import com.ultikits.ultitools.ui.Grid;
 import com.ultikits.ultitools.ui.GridSlot;
@@ -67,6 +68,11 @@ public final class TradeEscrow {
         @Override
         public List<ItemStack> contents() {
             return container.contents();
+        }
+
+        @Override
+        public boolean isEnded() {
+            return container.state() == ContainerState.ENDED;
         }
 
         @Override

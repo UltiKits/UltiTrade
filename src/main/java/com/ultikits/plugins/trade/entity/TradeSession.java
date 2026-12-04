@@ -1,6 +1,7 @@
 package com.ultikits.plugins.trade.entity;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -182,6 +183,13 @@ public class TradeSession {
         return snapshot;
     }
 
+    public List<ItemStack> snapshotAuditItems(UUID player) {
+        StakeSource source = stakes.get(player);
+        Collection<ItemStack> items = !finalOffers.containsKey(player) && source != null && source.isEnded()
+                ? observedStakes.get(player) : getPlayerItems(player).values();
+        return items.stream().filter(item -> item != null && !item.getType().isAir()).map(ItemStack::clone).toList();
+    }
+
     public void bindStake(UUID player, StakeSource source) {
         if (!isParticipant(player) || stakes.containsKey(player) || !ownedItems(player).isEmpty()) {
             throw new IllegalStateException("Cannot replace a stake source");
@@ -228,6 +236,8 @@ public class TradeSession {
 
     public interface StakeSource {
         List<ItemStack> contents();
+
+        boolean isEnded();
 
         void freeze();
 
