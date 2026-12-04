@@ -14,11 +14,14 @@
 # Usage: bash src/test/paper/build-probe.sh <output-directory>
 set -euo pipefail
 
-out=$(realpath -m -- "${1:?Usage: build-probe.sh <output-directory>}")
+out=$(realpath -m -- "${1:?Usage: build-probe.sh <output-directory> [old|new|both]}")
+runtime=${2:-both}
+if (( $# > 2 )) || [[ ! $runtime =~ ^(old|new|both)$ ]]; then
+    echo 'Usage: build-probe.sh <output-directory> [old|new|both]' >&2
+    exit 2
+fi
 repo=$(cd "$(dirname "$0")/../../.." && pwd)
 mvn=${MVN:-$(command -v mvn)}
-jdk21=${JAVA_HOME_21:?Set JAVA_HOME_21 to a JDK 21 home}
-jdk25=${JAVA_HOME_25:?Set JAVA_HOME_25 to a JDK 25 home}
 api_old=${API_OLD:-6.3.0}
 api_new=${API_NEW:-7.1.0}
 paper_old=${PAPER_OLD:-1.21.11-R0.1-SNAPSHOT}
@@ -63,5 +66,9 @@ build_probe() { # <name> <jdk home> <api version> <paper version>
 }
 
 mkdir -p "$out"
-build_probe old "$jdk21" "$api_old" "$paper_old"
-build_probe new "$jdk25" "$api_new" "$paper_new"
+if [[ $runtime != new ]]; then
+    build_probe old "${JAVA_HOME_21:?Set JAVA_HOME_21 to a JDK 21 home}" "$api_old" "$paper_old"
+fi
+if [[ $runtime != old ]]; then
+    build_probe new "${JAVA_HOME_25:-${JAVA_HOME:?Set JAVA_HOME or JAVA_HOME_25 to a JDK 25 home}}" "$api_new" "$paper_new"
+fi

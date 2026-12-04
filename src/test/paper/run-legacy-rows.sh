@@ -24,12 +24,23 @@ if ! grep -qx 'server-ip=127.0.0.1' "$server/server.properties" ||
     exit 2
 fi
 
-(
+send_commands() {
+    local deadline=$((SECONDS + 275))
+    until grep -Eq 'Done \([0-9.]+s\)! For help' "$log"; do
+        if (( SECONDS >= deadline )); then
+            echo 'Paper did not reach the console-ready marker' >&2
+            return 1
+        fi
+        sleep 1
+    done
+    printf 'tradepaperprobe %s %s\nstop\n' "$operation" "$backend"
+}
+
+send_commands | (
     cd "$server"
-    printf 'tradepaperprobe %s %s\nstop\n' "$operation" "$backend" |
-        timeout --kill-after=30s 300s "${JAVA_HOME:?Set JAVA_HOME for this Paper version}/bin/java" \
-            -Xms512m -Xmx1200m -Dterminal.jline=false -Dterminal.ansi=false -jar "$paper" nogui
-) | tee "$log"
+    timeout --kill-after=30s 300s "${JAVA_HOME:?Set JAVA_HOME for this Paper version}/bin/java" \
+        -Xms512m -Xmx1200m -Dterminal.jline=false -Dterminal.ansi=false -jar "$paper" nogui
+) 2>&1 | tee "$log"
 
 grep -Fq "Legacy Trade rows verified: $backend" "$log"
 grep -Fq 'Stopping server' "$log"
