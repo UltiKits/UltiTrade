@@ -6,8 +6,9 @@ import com.ultikits.plugins.trade.config.TradeConfig;
 import com.ultikits.plugins.trade.entity.PendingStakeReturn;
 import com.ultikits.plugins.trade.entity.TradeRequest;
 import com.ultikits.plugins.trade.entity.TradeSession;
-import com.ultikits.plugins.trade.gui.TradeConfirmPage;
-import com.ultikits.plugins.trade.gui.TradeGUI;
+import com.ultikits.plugins.trade.gui.TradeEscrow;
+import com.ultikits.plugins.trade.gui.TradeMainWindow;
+import com.ultikits.plugins.trade.gui.TradeReviewWindow;
 import com.ultikits.plugins.trade.text.TradeText;
 import com.ultikits.plugins.trade.util.SettingsWaitBudget;
 import com.ultikits.ultitools.UltiTools;
@@ -17,9 +18,19 @@ import com.ultikits.ultitools.annotations.Scheduled;
 import com.ultikits.ultitools.annotations.Service;
 import com.ultikits.ultitools.entities.WhereCondition;
 import com.ultikits.ultitools.interfaces.DataOperator;
+import com.ultikits.ultitools.scheduling.Scheduler;
+import com.ultikits.ultitools.scheduling.TaskHandle;
 import com.ultikits.ultitools.text.Text;
+import com.ultikits.ultitools.ui.CloseReason;
+import com.ultikits.ultitools.ui.Form;
+import com.ultikits.ultitools.ui.FormResponse;
+import com.ultikits.ultitools.ui.GridClick;
+import com.ultikits.ultitools.ui.ShowOptions;
+import com.ultikits.ultitools.ui.TextInput;
+import com.ultikits.ultitools.ui.UiResult;
+import com.ultikits.ultitools.ui.UiService;
+import com.ultikits.ultitools.ui.UiSession;
 
-import com.cryptomorin.xseries.particles.XParticle;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.event.ClickEvent;
 import net.milkbowl.vault.economy.Economy;
@@ -30,17 +41,16 @@ import org.bukkit.boss.BarStyle;
 import org.bukkit.boss.BossBar;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
+import org.bukkit.event.inventory.InventoryCloseEvent;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.inventory.Inventory;
-import org.bukkit.inventory.InventoryHolder;
-import org.bukkit.inventory.InventoryView;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.RegisteredServiceProvider;
-import org.bukkit.scheduler.BukkitTask;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -62,6 +72,27 @@ public class TradeService {
 
     @Autowired
     private TradeLogService logService;
+
+    @Autowired
+    private UiService ui;
+
+    @Autowired
+    private Scheduler scheduler;
+
+    private final Map<UUID, TradeReviewWindow> reviewWindows = new HashMap<>();
+    private final Map<UUID, ManagedWindows> managedWindows = new HashMap<>();
+
+    private static final class ManagedWindows {
+        final TradeEscrow escrow;
+        final Map<UUID, Text> titles;
+        final Map<UUID, TradeMainWindow> main = new HashMap<>();
+        final Map<UUID, UiSession<FormResponse>> forms = new HashMap<>();
+
+        ManagedWindows(TradeEscrow escrow, Map<UUID, Text> titles) {
+            this.escrow = escrow;
+            this.titles = titles;
+        }
+    }
     
     // Pending trade requests
     private final Map<UUID, TradeRequest> pendingRequests = new ConcurrentHashMap<>();
@@ -74,11 +105,8 @@ public class TradeService {
     
     // BossBar for trade requests
     private final Map<UUID, BossBar> requestBossBars = new ConcurrentHashMap<>();
-    private final Map<UUID, BukkitTask> bossBarTasks = new ConcurrentHashMap<>();
+    private final Map<UUID, TaskHandle> bossBarTasks = new ConcurrentHashMap<>();
     
-    /** Players between closing their trade window and seeing the confirmation page (UltiKits/UltiTrade#23). */
-    private final Set<UUID> confirmPageTransitions = ConcurrentHashMap.newKeySet();
-
     // Bukkit plugin instance for scheduler tasks
     private Plugin bukkitPlugin;
 
@@ -91,6 +119,7 @@ public class TradeService {
     private int returnBackoff;
     private boolean processingReturns;
     private boolean shuttingDown;
+    private boolean frameworkUnloading;
 
     /**
      * Monotonic clock for every lifetime this service judges: the open-window deadline and the
@@ -99,8 +128,7 @@ public class TradeService {
      */
     private java.util.function.LongSupplier nanoTime = System::nanoTime;
 
-    // Economy integration. Volatile: a reload replaces it on the main thread while the async chat
-    // handler may read it; callers read it once per operation. Held as Object, not Economy: this
+    // Economy integration. Callers read the provider once per operation. Held as Object, not Economy: this
     // module declares NEITHER a hard depend NOR a softdepend on Vault in plugin.yml, so nothing
     // guarantees Vault is present when the framework autowires this @Service bean and scans it for
     // @Scheduled methods (both walk Class#getDeclaredFields()/getDeclaredMethods(), which eagerly
@@ -155,7 +183,11 @@ public class TradeService {
         // staked item on the server (UltiKits/UltiTrade#34).
         for (TradeSession session : activeSessions.values()) {
             try {
-                cancelTrade(session, tradeText.text("cancel_reason_shutdown"));
+                if (managedWindows.containsKey(session.getSessionId())) {
+                    finishTrade(session, TradeSession.TradeState.CANCELLED);
+                } else {
+                    cancelTrade(session, tradeText.text("cancel_reason_shutdown"));
+                }
             } catch (RuntimeException e) {
                 // A handler whose only job is to stop one failure costing the other trades their items
                 // must not be able to throw itself. The injected plugin is the only thing it needs, and
@@ -167,13 +199,18 @@ public class TradeService {
                 }
             }
         }
+        for (StakeTransfer transfer : List.copyOf(stakeTransfers.values())) {
+            if (transfer.taken == null && transfer.session.hasBoundStake(transfer.owner)) {
+                finishTransfer(transfer);
+            }
+        }
         processReturns(null, true);
         
         // Cleanup BossBars
         for (BossBar bar : requestBossBars.values()) {
             bar.removeAll();
         }
-        for (BukkitTask task : bossBarTasks.values()) {
+        for (TaskHandle task : bossBarTasks.values()) {
             task.cancel();
         }
         
@@ -279,11 +316,11 @@ public class TradeService {
         for (TradeSession session : activeSessions.values()) {
             UUID first = session.getPlayer1();
             UUID second = session.getPlayer2();
-            if (!session.isConfirmed(first) && !session.isConfirmed(second)) {
+            boolean confirmed = session.isConfirmed(first) || session.isConfirmed(second);
+            session.termsChanged();
+            if (!confirmed) {
                 continue;
             }
-            session.setConfirmed(first, false);
-            session.setConfirmed(second, false);
             for (UUID participant : new UUID[] {first, second}) {
                 Player player = Bukkit.getPlayer(participant);
                 if (player != null) {
@@ -296,8 +333,8 @@ public class TradeService {
     /**
      * Redraw every open trade window from the reloaded configuration (UltiKits/UltiTrade#27).
      * <p>
-     * An open trade window shows values a reload can change: the title ({@code gui-title}),
-     * money and experience availability, and the money and experience tax
+     * An open trade window keeps its original title but reflects money and experience availability
+     * and the money and experience tax
      * ({@code trade-tax}, {@code exp-tax-rate}). A window is redrawn in place, which keeps it open
      * and so does not trigger the close-cancels-the-trade handling. An open large-trade
      * confirmation page, which also shows the taxes and {@code confirm-threshold}, is replaced by
@@ -331,93 +368,16 @@ public class TradeService {
     }
 
     private void refreshOpenTradeWindow(TradeSession session, Player player) {
-        InventoryView view = player.getOpenInventory();
-        if (view == null || view.getTopInventory() == null) {
+        if (closeReviewWindow(session, player.getUniqueId())) {
+            reopenTradeWindow(session, player);
             return;
         }
-        InventoryHolder holder = view.getTopInventory().getHolder();
-        if (holder instanceof TradeGUI) {
-            TradeGUI gui = (TradeGUI) holder;
-            gui.update();
-            retitle(view, gui.buildTitle());
-        } else if (holder instanceof TradeConfirmPage) {
-            // A new window renders the session itself (UltiKits/UltiTrade#35). The page is retired first:
-            // this replacement is not the player closing it, so its Cancel ("back") must not run.
-            ((TradeConfirmPage) holder).dismiss();
-            try {
-                TradeGUI gui = new TradeGUI(this, session, player);
-                // The page is already dismissed and inert -- its buttons and Esc now do nothing -- so
-                // if opening the replacement is refused (openOrCancel's own null-return case) or
-                // building/opening it throws (caught below), the player would otherwise be left
-                // staring at a dead window while the trade keeps running with both stakes locked,
-                // recoverable only by someone noticing and cancelling it by hand. openOrCancel cancels
-                // the trade itself on a refusal; a thrown exception is cancelled here, then rethrown so
-                // the caller's own SEVERE log for this player's failed redraw still fires
-                // (UltiKits/UltiTrade#47 review).
-                openOrCancel(player, session, gui.getInventory());
-            } catch (RuntimeException | LinkageError e) {
-                cancelTrade(session, tradeText.text("cancel_reason_reload_window_failed"));
-                throw e;
+        var windows = managedWindows.get(session.getSessionId());
+        if (windows != null) {
+            var main = windows.main.get(player.getUniqueId());
+            if (main != null) {
+                main.redraw();
             }
-        }
-    }
-
-    /**
-     * Opens {@code inventory} for {@code player}, and cancels {@code session} instead of leaving the
-     * player with no trade UI at all if another plugin refuses the {@code InventoryOpenEvent} this
-     * fires. {@code HumanEntity#openInventory} is {@code @Nullable}: a refused open returns {@code
-     * null} rather than throwing, which is easy to miss because nothing crashes -- the trade would
-     * otherwise keep running with both stakes locked, recoverable only by someone noticing and
-     * cancelling it by hand (UltiKits/UltiTrade#47 review). Every place in this class and
-     * {@code TradeListener} that reopens or first opens a {@link TradeGUI} for a still-running session
-     * goes through this one method, rather than checking the return value itself.
-     *
-     * @return true if the inventory actually opened; false if another plugin refused it (in which case
-     *         {@code session} has already been cancelled)
-     */
-    public boolean openOrCancel(Player player, TradeSession session, Inventory inventory) {
-        if (player.openInventory(inventory) != null) {
-            return true;
-        }
-        cancelTrade(session, tradeText.text("cancel_reason_window_refused"));
-        return false;
-    }
-
-    /**
-     * Apply a new window title where the server supports it. {@code InventoryView#setTitle} does
-     * not exist on older server versions; there the window's contents are still redrawn and only
-     * its title keeps the previous {@code gui-title} until it is reopened.
-     */
-    private static void retitle(InventoryView view, String title) {
-        try {
-            view.setTitle(title);
-        } catch (NoSuchMethodError | AbstractMethodError | UnsupportedOperationException e) {
-            // Title changes are unsupported on this server; the redrawn contents already apply.
-        }
-    }
-
-    /**
-     * Marks {@code player}'s large-trade confirmation page as answered, if one is currently open,
-     * before this service closes their inventory itself (in {@link #cancelTrade} or
-     * {@link #completeTrade}).
-     * <p>
-     * Paper reports the identical {@code InventoryCloseEvent.Reason.PLUGIN} whether this
-     * {@code closeInventory()} call causes the close or an unrelated plugin's does, so the listener
-     * cannot tell the two apart from the reason alone; {@link TradeConfirmPage#isAnswered()} lets it,
-     * because every close this service or the page itself causes marks the page first. Left unmarked,
-     * the listener would (correctly) treat an unexplained {@code PLUGIN} close as terminal and try to
-     * cancel a trade this call is already ending -- redundant here, since {@code isCurrentSession}-style
-     * checks make a second {@code cancelTrade} on an already-cleaned-up session a no-op, but worth
-     * avoiding rather than relying on (UltiKits/UltiTrade#47 review).
-     */
-    private static void dismissConfirmPageIfOpen(Player player) {
-        if (player == null) {
-            return;
-        }
-        InventoryView view = player.getOpenInventory();
-        if (view != null && view.getTopInventory() != null
-                && view.getTopInventory().getHolder() instanceof TradeConfirmPage) {
-            ((TradeConfirmPage) view.getTopInventory().getHolder()).dismiss();
         }
     }
 
@@ -430,8 +390,7 @@ public class TradeService {
     }
     
     /**
-     * Get economy instance. Returned as Object, not Economy -- see the field's own comment; the one
-     * production caller ({@code TradeListener}) casts it back after checking it is non-null.
+     * Get the economy instance without exposing Vault types in this service's signature.
      */
     public Object getEconomy() {
         return economy;
@@ -593,7 +552,7 @@ public class TradeService {
         
         // Start countdown task
         final int[] remaining = {timeoutSeconds};
-        BukkitTask task = Bukkit.getScheduler().runTaskTimer(bukkitPlugin, () -> {
+        TaskHandle task = scheduler.global().runRepeating(Duration.ofSeconds(1), Duration.ofSeconds(1), handle -> {
             remaining[0]--;
             if (remaining[0] <= 0) {
                 removeBossBar(target.getUniqueId());
@@ -610,7 +569,7 @@ public class TradeService {
             } else if (remaining[0] <= 10) {
                 bar.setColor(BarColor.PINK);
             }
-        }, 20L, 20L);
+        });
         
         bossBarTasks.put(target.getUniqueId(), task);
     }
@@ -628,7 +587,7 @@ public class TradeService {
             bar.removeAll();
         }
         
-        BukkitTask task = bossBarTasks.remove(playerUuid);
+        TaskHandle task = bossBarTasks.remove(playerUuid);
         if (task != null) {
             task.cancel();
         }
@@ -697,29 +656,8 @@ public class TradeService {
         activeSessions.put(session.getSessionId(), session);
         playerSessionMap.put(player1.getUniqueId(), session.getSessionId());
         playerSessionMap.put(player2.getUniqueId(), session.getSessionId());
-        
-        // Open trade GUI for both players. Neither has staked anything yet, so a refused open just
-        // cancels this freshly-created, still-empty session (UltiKits/UltiTrade#47 review) rather than
-        // leaving one player looking at a trade window for a trade the other side never really joined.
-        // player2's window is not even attempted once player1's is refused: cancelTrade already closes
-        // whichever of the two opened.
-        TradeGUI gui1 = new TradeGUI(this, session, player1);
-        TradeGUI gui2 = new TradeGUI(this, session, player2);
 
-        if (!openOrCancel(player1, session, gui1.getInventory())) {
-            return;
-        }
-        if (!openOrCancel(player2, session, gui2.getInventory())) {
-            return;
-        }
-
-        if (session.getWindowTimeoutSeconds() > 0) {
-            notifyWindowLifetime(session, "window_timeout_started", session.getWindowTimeoutSeconds());
-        }
-
-        // Play sound
-        playSound(player1, Sound.BLOCK_CHEST_OPEN);
-        playSound(player2, Sound.BLOCK_CHEST_OPEN);
+        startManagedTrade(session, player1, player2);
     }
     
     /**
@@ -753,6 +691,7 @@ public class TradeService {
         if (cancelIfWindowExpired(session, nanoTime.getAsLong())) {
             return;
         }
+        session.observeStakes();
 
         int lockSeconds = session.confirmationSecondsRemaining();
         if (lockSeconds > 0) {
@@ -788,53 +727,112 @@ public class TradeService {
         }
     }
     
-    /**
-     * Whether {@code playerUuid} is between closing their trade window and seeing the large-trade
-     * confirmation page. Closing the trade window is what cancels a trade, so the listener skips that
-     * for this one close (UltiKits/UltiTrade#23).
-     *
-     * @param playerUuid the player
-     * @return true while the confirmation page is being opened for them
-     */
-    public boolean isOpeningConfirmPage(UUID playerUuid) {
-        return confirmPageTransitions.contains(playerUuid);
+    private void openConfirmPage(TradeSession session, Player player) {
+        var windows = managedWindows.get(session.getSessionId());
+        if (windows != null) {
+            retireMain(windows, player.getUniqueId());
+            showReviewWindow(session, player, session.getRevision());
+        }
     }
 
-    /**
-     * Replaces {@code player}'s trade window with the large-trade confirmation page.
-     * <p>
-     * The window has to be closed first, and closing a trade window cancels the trade; the close used
-     * to schedule that cancellation ahead of the page, so every large trade was cancelled the moment
-     * its player clicked Confirm (UltiKits/UltiTrade#23). The player is marked as opening the page
-     * before the close, and the mark is removed when the scheduled open runs -- whatever it then
-     * finds, so it never outlives this transition. The page opens only if the player is still in this
-     * same, running trade.
-     */
-    private void openConfirmPage(TradeSession session, Player player) {
-        UUID uuid = player.getUniqueId();
-        confirmPageTransitions.add(uuid);
-        player.closeInventory();
-        Bukkit.getScheduler().runTaskLater(bukkitPlugin, () -> {
-            confirmPageTransitions.remove(uuid);
-            if (!isCurrentSession(uuid, session)) {
-                return;
-            }
-            int shownRevision = session.getRevision();
-            boolean opened = new TradeConfirmPage(
-                this, session, player,
-                () -> confirmFromPage(session, player, shownRevision),
-                () -> reopenTradeWindow(session, player)
-            ).open();
-            if (!opened) {
-                // Another plugin refused the InventoryOpenEvent this fired: the trade window this page
-                // was meant to replace is already closed (above), so the player is otherwise left with
-                // no trade UI at all while the session keeps running with both stakes locked. Sent back
-                // to the trade window exactly as clicking the page's own Cancel would (UltiKits/UltiTrade
-                // #47 review) -- not cancelled outright, since the player did nothing wrong here and
-                // nothing about their offer changed.
-                reopenTradeWindow(session, player);
-            }
-        }, 1L);
+    private void showReviewWindow(TradeSession session, Player player, int shownRevision) {
+        UUID playerId = player.getUniqueId();
+        var control = session.offerConfirmation();
+        var review = new TradeReviewWindow(session, player);
+        reviewWindows.put(playerId, review);
+        try {
+            var window = review.show(ui, this,
+                    click -> answerReview(click, review, () -> {
+                        session.observeStakes();
+                        if (session.acceptsConfirmation(control)) {
+                            confirmFromPage(session, player, shownRevision);
+                        } else {
+                            tradeText.send(player, "confirm_page_offer_changed");
+                            reopenTradeWindow(session, player);
+                        }
+                    }),
+                    click -> answerReview(click, review, () -> reopenTradeWindow(session, player)));
+            window.result().thenAccept(result -> {
+                if (result instanceof UiResult.Closed<?> closed && closed.reason() == CloseReason.OWNER_UNLOADED) {
+                    frameworkUnloading = true;
+                }
+                if (!reviewWindows.remove(playerId, review) || !isCurrentSession(playerId, session)
+                        || !(result instanceof UiResult.Closed<?> closed)) {
+                    return;
+                }
+                if (closed.reason() == CloseReason.DISCONNECTED || !player.isOnline()) {
+                    cancelTrade(player);
+                } else if (!review.wasOpened() || review.escaped()) {
+                    reopenTradeWindow(session, player);
+                } else {
+                    cancelTrade(player);
+                }
+            });
+        } catch (RuntimeException failure) {
+            reviewWindows.remove(playerId, review);
+            logQuietly(() -> plugin.getLogger().error(failure, "Could not open trade review"));
+            reopenTradeWindow(session, player);
+        }
+    }
+
+    private void answerReview(GridClick click, TradeReviewWindow review, Runnable answer) {
+        UUID playerId = click.viewer().getUniqueId();
+        if (isCurrentSession(playerId, review.trade()) && click.session() == review.view()
+                && review.wasOpened() && reviewWindows.remove(playerId, review)) {
+            review.view().close();
+            answer.run();
+        }
+    }
+
+    public void observeWindowOpen(Player player, Inventory inventory) {
+        UUID viewer = player.getUniqueId();
+        var trade = getSession(viewer);
+        if (trade == null || !isCurrentSession(viewer, trade)) {
+            return;
+        }
+        var review = reviewWindows.get(viewer);
+        if (review != null && review.trade() == trade) {
+            review.observeOpen(inventory);
+        }
+        var windows = managedWindows.get(trade.getSessionId());
+        var main = windows == null ? null : windows.main.get(viewer);
+        if (main != null) {
+            main.observeOpen(inventory);
+        }
+    }
+
+    public void observeReviewClose(InventoryCloseEvent event) {
+        var review = reviewWindows.get(event.getPlayer().getUniqueId());
+        if (review != null) {
+            review.observeClose(event);
+        }
+    }
+
+    public boolean isManagedTradeWindow(Player player, Inventory inventory) {
+        UUID viewer = player.getUniqueId();
+        var trade = getSession(viewer);
+        if (trade == null) {
+            return false;
+        }
+        var review = reviewWindows.get(viewer);
+        if (review != null && review.trade() == trade && review.isOpenedInventory(inventory)) {
+            return true;
+        }
+        var windows = managedWindows.get(trade.getSessionId());
+        var main = windows == null ? null : windows.main.get(viewer);
+        return main != null && main.isOpenedInventory(inventory);
+    }
+
+    private boolean closeReviewWindow(TradeSession session, UUID playerId) {
+        var review = reviewWindows.get(playerId);
+        if (review == null || review.trade() != session) {
+            return false;
+        }
+        reviewWindows.remove(playerId);
+        if (review.view() != null) {
+            review.view().close();
+        }
+        return true;
     }
 
     /**
@@ -873,26 +871,20 @@ public class TradeService {
 
     /** Opens a fresh trade window for {@code player} on the next tick, if they are still in this trade. */
     private void reopenTradeWindow(TradeSession session, Player player) {
-        Bukkit.getScheduler().runTaskLater(bukkitPlugin, () -> {
-            if (isCurrentSession(player.getUniqueId(), session)) {
-                TradeGUI gui = new TradeGUI(this, session, player);
-                openOrCancel(player, session, gui.getInventory());
+        scheduler.global().runLater(Duration.ofMillis(50), () -> {
+            var windows = managedWindows.get(session.getSessionId());
+            UUID viewer = player.getUniqueId();
+            if (windows != null && isCurrentSession(viewer, session) && !windows.main.containsKey(viewer)
+                    && !reviewWindows.containsKey(viewer) && !windows.forms.containsKey(viewer)) {
+                openMainWindow(session, windows, player);
             }
-        }, 1L);
+        });
     }
 
-    /** Redraws every trade window of this trade that is currently open. */
     private void repaintOpenTradeWindows(TradeSession session) {
-        for (UUID participant : new UUID[] {session.getPlayer1(), session.getPlayer2()}) {
-            Player participantPlayer = Bukkit.getPlayer(participant);
-            if (participantPlayer == null) {
-                continue;
-            }
-            InventoryView view = participantPlayer.getOpenInventory();
-            if (view != null && view.getTopInventory() != null
-                    && view.getTopInventory().getHolder() instanceof TradeGUI) {
-                ((TradeGUI) view.getTopInventory().getHolder()).update();
-            }
+        var windows = managedWindows.get(session.getSessionId());
+        if (windows != null) {
+            windows.main.values().forEach(TradeMainWindow::redraw);
         }
     }
 
@@ -902,7 +894,225 @@ public class TradeService {
      * a different, newer trade.
      */
     private boolean isCurrentSession(UUID playerUuid, TradeSession session) {
-        return getSession(playerUuid) == session && session.getState() == TradeSession.TradeState.TRADING;
+        return !shuttingDown && !frameworkUnloading && getSession(playerUuid) == session
+                && session.getState() == TradeSession.TradeState.TRADING;
+    }
+
+    private void startManagedTrade(TradeSession trade, Player first, Player second) {
+        try {
+            var titles = Map.of(first.getUniqueId(), tradeTitle(first, second), second.getUniqueId(), tradeTitle(second, first));
+            var escrow = new TradeEscrow(ui, trade, owner -> canEdit(trade, owner), () -> {
+                if (trade.getState() == TradeSession.TradeState.TRADING && trade.observeStakes()) {
+                    repaintOpenTradeWindows(trade);
+                }
+            }, owner -> (contributor, items) -> returnFromUnloadedContainer(trade, owner, contributor, items));
+            var windows = new ManagedWindows(escrow, titles);
+            managedWindows.put(trade.getSessionId(), windows);
+            openMainWindow(trade, windows, first);
+            if (isCurrentSession(second.getUniqueId(), trade)) {
+                openMainWindow(trade, windows, second);
+            }
+            if (trade.getWindowTimeoutSeconds() > 0 && isCurrentSession(first.getUniqueId(), trade)) {
+                notifyWindowLifetime(trade, "window_timeout_started", trade.getWindowTimeoutSeconds());
+            }
+            playSound(first, Sound.BLOCK_CHEST_OPEN);
+            playSound(second, Sound.BLOCK_CHEST_OPEN);
+        } catch (RuntimeException failure) {
+            logQuietly(() -> plugin.getLogger().error(failure, "Could not open trade windows"));
+            cancelTrade(trade, tradeText.text("cancel_reason_window_refused"));
+        }
+    }
+
+    private Text tradeTitle(Player viewer, Player other) {
+        return Text.literal(tradeText.render(viewer, tradeText.configured("gui_title", config.getGuiTitle(), other.getName())));
+    }
+
+    private void openMainWindow(TradeSession trade, ManagedWindows windows, Player player) {
+        UUID playerId = player.getUniqueId();
+        if (!player.isOnline() || cancelIfWindowExpired(trade, nanoTime.getAsLong())) {
+            if (!player.isOnline()) {
+                cancelTrade(trade, tradeText.text("cancel_reason_player_offline"));
+            }
+            return;
+        }
+        retireMain(windows, playerId);
+        try {
+            var main = new TradeMainWindow(this, trade, player, windows.escrow, windows.titles.get(playerId));
+            windows.main.put(playerId, main);
+            main.open(ui).result().thenAccept(result -> {
+                if (result instanceof UiResult.Closed<?> closed && closed.reason() == CloseReason.OWNER_UNLOADED) {
+                    frameworkUnloading = true;
+                }
+                if (!windows.main.remove(playerId, main) || !isCurrentSession(playerId, trade)) {
+                    return;
+                }
+                if (result instanceof UiResult.Closed<?> closed && closed.reason() == CloseReason.DISCONNECTED) {
+                    cancelTrade(trade, tradeText.text("cancel_reason_player_offline"));
+                } else if (!main.wasOpened()) {
+                    cancelTrade(trade, tradeText.text("cancel_reason_window_refused"));
+                } else {
+                    cancelTrade(player);
+                }
+            });
+        } catch (RuntimeException failure) {
+            logQuietly(() -> plugin.getLogger().error(failure, "Could not open trade window"));
+            cancelTrade(trade, tradeText.text("cancel_reason_window_refused"));
+        }
+    }
+
+    private static void retireMain(ManagedWindows windows, UUID viewer) {
+        var main = windows.main.remove(viewer);
+        if (main != null && main.view() != null) {
+            main.view().close();
+        }
+    }
+
+    private boolean canEdit(TradeSession trade, UUID viewer) {
+        var windows = managedWindows.get(trade.getSessionId());
+        var main = windows == null ? null : windows.main.get(viewer);
+        return isCurrentSession(viewer, trade) && trade.getWindowSecondsRemaining(nanoTime.getAsLong()) != 0
+                && main != null && main.view() != null && main.view().isOpen();
+    }
+
+    private boolean currentMain(GridClick click, TradeSession trade) {
+        UUID viewer = click.viewer().getUniqueId();
+        var windows = managedWindows.get(trade.getSessionId());
+        var main = windows == null ? null : windows.main.get(viewer);
+        return main != null && main.view() == click.session() && click.viewer().isOnline()
+                && isCurrentSession(viewer, trade) && !cancelIfWindowExpired(trade, nanoTime.getAsLong());
+    }
+
+    public void confirmFromTradeView(GridClick click, TradeSession trade, TradeSession.OfferConfirmation offer) {
+        if (!currentMain(click, trade)) {
+            return;
+        }
+        trade.observeStakes();
+        if (!trade.acceptsConfirmation(offer)) {
+            repaintOpenTradeWindows(trade);
+            return;
+        }
+        Player player = click.viewer();
+        if (trade.isConfirmed(player.getUniqueId())) {
+            cancelConfirmation(player);
+        } else {
+            confirmTrade(player);
+        }
+        repaintOpenTradeWindows(trade);
+    }
+
+    public void cancelFromTradeView(GridClick click, TradeSession trade) {
+        if (currentMain(click, trade)) {
+            cancelTrade(click.viewer());
+        }
+    }
+
+    public void openTradeAmount(GridClick click, TradeSession trade, TradeSession.OfferConfirmation offer, boolean money) {
+        if (!currentMain(click, trade)) {
+            return;
+        }
+        trade.observeStakes();
+        if (!trade.matchesOffer(offer) || (money ? !hasEconomy() : !config.isEnableExpTrade())) {
+            repaintOpenTradeWindows(trade);
+            return;
+        }
+        Player player = click.viewer();
+        UUID playerId = player.getUniqueId();
+        if (!money && !isExperienceTotalReadable(player)) {
+            tradeText.send(player, "exp_total_unreadable");
+            return;
+        }
+        var windows = managedWindows.get(trade.getSessionId());
+        String current = money ? Double.toString(trade.getPlayerMoney(playerId)) : Integer.toString(trade.getPlayerExp(playerId));
+        var prompt = tradeText.text(money ? "input_money_prompt" : "input_exp_prompt");
+        var input = TextInput.builder("amount", prompt).initial(current).maxLength(256).build();
+        var form = Form.builder(prompt).input(input);
+        if (!money) {
+            form.addBody(tradeText.text("input_exp_current", arg("amount", getTotalExperience(player))));
+        }
+        retireMain(windows, playerId);
+        try {
+            var view = ui.show(player, form.build(), ShowOptions.builder().timeout(Duration.ofSeconds(10)).build());
+            windows.forms.put(playerId, view);
+            view.result().thenAccept(result -> {
+                if (result instanceof UiResult.Closed<?> closed && closed.reason() == CloseReason.OWNER_UNLOADED) {
+                    frameworkUnloading = true;
+                }
+                if (!windows.forms.remove(playerId, view) || !isCurrentSession(playerId, trade)) {
+                    return;
+                }
+                if (!player.isOnline()) {
+                    cancelTrade(trade, tradeText.text("cancel_reason_player_offline"));
+                    return;
+                }
+                if (cancelIfWindowExpired(trade, nanoTime.getAsLong())) {
+                    return;
+                }
+                try {
+                    if (result instanceof UiResult.Completed<FormResponse> completed) {
+                        trade.observeStakes();
+                        if (trade.matchesOffer(offer)) {
+                            applyTradeAmount(trade, player, money, completed.value().get(input).trim());
+                        } else {
+                            tradeText.send(player, "input_offer_changed");
+                        }
+                    } else if (result instanceof UiResult.Closed<?> closed && closed.reason() == CloseReason.PLAYER) {
+                        tradeText.send(player, "input_cancelled");
+                    }
+                } finally {
+                    repaintOpenTradeWindows(trade);
+                    reopenTradeWindow(trade, player);
+                }
+            });
+        } catch (RuntimeException failure) {
+            var abandoned = windows.forms.remove(playerId);
+            if (abandoned != null) {
+                abandoned.close();
+            }
+            logQuietly(() -> plugin.getLogger().error(failure, "Could not open trade amount form"));
+            reopenTradeWindow(trade, player);
+        }
+    }
+
+    private void applyTradeAmount(TradeSession trade, Player player, boolean money, String input) {
+        try {
+            double value = Double.parseDouble(input);
+            if (!Double.isFinite(value)) {
+                tradeText.send(player, "invalid_amount");
+            } else if (value < 0) {
+                tradeText.send(player, "amount_negative");
+            } else if (money) {
+                Economy provider = (Economy) economy;
+                if (value != 0 && (!config.isEnableMoneyTrade() || provider == null)) {
+                    tradeText.send(player, "money_unavailable");
+                } else if (value != 0 && provider.getBalance(player) < value) {
+                    tradeText.send(player, "insufficient_money");
+                } else {
+                    trade.setMoney(player.getUniqueId(), value);
+                    tradeText.send(player, "money_set", arg("amount", value));
+                }
+            } else {
+                int experience = new BigDecimal(input).intValueExact();
+                if (experience > 0 && !config.isEnableExpTrade()) {
+                    tradeText.send(player, "exp_unavailable");
+                } else if (experience > 0 && !isExperienceTotalReadable(player)) {
+                    tradeText.send(player, "exp_total_unreadable");
+                } else if (getTotalExperience(player) < experience) {
+                    tradeText.send(player, "insufficient_exp");
+                } else {
+                    trade.setExp(player.getUniqueId(), experience);
+                    tradeText.send(player, "exp_set", arg("amount", experience));
+                }
+            }
+        } catch (NumberFormatException | ArithmeticException invalid) {
+            tradeText.send(player, "invalid_amount");
+        }
+    }
+
+    @Scheduled(period = 1, async = false)
+    public void refreshConfirmationCountdowns() {
+        for (var windows : managedWindows.values()) {
+            windows.main.values().forEach(TradeMainWindow::refreshCountdown);
+        }
     }
 
     /**
@@ -938,6 +1148,7 @@ public class TradeService {
         session.setState(TradeSession.TradeState.SETTLING);
         List<StakeTransfer> transfers = startTransfers(session);
         try {
+            session.freezeStakes();
             settleTrade(session, transfers);
         } catch (RuntimeException failure) {
             logQuietly(() -> plugin.getLogger().error(failure, "Trade settlement failed: " + session.getSessionId()));
@@ -992,10 +1203,6 @@ public class TradeService {
             cancelSettlement(session, tradeText.text("cancel_reason_exp_unavailable"));
             return;
         }
-        for (StakeTransfer transfer : transfers) {
-            transfer.take();
-        }
-
         // Every check runs before anything moves: a trade cancelled by a check leaves every balance,
         // every experience level and every item where it was (UltiKits/UltiTrade#58).
         double taxRate = config.getTradeTax();
@@ -1249,6 +1456,7 @@ public class TradeService {
         }
         session.setState(TradeSession.TradeState.CANCELLING);
         startTransfers(session);
+        session.freezeStakes();
         finishCancellation(session, reason);
     }
 
@@ -1278,17 +1486,20 @@ public class TradeService {
     private void finishTrade(TradeSession session, TradeSession.TradeState state) {
         session.setState(state);
         cleanupSession(session);
+        var windows = managedWindows.remove(session.getSessionId());
+        if (windows == null) {
+            return;
+        }
         for (UUID participant : Arrays.asList(session.getPlayer1(), session.getPlayer2())) {
-            Player player = Bukkit.getPlayer(participant);
-            if (player != null) {
-                logQuietly(() -> {
-                    dismissConfirmPageIfOpen(player);
-                    player.closeInventory();
-                });
+            retireMain(windows, participant);
+            closeReviewWindow(session, participant);
+            var form = windows.forms.remove(participant);
+            if (form != null) {
+                form.close();
             }
         }
     }
-    
+
     /**
      * Cancel trade by player.
      */
@@ -1379,6 +1590,24 @@ public class TradeService {
             stakeTransfers.put(transfer.key(), transfer);
         }
         return transfers;
+    }
+
+    private void returnFromUnloadedContainer(TradeSession trade, UUID owner, UUID contributor, List<ItemStack> items) {
+        var transfer = new StakeTransfer(trade, owner);
+        transfer.taken = items.stream().map(ItemStack::clone).collect(java.util.stream.Collectors.toCollection(ArrayList::new));
+        if (!owner.equals(contributor)) {
+            reportStake(transfer, items, "unloaded contents have no matching contributor: " + contributor, null);
+            return;
+        }
+        try {
+            if (persistReturn(transfer) == ReturnOutcome.STORED) {
+                logSavedReturn(transfer.expected, summarize(items));
+            } else {
+                reportStake(transfer, items, "unloaded contents not verified in storage", null);
+            }
+        } catch (RuntimeException failure) {
+            reportStake(transfer, items, "unloaded contents not verified in storage", failure);
+        }
     }
 
     private enum ReturnOutcome { STORED, NOT_WRITTEN, UNRESOLVED }
@@ -2322,8 +2551,6 @@ public class TradeService {
         activeSessions.remove(session.getSessionId());
         playerSessionMap.remove(session.getPlayer1(), session.getSessionId());
         playerSessionMap.remove(session.getPlayer2(), session.getSessionId());
-        confirmPageTransitions.remove(session.getPlayer1());
-        confirmPageTransitions.remove(session.getPlayer2());
     }
     
     /**
@@ -2424,12 +2651,7 @@ public class TradeService {
         
         if (config.isEnableParticles()) {
             Location loc = player.getLocation().add(0, 1, 0);
-            Particle happyVillager = XParticle.HAPPY_VILLAGER.get();
-            if (happyVillager != null) {
-                player.getWorld().spawnParticle(happyVillager, loc, 30, 0.5, 0.5, 0.5, 0.1);
-            } else {
-                plugin.getLogger().warn(tradeText.log("log_success_particle_missing"));
-            }
+            player.getWorld().spawnParticle(Particle.HAPPY_VILLAGER, loc, 30, 0.5, 0.5, 0.5, 0.1);
             player.getWorld().spawnParticle(Particle.END_ROD, loc, 15, 0.3, 0.5, 0.3, 0.05);
         }
     }
@@ -2444,12 +2666,7 @@ public class TradeService {
 
         if (config.isEnableParticles()) {
             Location loc = player.getLocation().add(0, 1, 0);
-            Particle smoke = XParticle.SMOKE.get();
-            if (smoke != null) {
-                player.getWorld().spawnParticle(smoke, loc, 20, 0.3, 0.3, 0.3, 0.05);
-            } else {
-                plugin.getLogger().warn(tradeText.log("log_fail_particle_missing"));
-            }
+            player.getWorld().spawnParticle(Particle.SMOKE, loc, 20, 0.3, 0.3, 0.3, 0.05);
         }
     }
     

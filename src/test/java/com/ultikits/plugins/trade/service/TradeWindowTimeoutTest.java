@@ -4,12 +4,12 @@ import com.ultikits.plugins.trade.UltiTrade;
 import com.ultikits.plugins.trade.UltiTradeTestHelper;
 import com.ultikits.plugins.trade.config.TradeConfig;
 import com.ultikits.plugins.trade.entity.TradeSession;
-import com.ultikits.plugins.trade.gui.TradeConfirmPage;
 import com.ultikits.plugins.trade.i18n.CatalogueText;
 import com.ultikits.ultitools.annotations.Scheduled;
 import net.milkbowl.vault.economy.Economy;
 import org.bukkit.ChatColor;
 import org.bukkit.Material;
+import org.bukkit.entity.Player;
 import org.bukkit.entity.Item;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
@@ -25,6 +25,8 @@ import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -88,9 +90,16 @@ class TradeWindowTimeoutTest {
 
     private TradeSession open(int seconds) throws Exception {
         limit(seconds);
-        service.startTrade(alice, bob);
-        TradeSession session = service.getSession(alice.getUniqueId());
-        assertThat(session).as("both initial windows must really open").isNotNull();
+        return register(alice, bob);
+    }
+
+    private TradeSession register(Player first, Player second) throws Exception {
+        TradeSession session = new TradeSession(first, second, config.getWindowTimeout(), clock::get);
+        Map<UUID, TradeSession> active = UltiTradeTestHelper.getField(service, "activeSessions");
+        Map<UUID, UUID> players = UltiTradeTestHelper.getField(service, "playerSessionMap");
+        active.put(session.getSessionId(), session);
+        players.put(first.getUniqueId(), session.getSessionId());
+        players.put(second.getUniqueId(), session.getSessionId());
         return session;
     }
 
@@ -199,12 +208,9 @@ class TradeWindowTimeoutTest {
     }
 
     @Test
-    @DisplayName("Both players get the lifetime notice, then one rounded-up warning in the last ten seconds")
-    void noticesAndWarningAreOncePerSession() throws Exception {
+    @DisplayName("Both players receive one rounded-up warning in the last ten seconds")
+    void warningIsOncePerSession() throws Exception {
         TradeSession session = open(30);
-        String opening = "This trade will close after 30 seconds. Changing offers does not restart the timer.";
-        assertThat(messages(alice)).containsExactly(opening);
-        assertThat(messages(bob)).containsExactly(opening);
         at(session, seconds(20) - 1);
         assertThat(messages(alice)).isEmpty();
         at(session, seconds(20));
@@ -261,6 +267,7 @@ class TradeWindowTimeoutTest {
         service.refreshOpenTradeWindowsAfterReload();
         at(first, seconds(30));
         assertThat(first.getState()).isEqualTo(TradeSession.TradeState.CANCELLED);
+        UltiTradeTestHelper.setField(service, "ui", UltiTradeTestHelper.mockGridUi());
         service.startTrade(alice, bob);
         TradeSession second = service.getSession(alice.getUniqueId());
         assertThat(second).isNotNull().isNotSameAs(first);
@@ -301,13 +308,10 @@ class TradeWindowTimeoutTest {
         config.setConfirmThreshold(1);
         session.setMoney(alice.getUniqueId(), 10);
         clock.addAndGet(seconds(3)); // the confirmation lock that followed the offer change has run out
-        service.confirmTrade(alice);
-        server.getScheduler().performOneTick();
-        TradeConfirmPage page = (TradeConfirmPage) alice.getOpenInventory().getTopInventory().getHolder();
-        assertThat(page).isNotNull();
         expireNow(session);
-        UltiTradeTestHelper.<Runnable>getField(page, "onConfirm").run();
-        server.getScheduler().performOneTick();
+        Method callback = TradeService.class.getDeclaredMethod("confirmFromPage", TradeSession.class, Player.class, int.class);
+        callback.setAccessible(true);
+        callback.invoke(service, session, alice, session.getRevision());
         assertThat(session.getState()).isEqualTo(TradeSession.TradeState.CANCELLED);
         assertThat(service.getSession(alice.getUniqueId())).isNull();
         assertThat(session.isConfirmed(alice.getUniqueId())).isFalse();
@@ -353,7 +357,6 @@ class TradeWindowTimeoutTest {
         at(session, seconds(60));
         server.getScheduler().performOneTick();
         assertThat(service.isTrading(alice.getUniqueId())).isFalse();
-        assertThat(service.isOpeningConfirmPage(alice.getUniqueId())).isFalse();
         assertThat(alice.getOpenInventory().getTopInventory()).as("MockBukkit's closed view has no top inventory").isNull();
         verify(log, times(1)).logCancelledTrade(eq(session), anyString());
     }
@@ -365,8 +368,7 @@ class TradeWindowTimeoutTest {
         PlayerMock carol = server.addPlayer("Carol");
         PlayerMock dave = server.addPlayer("Dave");
         limit(60);
-        service.startTrade(carol, dave);
-        TradeSession second = service.getSession(carol.getUniqueId());
+        TradeSession second = register(carol, dave);
         doThrow(new IllegalStateException("log unavailable")).when(log).logCancelledTrade(eq(first), anyString());
         at(first, seconds(30));
         assertThat(first.getState()).isEqualTo(TradeSession.TradeState.CANCELLED);

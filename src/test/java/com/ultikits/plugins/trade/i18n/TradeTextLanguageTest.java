@@ -7,7 +7,6 @@ import com.ultikits.plugins.trade.config.TradeConfig;
 import com.ultikits.plugins.trade.entity.TradeSession;
 import com.ultikits.plugins.trade.gui.TradeConfirmPage;
 import com.ultikits.plugins.trade.gui.TradeGUI;
-import com.ultikits.plugins.trade.listener.TradeListener;
 import com.ultikits.plugins.placeholderapi.trade.TradePlaceholderExpansion;
 import com.ultikits.plugins.trade.entity.PlayerTradeSettings;
 import com.ultikits.plugins.trade.service.TradeLogService;
@@ -21,7 +20,6 @@ import org.bukkit.ChatColor;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.Server;
 import org.bukkit.entity.Player;
-import org.bukkit.event.player.AsyncPlayerChatEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.junit.jupiter.api.AfterEach;
@@ -36,7 +34,6 @@ import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -118,12 +115,10 @@ class TradeTextLanguageTest {
                 .thenAnswer(inv -> inv.getArgument(0));
     }
 
-    /** Every item name and lore line placed into {@code inventory}; none may hold Chinese text. */
-    private static List<String> englishItemText(org.bukkit.inventory.Inventory inventory) {
-        ArgumentCaptor<ItemStack> items = ArgumentCaptor.forClass(ItemStack.class);
-        verify(inventory, atLeast(0)).setItem(org.mockito.ArgumentMatchers.anyInt(), items.capture());
+    private static List<String> englishItemText(int size, java.util.function.IntFunction<ItemStack> atSlot) {
         List<String> text = new ArrayList<>();
-        for (ItemStack item : items.getAllValues()) {
+        for (int slot = 0; slot < size; slot++) {
+            ItemStack item = atSlot.apply(slot);
             ItemMeta meta = item == null ? null : item.getItemMeta();
             if (meta == null) {
                 continue;
@@ -353,10 +348,7 @@ class TradeTextLanguageTest {
             keepItemMeta();
             TradeGUI gui = new TradeGUI(service, session, alice);
 
-            assertThat(englishItemText(gui.getInventory())).contains(
-                    words("en", "gui_your_items"),
-                    words("en", "gui_their_items"),
-                    words("en", "gui_cancel"));
+            assertThat(englishItemText(TradeGUI.SIZE, gui::item)).contains(words("en", "gui_cancel"));
         }
 
         @Test
@@ -372,52 +364,13 @@ class TradeTextLanguageTest {
             TradeSession session = new TradeSession(alice, bob);
 
             keepItemMeta();
-            TradeConfirmPage page = new TradeConfirmPage(service, session, alice, () -> { }, () -> { });
+            TradeConfirmPage page = new TradeConfirmPage(service, session, alice);
 
-            assertThat(englishItemText(page.getInventory())).contains(words("en", "confirm_info_title"));
+            assertThat(englishItemText(TradeConfirmPage.SIZE, page::item)).contains(words("en", "confirm_info_title"));
         }
     }
 
-    @Nested
-    @DisplayName("amount input under language: en")
-    class InputInEnglish {
-
-        @Test
-        @DisplayName("an invalid, a negative and a cancelled amount are answered in English")
-        void input() throws Exception {
-            TradeService service = serviceSpeakingEnglish();
-            TradeListener listener = new TradeListener();
-            UltiTradeTestHelper.setField(listener, "tradeService", service);
-            UltiTradeTestHelper.setField(listener, "config", service.getConfig());
-            Player player = UltiTradeTestHelper.createMockPlayer("Steve", UUID.randomUUID());
-
-            for (String typed : new String[] {"abc", "-5", "cancel"}) {
-                waitForMoney(listener, player.getUniqueId());
-                listener.onPlayerChat(new AsyncPlayerChatEvent(false, player, typed, new HashSet<>()));
-            }
-
-            assertThat(englishLinesSentTo(player)).containsExactly(
-                    words("en", "invalid_amount"),
-                    words("en", "amount_negative"),
-                    words("en", "input_cancelled"));
-        }
-
-        @SuppressWarnings({"unchecked", "rawtypes"})
-        private void waitForMoney(TradeListener listener, UUID uuid) throws Exception {
-            Field field = TradeListener.class.getDeclaredField("waitingForInput");
-            field.setAccessible(true);
-            Class<?> inputType = Class.forName(TradeListener.class.getName() + "$InputType");
-            Object money = Enum.valueOf((Class) inputType, "MONEY");
-            // A prompt records the trade it was opened in; this player has none.
-            Class<?> promptType = Class.forName(TradeListener.class.getName() + "$PendingPrompt");
-            java.lang.reflect.Constructor<?> constructor = promptType.getDeclaredConstructor(inputType,
-                    com.ultikits.plugins.trade.entity.TradeSession.class);
-            constructor.setAccessible(true); // NOPMD - the listener keeps its prompt type package-private
-            ((Map<UUID, Object>) field.get(listener)).put(uuid, constructor.newInstance(money, null));
-        }
-    }
-
-    @Nested
+     @Nested
     @DisplayName("placeholders under language: en")
     class PlaceholdersInEnglish {
 

@@ -86,24 +86,16 @@ class TradeExperienceDisplayTest {
     }
 
     /** The lore of the item last put into {@code slot}. */
-    private static List<String> loreAt(Inventory inventory, int slot) {
-        ArgumentCaptor<ItemStack> item = ArgumentCaptor.forClass(ItemStack.class);
-        verify(inventory, atLeastOnce()).setItem(eq(slot), item.capture());
-        ItemStack last = item.getValue();
-        assertThat(last.getType()).isEqualTo(Material.EXPERIENCE_BOTTLE);
-        assertThat(last.getItemMeta()).as("the live factory gives the item a meta").isNotNull();
-        return last.getItemMeta().getLore();
+    private static List<String> lore(ItemStack item) {
+        assertThat(item.getType()).isEqualTo(Material.EXPERIENCE_BOTTLE);
+        return item.getItemMeta().getLore();
     }
 
     @Test
     @DisplayName("The trade window's own experience item shows the tax (29) and what the other side receives (100 - 29 = 71)")
     void tradeWindowShowsOfferLessTax() {
-        Inventory inventory = Bukkit.createInventory(null, 54, "x");
-        clearInvocations(inventory);
-
-        new TradeGUI(tradeService, session, player1);
-
-        List<String> lore = loreAt(inventory, TradeGUI.YOUR_EXP_SLOT);
+        var controls = new TradeGUI(tradeService, session, player1);
+        List<String> lore = lore(controls.item(TradeGUI.YOUR_EXP_SLOT));
         assertThat(lore).contains(line("gui_tax", "29"), line("gui_other_receives", "71"));
         assertThat(lore).doesNotContain(line("gui_other_receives", "100"), line("gui_other_receives", "72"));
     }
@@ -111,28 +103,18 @@ class TradeExperienceDisplayTest {
     @Test
     @DisplayName("The confirm page shows what the other side receives of this player's offer (71) and what this player receives of theirs (50 - 14 = 36)")
     void confirmPageShowsOffersLessTax() {
-        Inventory inventory = Bukkit.createInventory(null, TradeConfirmPage.SIZE, "x");
-        clearInvocations(inventory);
-
-        new TradeConfirmPage(tradeService, session, player1, () -> { }, () -> { });
-
-        assertThat(loreAt(inventory, TradeConfirmPage.YOUR_EXP_SLOT))
+        var review = new TradeConfirmPage(tradeService, session, player1);
+        assertThat(lore(review.item(TradeConfirmPage.YOUR_EXP_SLOT)))
                 .contains(line("confirm_other_receives_after_tax", "71"));
-        assertThat(loreAt(inventory, TradeConfirmPage.THEIR_EXP_SLOT))
+        assertThat(lore(review.item(TradeConfirmPage.THEIR_EXP_SLOT)))
                 .contains(line("confirm_you_receive_amount", "36"));
     }
 
     @Test
     @DisplayName("The confirm page's summary lists this player's experience tax (29) and the experience they receive (36)")
     void confirmPageSummaryShowsTaxAndReceived() {
-        Inventory inventory = Bukkit.createInventory(null, TradeConfirmPage.SIZE, "x");
-        clearInvocations(inventory);
-
-        new TradeConfirmPage(tradeService, session, player1, () -> { }, () -> { });
-
-        ArgumentCaptor<ItemStack> item = ArgumentCaptor.forClass(ItemStack.class);
-        verify(inventory, atLeastOnce()).setItem(eq(TradeConfirmPage.INFO_SLOT), item.capture());
-        List<String> lore = item.getValue().getItemMeta().getLore();
+        var review = new TradeConfirmPage(tradeService, session, player1);
+        List<String> lore = review.item(TradeConfirmPage.INFO_SLOT).getItemMeta().getLore();
         assertThat(lore).contains(line("confirm_tax_line", "29"), line("confirm_exp_line", "36"));
     }
 
@@ -142,12 +124,8 @@ class TradeExperienceDisplayTest {
         when(player1.getLevel()).thenReturn(25_000);
         when(player1.getExpToLevel()).thenReturn(9 * 25_000 - 158);
         when(tradeService.getTotalExperience(player1)).thenReturn(Integer.MAX_VALUE);
-        Inventory inventory = Bukkit.createInventory(null, 54, "x");
-        clearInvocations(inventory);
-
-        new TradeGUI(tradeService, session, player1);
-
-        List<String> lore = loreAt(inventory, TradeGUI.YOUR_EXP_SLOT);
+        var controls = new TradeGUI(tradeService, session, player1);
+        List<String> lore = lore(controls.item(TradeGUI.YOUR_EXP_SLOT));
         assertThat(lore).contains(ChatColor.translateAlternateColorCodes('&', com.ultikits.plugins.trade.i18n.CatalogueText.text("zh", "exp_total_unreadable")));
         assertThat(lore).as("no capped number presented as the total")
                 .doesNotContain(line("gui_your_total_exp", String.valueOf(Integer.MAX_VALUE)));

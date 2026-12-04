@@ -25,10 +25,13 @@ import java.util.stream.Collectors;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class UltiTradeLanguageCatalogueTest {
+    private static final List<String> NEW_KEYS = List.of("trade.gui.confirm_countdown", "trade.input.offer_changed");
+
     @Test
-    void bothCataloguesContainExactlyTheMigratedKeys() {
+    void bothCataloguesContainExactlyTheRegisteredKeys() {
         var keys = TradeKeys.all().values();
-        assertThat(keys).hasSize(253).doesNotHaveDuplicates().allMatch(key -> key.matches("trade\\.[a-z0-9_.]+"));
+        assertThat(keys).hasSize(253 + NEW_KEYS.size()).containsAll(NEW_KEYS).doesNotHaveDuplicates()
+                .allMatch(key -> key.matches("trade\\.[a-z0-9_.]+"));
         for (String locale : List.of("en", "zh")) {
             assertThat(CatalogueText.catalogue(locale).keySet()).containsExactlyInAnyOrderElementsOf(keys);
         }
@@ -36,7 +39,7 @@ class UltiTradeLanguageCatalogueTest {
     }
 
     @Test
-    void onlyTheRetiredConfigSaveWarningIsUnreferenced() throws Exception {
+    void onlyRetiredMessagesAreUnreferenced() throws Exception {
         var literals = I18nSourceScanner.scanMainSources(I18nSourceScanner.moduleRoot()).stream()
                 .filter(source -> !source.path.endsWith("/TradeKeys.java"))
                 .flatMap(source -> source.literals.stream())
@@ -48,7 +51,10 @@ class UltiTradeLanguageCatalogueTest {
                         && !literals.contains("{" + entry.getValue() + "}"))
                 .map(java.util.Map.Entry::getKey)
                 .toList();
-        assertThat(unreferenced).containsExactly("log_config_default_save_failed");
+        assertThat(unreferenced).containsExactlyInAnyOrder(
+                "log_config_default_save_failed", "input_cancel", "trade_ended", "cancel_reason_reload_window_failed",
+                "log_success_particle_missing", "log_fail_particle_missing", "log_cleanup_not_scheduled",
+                "item_flags", "item_unbreakable", "item_enchantments", "item_durability", "item_details", "item_custom_model");
     }
 
     @Test
@@ -67,6 +73,8 @@ class UltiTradeLanguageCatalogueTest {
     @Test
     void eachMigrationRowKeepsTheOriginalTextAndNamedPlaceholders() throws Exception {
         var keys = new HashSet<>(TradeKeys.all().values());
+        keys.removeAll(NEW_KEYS);
+        assertThat(keys).hasSize(253);
         var en = CatalogueText.catalogue("en");
         var zh = CatalogueText.catalogue("zh");
         var rows = Pattern.compile("^\\| `(trade\\.[a-z0-9_.]+)` \\| .*? \\| `(.*)` \\| `(.*)` \\|$");

@@ -546,6 +546,9 @@ class TradePendingReturnTest {
         assertThat(world.getEntitiesByClass(Item.class)).isEmpty();
         assertThat(store.rowsOf(away.getUniqueId())).extracting(PendingStakeReturn::getId)
                 .containsExactly(session.getSessionId() + ":" + away.getUniqueId());
+        assertThat(session.snapshotStake(away.getUniqueId())).isEmpty();
+        assertThat(TradeUnverifiedUnloadTest.heldItems(service, session, away.getUniqueId()))
+                .containsExactlyInAnyOrder(new ItemStack(Material.DIAMOND, 10), namedSword());
 
         store.failAfterCommit = false;
         store.unreadable = false;
@@ -593,7 +596,8 @@ class TradePendingReturnTest {
         service.cancelTrade(session, Text.plain("test"));
 
         assertThat(store.rowsOf(away.getUniqueId())).hasSize(1);
-        assertThat(session.snapshotStake(away.getUniqueId())).hasSize(2);
+        assertThat(session.snapshotStake(away.getUniqueId())).isEmpty();
+        assertThat(TradeUnverifiedUnloadTest.heldItems(service, session, away.getUniqueId())).hasSize(2);
         store.rows.clear();
         store.failAfterCommit = false;
         store.unreadable = false;
@@ -614,7 +618,7 @@ class TradePendingReturnTest {
     }
 
     @Test
-    void joiningCannotClaimFrozenStakeUntilReadbackEvenWhenOtherRowsCanBeClaimed() throws Exception {
+    void joiningCannotClaimAnInTransitStakeUntilReadbackEvenWhenOtherRowsCanBeClaimed() throws Exception {
         TradeSession session = sessionWithStakes();
         store.failAfterCommit = true;
         store.unreadableAfterCommit = true;
@@ -634,7 +638,8 @@ class TradePendingReturnTest {
 
         assertThat(count(joined, Material.IRON_INGOT)).isEqualTo(2);
         assertThat(count(joined, Material.DIAMOND)).isZero();
-        assertThat(session.snapshotStake(away.getUniqueId())).hasSize(2);
+        assertThat(session.snapshotStake(away.getUniqueId())).isEmpty();
+        assertThat(TradeUnverifiedUnloadTest.heldItems(service, session, away.getUniqueId())).hasSize(2);
         assertThat(store.rows).hasSize(1);
         server.getScheduler().performTicks(20);
         service.cleanupExpiredTradeWindows();
@@ -699,7 +704,8 @@ class TradePendingReturnTest {
         service.cancelTrade(session, Text.plain("test"));
         service.cancelTrade(session, Text.plain("retry"));
         assertThat(session.getState()).isEqualTo(TradeSession.TradeState.CANCELLING);
-        assertThat(session.snapshotStake(away.getUniqueId())).containsExactly(namedSword());
+        assertThat(session.snapshotStake(away.getUniqueId())).isEmpty();
+        assertThat(TradeUnverifiedUnloadTest.heldItems(service, session, away.getUniqueId())).containsExactly(namedSword());
         assertThat(store.rows).hasSize(1);
         assertThat(world.getEntitiesByClass(Item.class)).isEmpty();
     }

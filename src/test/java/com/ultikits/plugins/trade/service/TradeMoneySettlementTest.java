@@ -20,7 +20,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.ServerMock;
 import org.mockbukkit.mockbukkit.entity.PlayerMock;
@@ -404,8 +404,8 @@ class TradeMoneySettlementTest {
     }
 
     @ParameterizedTest
-    @ValueSource(booleans = {true, false})
-    void paidOfflineBuyersGoodsAreStoredOrKeptOnlyForTheBuyer(boolean writeSucceeds) throws Exception {
+    @CsvSource({"true, false", "false, true", "false, false"})
+    void paidOfflineBuyersGoodsAreStoredOrKeptOnlyForTheBuyer(boolean writeSucceeds, boolean buyerReturns) throws Exception {
         TradePendingReturnTest.InMemoryPendingReturns store = new TradePendingReturnTest.InMemoryPendingReturns();
         store.failInsert = !writeSucceeds;
         UltiTradeTestHelper.setField(service, "pendingReturns", store);
@@ -436,7 +436,7 @@ class TradeMoneySettlementTest {
                 assertThat(row.getOwnerUuid()).isEqualTo(bob.getUniqueId().toString());
                 assertThat(TradeService.deserializeStacks(row.getItems())).containsExactly(new ItemStack(Material.EMERALD, 4));
             });
-        } else {
+        } else if (buyerReturns) {
             assertThat(store.rows).isEmpty();
             assertThat(bob.reconnect()).isTrue();
             service.deliverPendingReturns(bob);
@@ -444,6 +444,15 @@ class TradeMoneySettlementTest {
             assertThat(count(bob, Material.EMERALD)).isEqualTo(4);
         }
         service.shutdown();
+        if (!writeSucceeds && !buyerReturns) {
+            verify(logger).error(org.mockito.ArgumentMatchers.<Throwable>isNull(), argThat((String line) -> line
+                    .contains(session.getSessionId() + ":" + bob.getUniqueId())
+                    && line.contains("recipient " + bob.getUniqueId())
+                    && line.contains(TradeService.serializeStacks(java.util.List.of(new ItemStack(Material.EMERALD, 4))))));
+            assertThat(store.attemptedOwners).containsExactly(bob.getUniqueId().toString());
+            assertThat(count(alice, Material.EMERALD)).isZero();
+            assertThat(count(bob, Material.EMERALD)).isZero();
+        }
         assertThat(store.rows).extracting(PendingStakeReturn::getOwnerUuid)
                 .containsExactlyElementsOf(writeSucceeds ? java.util.Collections.singletonList(bob.getUniqueId().toString())
                         : java.util.Collections.emptyList());

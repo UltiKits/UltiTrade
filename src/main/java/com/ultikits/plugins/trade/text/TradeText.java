@@ -9,13 +9,15 @@ import net.kyori.adventure.audience.Audience;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
-import org.bukkit.ChatColor;
+
+import java.util.regex.Pattern;
 
 @Service
 public class TradeText {
     private static final LegacyComponentSerializer LEGACY = LegacyComponentSerializer.builder()
-            .character(ChatColor.COLOR_CHAR).hexColors().useUnusualXRepeatedCharacterHexFormat().build();
+            .hexColors().useUnusualXRepeatedCharacterHexFormat().build();
     private static final PlainTextComponentSerializer PLAIN = PlainTextComponentSerializer.plainText();
+    private static final Pattern CONFIG_COLOR = Pattern.compile("&([0-9a-fk-orx])", Pattern.CASE_INSENSITIVE);
 
     private final Messages messages;
 
@@ -104,6 +106,7 @@ public class TradeText {
     }
 
     private static Component configText(String value) {
-        return LEGACY.deserialize(ChatColor.translateAlternateColorCodes('&', value));
+        return LEGACY.deserialize(CONFIG_COLOR.matcher(value).replaceAll(match ->
+                String.valueOf(LegacyComponentSerializer.SECTION_CHAR) + Character.toLowerCase(match.group(1).charAt(0))));
     }
 }
