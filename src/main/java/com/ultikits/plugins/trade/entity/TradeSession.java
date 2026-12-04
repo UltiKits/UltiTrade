@@ -6,7 +6,9 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
+import java.util.function.LongSupplier;
 
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
@@ -18,6 +20,8 @@ import org.bukkit.inventory.ItemStack;
  * @version 1.0.0
  */
 public class TradeSession {
+    private static final long SECOND = 1_000_000_000L;
+    private static final long CONFIRMATION_LOCK = 3 * SECOND;
     
     private final UUID sessionId;
     private final UUID player1;
@@ -27,12 +31,15 @@ public class TradeSession {
     // The lifetime promised when this session opened. Reloads and offer changes cannot reset it.
     private final int windowTimeoutSeconds;
     private final long windowStartNanos;
+    private final LongSupplier nanoTime;
     private boolean windowTimeoutWarningSent;
     
     // Items offered by each player
     private final Map<Integer, ItemStack> player1Items = new HashMap<>();
     private final Map<Integer, ItemStack> player2Items = new HashMap<>();
     private final Map<UUID, Map<Integer, ItemStack>> finalOffers = new HashMap<>();
+    private final Map<UUID, StakeSource> stakes = new HashMap<>();
+    private final Map<UUID, List<ItemStack>> observedStakes = new HashMap<>();
     
     // Money offered by each player
     private double player1Money = 0;
@@ -52,6 +59,8 @@ public class TradeSession {
     // Bumped by every change to either player's offer, so a view built from the offer can tell
     // whether it is still what the session holds.
     private int revision = 0;
+    private int termsRevision;
+    private long offerChangedAt;
     
     public TradeSession(Player p1, Player p2) {
         this(p1, p2, 0);
@@ -63,12 +72,17 @@ public class TradeSession {
      * time even when server ticks lag, without changing the wall-clock timestamp used by trade logs.
      */
     public TradeSession(Player p1, Player p2, int windowTimeoutSeconds) {
+        this(p1, p2, windowTimeoutSeconds, System::nanoTime);
+    }
+
+    public TradeSession(Player p1, Player p2, int windowTimeoutSeconds, LongSupplier nanoTime) {
         this.sessionId = UUID.randomUUID();
         this.player1 = p1.getUniqueId();
         this.player2 = p2.getUniqueId();
         this.startTime = System.currentTimeMillis();
         this.windowTimeoutSeconds = Math.max(0, windowTimeoutSeconds);
-        this.windowStartNanos = System.nanoTime();
+        this.nanoTime = nanoTime;
+        this.windowStartNanos = nanoTime.getAsLong();
     }
 
     public int getWindowTimeoutSeconds() {
@@ -83,8 +97,8 @@ public class TradeSession {
         if (windowTimeoutSeconds == 0) {
             return -1;
         }
-        long remaining = windowTimeoutSeconds * 1_000_000_000L - (nowNanos - windowStartNanos);
-        return remaining <= 0 ? 0 : (int) ((remaining + 999_999_999L) / 1_000_000_000L);
+        long remaining = windowTimeoutSeconds * SECOND - (nowNanos - windowStartNanos);
+        return secondsRoundedUp(remaining);
     }
 
     /** Claims the one warning for this session; called only by the synchronous timeout scanner. */
@@ -122,26 +136,24 @@ public class TradeSession {
     
     // Items management
     public void setItem(UUID player, int slot, ItemStack item) {
-        resetConfirmation();
-        revision++;
-        if (player.equals(player1)) {
-            if (item == null) {
-                player1Items.remove(slot);
-            } else {
-                player1Items.put(slot, item);
-            }
-        } else {
-            if (item == null) {
-                player2Items.remove(slot);
-            } else {
-                player2Items.put(slot, item);
-            }
+        if (stakes.containsKey(player)) {
+            throw new IllegalStateException("Only the bound container may edit a stake");
         }
+        Map<Integer, ItemStack> owned = ownedItems(player);
+        if (Objects.equals(owned.get(slot), item)) {
+            return;
+        }
+        if (item == null) {
+            owned.remove(slot);
+        } else {
+            owned.put(slot, item);
+        }
+        offerChanged();
     }
     
     public Map<Integer, ItemStack> getPlayerItems(UUID player) {
         Map<Integer, ItemStack> finalOffer = finalOffers.get(player);
-        return finalOffer == null ? ownedItems(player) : finalOffer;
+        return finalOffer == null ? currentOffer(player) : finalOffer;
     }
     
     public Map<Integer, ItemStack> getOtherPlayerItems(UUID player) {
@@ -149,19 +161,73 @@ public class TradeSession {
     }
 
     public List<ItemStack> takeStake(UUID player) {
-        Map<Integer, ItemStack> owned = ownedItems(player);
+        Map<Integer, ItemStack> owned = currentOffer(player);
         Map<Integer, ItemStack> audit = new LinkedHashMap<>();
         owned.forEach((slot, item) -> audit.put(slot, item.clone()));
-        List<ItemStack> stake = new ArrayList<>(owned.values());
+        StakeSource source = stakes.get(player);
+        List<ItemStack> stake;
+        if (source == null) {
+            stake = new ArrayList<>(owned.values());
+            owned.clear();
+        } else {
+            stake = source.drain();
+        }
         finalOffers.putIfAbsent(player, Collections.unmodifiableMap(audit));
-        owned.clear();
         return stake;
     }
 
     public List<ItemStack> snapshotStake(UUID player) {
         List<ItemStack> snapshot = new ArrayList<>();
-        new LinkedHashMap<>(ownedItems(player)).values().forEach(item -> snapshot.add(item.clone()));
+        new LinkedHashMap<>(currentOffer(player)).values().forEach(item -> snapshot.add(item.clone()));
         return snapshot;
+    }
+
+    public void bindStake(UUID player, StakeSource source) {
+        if (!isParticipant(player) || stakes.containsKey(player) || !ownedItems(player).isEmpty()) {
+            throw new IllegalStateException("Cannot replace a stake source");
+        }
+        observedStakes.put(player, source.contents());
+        stakes.put(player, source);
+    }
+
+    public void freezeStakes() {
+        stakes.values().forEach(StakeSource::freeze);
+    }
+
+    public boolean observeStakes() {
+        boolean changed = false;
+        for (Map.Entry<UUID, StakeSource> stake : stakes.entrySet()) {
+            List<ItemStack> next = stake.getValue().contents();
+            changed |= !next.equals(observedStakes.put(stake.getKey(), next));
+        }
+        if (changed) {
+            offerChanged();
+        }
+        return changed;
+    }
+
+    private Map<Integer, ItemStack> currentOffer(UUID player) {
+        StakeSource source = stakes.get(player);
+        if (source == null) {
+            return ownedItems(player);
+        }
+        List<ItemStack> slots = source.contents();
+        Map<Integer, ItemStack> offer = new LinkedHashMap<>();
+        for (int index = 0; index < slots.size(); index++) {
+            ItemStack item = slots.get(index);
+            if (item != null && !item.getType().isAir()) {
+                offer.put(index, item);
+            }
+        }
+        return Collections.unmodifiableMap(offer);
+    }
+
+    public interface StakeSource {
+        List<ItemStack> contents();
+
+        void freeze();
+
+        List<ItemStack> drain();
     }
 
     private Map<Integer, ItemStack> ownedItems(UUID player) {
@@ -179,8 +245,7 @@ public class TradeSession {
         if (Double.compare(getPlayerMoney(player), amount) == 0) {
             return;
         }
-        resetConfirmation();
-        revision++;
+        offerChanged();
         if (player.equals(player1)) {
             player1Money = amount;
         } else {
@@ -202,8 +267,7 @@ public class TradeSession {
         if (getPlayerExp(player) == amount) {
             return;
         }
-        resetConfirmation();
-        revision++;
+        offerChanged();
         if (player.equals(player1)) {
             player1Exp = amount;
         } else {
@@ -244,6 +308,51 @@ public class TradeSession {
      */
     public int getRevision() {
         return revision;
+    }
+
+    public void offerChanged() {
+        revision++;
+        offerChangedAt = nanoTime.getAsLong();
+        resetConfirmation();
+    }
+
+    public void termsChanged() {
+        termsRevision++;
+        resetConfirmation();
+    }
+
+    public OfferConfirmation offerConfirmation() {
+        return new OfferConfirmation(sessionId, revision, termsRevision, confirmationSecondsRemaining() == 0);
+    }
+
+    public boolean matchesOffer(OfferConfirmation control) {
+        return sessionId.equals(control.sessionId) && revision == control.offer && termsRevision == control.terms;
+    }
+
+    public boolean acceptsConfirmation(OfferConfirmation control) {
+        return state == TradeState.TRADING && control.enabled && matchesOffer(control) && confirmationSecondsRemaining() == 0;
+    }
+
+    public int confirmationSecondsRemaining() {
+        return revision == 0 ? 0 : secondsRoundedUp(CONFIRMATION_LOCK - (nanoTime.getAsLong() - offerChangedAt));
+    }
+
+    private static int secondsRoundedUp(long remaining) {
+        return remaining <= 0 ? 0 : (int) ((remaining + SECOND - 1) / SECOND);
+    }
+
+    public static final class OfferConfirmation {
+        private final UUID sessionId;
+        private final int offer;
+        private final int terms;
+        private final boolean enabled;
+
+        private OfferConfirmation(UUID sessionId, int offer, int terms, boolean enabled) {
+            this.sessionId = sessionId;
+            this.offer = offer;
+            this.terms = terms;
+            this.enabled = enabled;
+        }
     }
 
     public void resetConfirmation() {
