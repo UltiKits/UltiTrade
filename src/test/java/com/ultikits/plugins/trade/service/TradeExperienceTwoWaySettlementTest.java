@@ -6,6 +6,7 @@ import com.ultikits.plugins.trade.config.TradeConfig;
 import com.ultikits.plugins.trade.entity.TradeSession;
 import com.ultikits.plugins.trade.i18n.CatalogueText;
 import com.ultikits.ultitools.interfaces.impl.logger.PluginLogger;
+import com.ultikits.ultitools.ui.Grid;
 
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
@@ -21,10 +22,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyFloat;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 
 /**
  * A trade in which both players offer experience and one of them ends above the int range
@@ -157,13 +161,22 @@ class TradeExperienceTwoWaySettlementTest {
     void twoHugeOffersNeedTheLargeTradeConfirmation() throws Exception {
         Player a = experiencePlayer("A", 21_000);
         Player b = experiencePlayer("B", 21_000);
-        openTrade(a, b, 1_500_000_000, 1_500_000_000);
+        var ui = UltiTradeTestHelper.mockGridUi();
+        UltiTradeTestHelper.setField(service, "ui", ui);
+        UUID firstId = a.getUniqueId();
+        UUID secondId = b.getUniqueId();
+        doReturn(a).when(Bukkit.getServer()).getPlayer(firstId);
+        doReturn(b).when(Bukkit.getServer()).getPlayer(secondId);
+        service.startTrade(a, b);
+        var session = service.getSession(firstId);
+        session.setExp(firstId, 1_500_000_000);
+        session.setExp(secondId, 1_500_000_000);
         clock.addAndGet(java.util.concurrent.TimeUnit.SECONDS.toNanos(3));
 
         service.confirmTrade(a);
 
-        java.util.Set<UUID> transitions = UltiTradeTestHelper.getField(service, "confirmPageTransitions");
-        assertThat(transitions).as("the confirmation page is being opened for A").contains(a.getUniqueId());
+        verify(ui).show(eq(a), argThat((Grid grid) -> grid.rows() == 5));
+        assertThat(session.isConfirmed(firstId)).isFalse();
     }
 
     @Test

@@ -77,6 +77,7 @@ class TradeConfigReloadTest {
         when(logService.isBlocked(any(), any())).thenReturn(false);
         UltiTradeTestHelper.setField(service, "config", config);
         UltiTradeTestHelper.setField(service, "logService", logService);
+        UltiTradeTestHelper.setField(service, "scheduler", UltiTradeTestHelper.mockTaskScheduler());
         UltiTradeTestHelper.setField(service, "economy", mock(Economy.class));
 
         World world = mock(World.class);

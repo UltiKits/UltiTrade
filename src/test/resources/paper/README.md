@@ -36,7 +36,7 @@ and Paper `1.21.11-132-c5eb079` (Minecraft data version `4671`) using the `seed`
 |---|---|---|
 | `legacy/sqliteDB/UltiTrade.db` | Closed SQLite database | `495a1c115bafbaf8ec6e24e9b2f9700cd3be003bec87e6a936eb183d74b147fe` |
 | `legacy/json-data.tar.gz` | Tar of the original `data/UltiTrade` directory (its filenames include `:`) | `50c9d8ab7e2ec4fa2e0b64249ff60d82a6461364aefe08d977d26e4961e47a92` |
-| `legacy/mysql.sql` | MySQL `8.0.46`, `mysqldump --no-tablespaces --skip-lock-tables --skip-comments` | `803c0c1cad96e4395218491eae516c2a2c5b83a2e1dd6d398c5f50367d6f12b7` |
+| `legacy/mysql.sql` | MySQL `8.0.46`, `mysqldump --no-tablespaces --skip-lock-tables --skip-comments`, final blank line removed | `f06b0a06f61db102a23bf1dee79e79a0a63c8e8812c32c6963207332c4aef3f3` |
 
 Seed artifact SHA-256: UltiTrade `649ba67d401e3f32cf5e23d585fac8cb57759d2995aefacefb54705bd1a31677`;
 UltiTools-API `9cff8236be3eb30f2d72c3f2dba606a4d604e411395a176533bba8d30d221217`;

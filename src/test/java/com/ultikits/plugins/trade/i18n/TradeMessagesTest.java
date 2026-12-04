@@ -18,12 +18,15 @@ import net.kyori.adventure.text.ComponentIteratorType;
 import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.event.HoverEvent;
 import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Bukkit;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockbukkit.mockbukkit.ServerMock;
 import org.mockbukkit.mockbukkit.entity.PlayerMock;
 
@@ -105,6 +108,15 @@ class TradeMessagesTest {
         PlayerMock zh = player(server, Locale.SIMPLIFIED_CHINESE);
         tradeText.send(zh, tradeText.configured("message_request_sent", original, "Alex"));
         assertThat(zh.nextComponentMessage()).isEqualTo(Component.text("Custom message for Alex <red>", NamedTextColor.AQUA));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"&BMixed &ccases", "&X&1&2&3&4&5&6Legacy RGB", "&AMixed \u00a7bcodes", "&fLiteral &#123456"})
+    void customConfigurationKeepsTheLegacyColorInterpretation(String value) {
+        var expected = LegacyComponentSerializer.legacySection()
+                .deserialize(org.bukkit.ChatColor.translateAlternateColorCodes('&', value));
+        assertThat(tradeText.render(net.kyori.adventure.audience.Audience.empty(), tradeText.configured("gui_title", value)))
+                .isEqualTo(expected);
     }
 
     @Test

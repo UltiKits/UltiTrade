@@ -106,7 +106,10 @@ public class TradeText {
     }
 
     private static Component configText(String value) {
-        return LEGACY.deserialize(CONFIG_COLOR.matcher(value).replaceAll(match ->
-                String.valueOf(LegacyComponentSerializer.SECTION_CHAR) + Character.toLowerCase(match.group(1).charAt(0))));
+        boolean mixedCodes = value.indexOf(LegacyComponentSerializer.SECTION_CHAR) >= 0 || value.contains("&#");
+        char prefix = mixedCodes ? LegacyComponentSerializer.SECTION_CHAR : LegacyComponentSerializer.AMPERSAND_CHAR;
+        String normalized = CONFIG_COLOR.matcher(value).replaceAll(match ->
+                String.valueOf(prefix) + Character.toLowerCase(match.group(1).charAt(0)));
+        return (mixedCodes ? LEGACY : LegacyComponentSerializer.legacyAmpersand()).deserialize(normalized);
     }
 }
