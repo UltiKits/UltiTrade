@@ -164,15 +164,15 @@ public class TradeSession {
         Map<Integer, ItemStack> owned = currentOffer(player);
         Map<Integer, ItemStack> audit = new LinkedHashMap<>();
         owned.forEach((slot, item) -> audit.put(slot, item.clone()));
+        finalOffers.putIfAbsent(player, Collections.unmodifiableMap(audit));
         StakeSource source = stakes.get(player);
         List<ItemStack> stake;
         if (source == null) {
             stake = new ArrayList<>(owned.values());
             owned.clear();
         } else {
-            stake = source.drain();
+            stake = new ArrayList<>(source.drain());
         }
-        finalOffers.putIfAbsent(player, Collections.unmodifiableMap(audit));
         return stake;
     }
 
@@ -192,6 +192,10 @@ public class TradeSession {
 
     public void freezeStakes() {
         stakes.values().forEach(StakeSource::freeze);
+    }
+
+    public boolean hasBoundStake(UUID player) {
+        return stakes.containsKey(player);
     }
 
     public boolean observeStakes() {

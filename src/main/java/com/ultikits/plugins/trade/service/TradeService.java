@@ -1428,7 +1428,8 @@ public class TradeService {
                     logQuietly(() -> plugin.getLogger().error(failure, "Stake return failed: " + transfer.id()));
                 }
                 if (lastAttempt && stakeTransfers.containsKey(transfer.key())) {
-                    reportStake(transfer, transfer.remaining(), transfer.expected == null ? "not delivered" : "not verified", null);
+                    reportStake(transfer, transfer.remaining(),
+                            transfer.expected == null ? "not delivered" : "return outcome unknown", null);
                     finishTransfer(transfer);
                 }
             }
@@ -1486,8 +1487,7 @@ public class TradeService {
     private ReturnOutcome finishStoredReturn(StakeTransfer transfer, Player recipient) {
         ReturnOutcome outcome = persistReturn(transfer);
         if (outcome == ReturnOutcome.STORED) {
-            String summary = summarize(transfer.remaining());
-            transfer.take();
+            String summary = summarize(transfer.taken);
             transfer.taken.clear();
             finishTransfer(transfer);
             logSavedReturn(transfer.expected, summary);
@@ -1553,7 +1553,8 @@ public class TradeService {
         }
         boolean retry = transfer.expected != null;
         if (!retry) {
-            List<ItemStack> stacks = transfer.remaining();
+            transfer.take();
+            List<ItemStack> stacks = transfer.taken;
             PendingStakeReturn entry = new PendingStakeReturn();
             entry.setId(transfer.id());
             entry.setOwnerUuid(transfer.recipient.toString());
