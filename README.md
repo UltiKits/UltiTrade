@@ -306,6 +306,20 @@ held CLAIMED entries still need operator review below.
 
 ## ⚠️ Known limitations / 已知限制
 
+See [the 6.x to 7.x upgrade guide](docs/migration-6x-to-7x.md) before upgrading.
+
+- **A drop veto can discard overflow from a full inventory.** When another plugin cancels the
+  `ItemSpawnEvent` for an item returned at the player's feet, the item does not appear in the world.
+  This also affects 6.x. UltiTrade does not bypass protection plugins; where drops are allowed,
+  full-inventory returns still drop at the player's feet. The framework's unload return has the same
+  limitation ([UltiTools-Reborn #1215](https://github.com/UltiKits/UltiTools-Reborn/issues/1215)).
+- **Failed pending-return rollback has an unverified slot risk.** The existing rollback removes
+  matching items, not necessarily from the slots that received them. No fault-injection comparison
+  has established whether it can undo the wrong slots. Normal collection is unchanged.
+- **满包退还遇掉落取消可能丢失物品。** 6.x 同样如此。模块不绕过取消 `ItemSpawnEvent` 的保护插件；允许掉落时仍照常落在脚边。
+  框架接管卸载退还时也受此限制（[UltiTools-Reborn #1215](https://github.com/UltiKits/UltiTools-Reborn/issues/1215)）。
+- **待退领取失败时，是否撤错背包格尚未证实。** 回撤按匹配物品移除，不保证移除刚放入的格位；未做故障对照，正常领取不变。
+  升级前请阅读[迁移说明](docs/migration-6x-to-7x.md)。
 - **The settings lock budget is not a database timeout.** A `/trade block`, `/trade unblock` or trade request
   (including shift+right-click) shares about 50 ms across its settings-lock attempts, rather than waiting 50 ms
   again at each check. A free lock can still be acquired after that budget expires. Database calls themselves
