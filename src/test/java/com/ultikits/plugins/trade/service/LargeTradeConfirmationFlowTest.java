@@ -325,9 +325,11 @@ class LargeTradeConfirmationFlowTest {
 
         service.cancelTrade(session, "test");
 
-        // The one task left is the other player's trade-window close check; the page closed by the
-        // cancellation adds none.
-        assertThat(queue).hasSize(1);
+        // Nothing is scheduled at all: the session is finalised (state set, session unregistered)
+        // before the module closes either window, so neither close is seen as "a running trade lost
+        // its window". That also means the page the cancellation closed answers the trade with no
+        // task of its own, which is what this row is about.
+        assertThat(queue).isEmpty();
         assertThat(session.getState()).isEqualTo(TradeSession.TradeState.CANCELLED);
     }
 
