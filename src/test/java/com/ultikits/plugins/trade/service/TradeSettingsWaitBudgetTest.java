@@ -74,6 +74,7 @@ class TradeSettingsWaitBudgetTest {
         when(config.isEnableClickableButtons()).thenReturn(false);
         TradeLogService logs = new TradeLogService();
         UltiTradeTestHelper.setField(logs, "plugin", UltiTradeTestHelper.getMockPlugin());
+        com.ultikits.plugins.trade.i18n.CatalogueText.install(logs, "zh");
         UltiTradeTestHelper.setField(logs, "settingsOperator", table);
         List<Long> allowances = new ArrayList<>();
         installContendedLock(logs, sender.getUniqueId(), allowances);
@@ -81,9 +82,10 @@ class TradeSettingsWaitBudgetTest {
 
         TradeService trades = new TradeService();
         UltiTradeTestHelper.setField(trades, "plugin", UltiTradeTestHelper.getMockPlugin());
+        com.ultikits.plugins.trade.i18n.CatalogueText.install(trades, "zh");
         UltiTradeTestHelper.setField(trades, "config", config);
         UltiTradeTestHelper.setField(trades, "logService", logs);
-        TradeCommand command = new TradeCommand(UltiTradeTestHelper.getMockPlugin(), trades, logs);
+        TradeCommand command = new TradeCommand(com.ultikits.plugins.trade.i18n.CatalogueText.renderer("zh"), trades, logs);
         if ("block".equals(operation)) {
             command.blockPlayer(sender, "Target");
         } else if ("unblock".equals(operation)) {
@@ -117,7 +119,7 @@ class TradeSettingsWaitBudgetTest {
         when(logs.isTradeEnabled(any())).thenThrow(new IllegalStateException("read failed"));
         TradeService trades = new TradeService();
         UltiTradeTestHelper.setField(trades, "logService", logs);
-        TradeCommand command = new TradeCommand(UltiTradeTestHelper.getMockPlugin(), trades, logs);
+        TradeCommand command = new TradeCommand(com.ultikits.plugins.trade.i18n.CatalogueText.renderer("zh"), trades, logs);
         assertThatThrownBy(() -> {
             if ("block".equals(operation)) {
                 command.blockPlayer(sender, "Target");
@@ -136,6 +138,7 @@ class TradeSettingsWaitBudgetTest {
         TradeLogService logs = new TradeLogService();
         SharedSqliteDatabase database = SharedSqliteDatabase.in(dir);
         UltiTradeTestHelper.setField(logs, "plugin", UltiTradeTestHelper.getMockPlugin());
+        com.ultikits.plugins.trade.i18n.CatalogueText.install(logs, "zh");
         UltiTradeTestHelper.setField(logs, "settingsOperator", database.openAs(PlayerTradeSettings.class));
         Player player = UltiTradeTestHelper.createMockPlayer("Sender", UUID.randomUUID());
         try (SettingsWaitBudget budget = SettingsWaitBudget.open()) {

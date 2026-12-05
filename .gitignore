@@ -21,6 +21,7 @@ target/
 *.ear
 *.zip
 *.tar.gz
+!src/test/resources/paper/legacy/json-data.tar.gz
 *.rar
 
 # Logs

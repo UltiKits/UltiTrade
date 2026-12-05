@@ -6,6 +6,7 @@ import com.ultikits.plugins.trade.config.TradeConfig;
 import com.ultikits.plugins.trade.entity.TradeSession;
 import com.ultikits.plugins.trade.i18n.CatalogueText;
 import com.ultikits.ultitools.interfaces.impl.logger.PluginLogger;
+import com.ultikits.ultitools.ui.Grid;
 
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
@@ -21,10 +22,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyFloat;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 
 /**
  * A trade in which both players offer experience and one of them ends above the int range
@@ -46,12 +50,19 @@ class TradeExperienceTwoWaySettlementTest {
 
     private TradeService service;
 
+    /**
+     * Monotonic clock shared by the service and the sessions built here, so a test can wait out the
+     * three-second confirmation lock after an offer change instead of sleeping.
+     */
+    private final java.util.concurrent.atomic.AtomicLong clock =
+            new java.util.concurrent.atomic.AtomicLong(System.nanoTime());
+
     @BeforeEach
     void setUp() throws Exception {
         UltiTradeTestHelper.setUp();
         UltiTrade plugin = mock(UltiTrade.class);
         lenient().when(plugin.getLogger()).thenReturn(mock(PluginLogger.class));
-        lenient().when(plugin.i18n(anyString())).thenAnswer(CatalogueText.answer("en"));
+        com.ultikits.plugins.trade.i18n.CatalogueText.install(plugin, "en");
         TradeConfig config = UltiTradeTestHelper.createDefaultConfig();
         lenient().when(config.isEnableSounds()).thenReturn(false);
         lenient().when(config.isEnableParticles()).thenReturn(false);
@@ -59,8 +70,10 @@ class TradeExperienceTwoWaySettlementTest {
         lenient().when(config.getExpTaxRate()).thenReturn(0.0);
         service = new TradeService();
         UltiTradeTestHelper.setField(service, "plugin", plugin);
+        com.ultikits.plugins.trade.i18n.CatalogueText.install(service, "en");
         UltiTradeTestHelper.setField(service, "config", config);
         UltiTradeTestHelper.setField(service, "logService", mock(TradeLogService.class));
+        UltiTradeTestHelper.setField(service, "nanoTime", (java.util.function.LongSupplier) clock::get);
     }
 
     @AfterEach
@@ -107,7 +120,7 @@ class TradeExperienceTwoWaySettlementTest {
         UUID bId = b.getUniqueId();
         doReturn(a).when(Bukkit.getServer()).getPlayer(aId);
         doReturn(b).when(Bukkit.getServer()).getPlayer(bId);
-        TradeSession session = new TradeSession(a, b);
+        TradeSession session = new TradeSession(a, b, 0, clock::get);
         session.setExp(a.getUniqueId(), 200_000_000);
         session.setExp(b.getUniqueId(), 100);
         Map<UUID, TradeSession> active = UltiTradeTestHelper.getField(service, "activeSessions");
@@ -132,7 +145,7 @@ class TradeExperienceTwoWaySettlementTest {
         UUID bId = b.getUniqueId();
         doReturn(a).when(Bukkit.getServer()).getPlayer(aId);
         doReturn(b).when(Bukkit.getServer()).getPlayer(bId);
-        TradeSession session = new TradeSession(a, b);
+        TradeSession session = new TradeSession(a, b, 0, clock::get);
         session.setExp(aId, expA);
         session.setExp(bId, expB);
         Map<UUID, TradeSession> active = UltiTradeTestHelper.getField(service, "activeSessions");
@@ -148,12 +161,22 @@ class TradeExperienceTwoWaySettlementTest {
     void twoHugeOffersNeedTheLargeTradeConfirmation() throws Exception {
         Player a = experiencePlayer("A", 21_000);
         Player b = experiencePlayer("B", 21_000);
-        openTrade(a, b, 1_500_000_000, 1_500_000_000);
+        var ui = UltiTradeTestHelper.mockGridUi();
+        UltiTradeTestHelper.setField(service, "ui", ui);
+        UUID firstId = a.getUniqueId();
+        UUID secondId = b.getUniqueId();
+        doReturn(a).when(Bukkit.getServer()).getPlayer(firstId);
+        doReturn(b).when(Bukkit.getServer()).getPlayer(secondId);
+        service.startTrade(a, b);
+        var session = service.getSession(firstId);
+        session.setExp(firstId, 1_500_000_000);
+        session.setExp(secondId, 1_500_000_000);
+        clock.addAndGet(java.util.concurrent.TimeUnit.SECONDS.toNanos(3));
 
         service.confirmTrade(a);
 
-        java.util.Set<UUID> transitions = UltiTradeTestHelper.getField(service, "confirmPageTransitions");
-        assertThat(transitions).as("the confirmation page is being opened for A").contains(a.getUniqueId());
+        verify(ui).show(eq(a), argThat((Grid grid) -> grid.rows() == 5));
+        assertThat(session.isConfirmed(firstId)).isFalse();
     }
 
     @Test
@@ -165,6 +188,7 @@ class TradeExperienceTwoWaySettlementTest {
                 com.ultikits.plugins.trade.testsupport.SharedSqliteDatabase.in(dir);
         TradeLogService log = new TradeLogService();
         UltiTradeTestHelper.setField(log, "plugin", UltiTradeTestHelper.getMockPlugin());
+        com.ultikits.plugins.trade.i18n.CatalogueText.install(log, "en");
         UltiTradeTestHelper.setField(log, "config", config);
         UltiTradeTestHelper.setField(log, "settingsOperator", database.openAs(com.ultikits.plugins.trade.entity.PlayerTradeSettings.class));
         com.ultikits.ultitools.interfaces.DataOperator<com.ultikits.plugins.trade.entity.TradeLogData> logs =

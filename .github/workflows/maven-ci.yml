@@ -12,13 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # JDK 17 was dropped here: paper-api 1.21.11's class files are bytecode version 65
-        # (Java 21). A JDK 17 javac cannot even read them ("bad class file ... wrong version
-        # 65.0, should be 61.0"), so that leg failed at compilation, not at the tests this
-        # migration expects to be red. Bytecode output stays Java 8 (pom's <source>/<target>);
-        # only the toolchain needs to be 21, matching the framework's own build (see root
-        # UltiTools-Reborn CLAUDE.md, "Java 8 bytecode, JDK 21 toolchain").
-        java-version: ['21']
+        java-version: ['25']
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -29,6 +23,28 @@ jobs:
           java-version: ${{ matrix.java-version }}
           cache: maven
       - name: Verify
-        # verify runs test, then jacoco:check, then package -- one command replaces the shared
-        # workflow's separate test and package steps, and is the only phase at which the gate runs.
-        run: mvn -B verify
+        run: mvn -B clean verify
+  real-paper:
+    name: Packaged module on real Paper
+    if: vars.ULTITOOLS_ACCEPT_MOJANG_EULA == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+      - name: Test the packaged JAR on Paper
+        env:
+          ULTITOOLS_ACCEPT_MOJANG_EULA: 'true'
+        run: mvn -B clean verify -Dultitools.test.failOnSkip=true
+      - name: Read SQLite and JSON fixtures from UltiTrade 2.1.0
+        env:
+          ULTITOOLS_ACCEPT_MOJANG_EULA: 'true'
+        run: |
+          bash src/test/paper/verify-file-fixtures.sh target \
+            "$HOME/.cache/ultitools-testkit/paper/26.3/258/paper.jar" \
+            "$HOME/.m2/repository/com/ultikits/UltiTools-API/7.1.0/UltiTools-API-7.1.0.jar" \
+            target/UltiTrade-3.0.0-SNAPSHOT.jar

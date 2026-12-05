@@ -1,12 +1,13 @@
 package com.ultikits.plugins.trade.service;
 
+import com.ultikits.ultitools.text.Text;
+
 import com.ultikits.plugins.trade.UltiTradeTestHelper;
 import com.ultikits.ultitools.interfaces.DataOperator;
 import com.ultikits.plugins.trade.config.TradeConfig;
 import com.ultikits.plugins.trade.entity.TradeLogData;
 import com.ultikits.plugins.trade.entity.TradeRequest;
 import com.ultikits.plugins.trade.entity.TradeSession;
-import com.cryptomorin.xseries.particles.XParticle;
 import net.milkbowl.vault.economy.Economy;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -14,16 +15,21 @@ import org.bukkit.World;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
-import org.bukkit.plugin.IllegalPluginAccessException;
-import org.bukkit.plugin.Plugin;
-import org.bukkit.scheduler.BukkitScheduler;
-import org.bukkit.scheduler.BukkitTask;
+import com.ultikits.ultitools.scheduling.Scheduler;
+import com.ultikits.ultitools.scheduling.TaskContext;
+import com.ultikits.ultitools.scheduling.TaskHandle;
 import org.junit.jupiter.api.*;
 
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CompletableFuture;
+import com.ultikits.ultitools.ui.CloseReason;
+import com.ultikits.ultitools.ui.Grid;
+import com.ultikits.ultitools.ui.GridSession;
+import com.ultikits.ultitools.ui.UiResult;
+import com.ultikits.ultitools.ui.UiService;
 
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
@@ -36,11 +42,35 @@ class TradeServiceTest {
     private TradeConfig config;
     private TradeLogService logService;
     private Economy economy;
+    private UiService ui;
+    private Scheduler tasks;
 
     private Player player1;
     private Player player2;
     private UUID uuid1;
     private UUID uuid2;
+
+    /** Monotonic clock shared by the service and the sessions built below, so a test can pass a lock. */
+    private final java.util.concurrent.atomic.AtomicLong confirmationClock =
+            new java.util.concurrent.atomic.AtomicLong();
+
+    /**
+     * Registers a running trade between player1 and player2 whose lifetimes (the open-window deadline
+     * and the three-second confirmation lock) are read from {@link #confirmationClock}.
+     */
+    private TradeSession sessionWithConfirmationClock() throws Exception {
+        UltiTradeTestHelper.setField(service, "nanoTime",
+                (java.util.function.LongSupplier) confirmationClock::get);
+        TradeSession session = new TradeSession(player1, player2, 0, confirmationClock::get);
+        @SuppressWarnings("unchecked")
+        Map<UUID, TradeSession> activeSessions = UltiTradeTestHelper.getField(service, "activeSessions");
+        @SuppressWarnings("unchecked")
+        Map<UUID, UUID> playerSessionMap = UltiTradeTestHelper.getField(service, "playerSessionMap");
+        activeSessions.put(session.getSessionId(), session);
+        playerSessionMap.put(uuid1, session.getSessionId());
+        playerSessionMap.put(uuid2, session.getSessionId());
+        return session;
+    }
 
     @BeforeEach
     void setUp() throws Exception {
@@ -51,8 +81,13 @@ class TradeServiceTest {
         economy = UltiTradeTestHelper.createMockEconomy();
 
         service = new TradeService();
+        ui = UltiTradeTestHelper.mockGridUi();
+        tasks = UltiTradeTestHelper.mockTaskScheduler();
+        UltiTradeTestHelper.setField(service, "scheduler", tasks);
+        UltiTradeTestHelper.setField(service, "ui", ui);
         // The module plugin, whose language file the service reads (UltiKits/UltiTrade#16)
         UltiTradeTestHelper.setField(service, "plugin", UltiTradeTestHelper.getMockPlugin());
+        com.ultikits.plugins.trade.i18n.CatalogueText.install(service, "zh");
 
         // Inject dependencies via reflection
         UltiTradeTestHelper.setField(service, "config", config);
@@ -673,7 +708,7 @@ class TradeServiceTest {
 
             service.sendRequest(player1, player2);
 
-            verify(player2.spigot()).sendMessage(any(net.md_5.bungee.api.chat.TextComponent.class));
+            verify(player2).sendMessage(contains("[接受]"));
         }
 
         @Test
@@ -887,8 +922,8 @@ class TradeServiceTest {
             assertThat(requests).doesNotContainKeys(uuid1, uuid2);
             assertThat(service.isTrading(uuid1)).isFalse();
             assertThat(service.isTrading(uuid2)).isFalse();
-            verify(player1, never()).openInventory(any(org.bukkit.inventory.Inventory.class));
-            verify(player2, never()).openInventory(any(org.bukkit.inventory.Inventory.class));
+            verify(ui, never()).show(eq(player1), any(Grid.class));
+            verify(ui, never()).show(eq(player2), any(Grid.class));
         }
 
         private void assertTradeStartedAndRequestConsumed() throws Exception {
@@ -896,8 +931,8 @@ class TradeServiceTest {
             assertThat(requests).doesNotContainKey(uuid2);
             assertThat(service.isTrading(uuid1)).isTrue();
             assertThat(service.isTrading(uuid2)).isTrue();
-            verify(player1).openInventory(any(org.bukkit.inventory.Inventory.class));
-            verify(player2).openInventory(any(org.bukkit.inventory.Inventory.class));
+            verify(ui).show(eq(player1), any(Grid.class));
+            verify(ui).show(eq(player2), any(Grid.class));
         }
     }
 
@@ -1022,6 +1057,32 @@ class TradeServiceTest {
 
             assertThat(session.getState()).isEqualTo(TradeSession.TradeState.COMPLETED);
         }
+
+        @Test
+        @DisplayName("a confirmation clicked inside the lock after an offer change confirms nothing")
+        void confirmInsideConfirmationLock() throws Exception {
+            TradeSession session = sessionWithConfirmationClock();
+            session.setItem(uuid1, 0, new ItemStack(Material.DIRT, 1));
+
+            service.confirmTrade(player1);
+
+            assertThat(session.isConfirmed(uuid1)).as("a click inside the lock confirms nothing").isFalse();
+            assertThat(session.getState()).isEqualTo(TradeSession.TradeState.TRADING);
+            verify(player1).sendMessage(contains("刚刚发生变化"));
+        }
+
+        @Test
+        @DisplayName("the same click confirms once the three-second lock has run out")
+        void confirmAfterConfirmationLockExpires() throws Exception {
+            TradeSession session = sessionWithConfirmationClock();
+            session.setItem(uuid1, 0, new ItemStack(Material.DIRT, 1));
+            confirmationClock.addAndGet(java.util.concurrent.TimeUnit.SECONDS.toNanos(3));
+
+            service.confirmTrade(player1);
+
+            assertThat(session.isConfirmed(uuid1)).isTrue();
+            verify(player1, never()).sendMessage(contains("刚刚发生变化"));
+        }
     }
 
     @Nested
@@ -1073,33 +1134,6 @@ class TradeServiceTest {
             verify(inv2).addItem(UltiTradeTestHelper.deliveredCopyOf(diamond));
             verify(inv1).addItem(UltiTradeTestHelper.deliveredCopyOf(gold));
             assertThat(session.getState()).isEqualTo(TradeSession.TradeState.COMPLETED);
-        }
-
-        @Test
-        @DisplayName("completeTrade dismisses an open confirmation page before closing it, so the close listener does not mistake this call for an unrelated plugin's (UltiKits/UltiTrade#47 review)")
-        void completeTradeDismissesAnOpenConfirmationPageFirst() throws Exception {
-            TradeSession session = new TradeSession(player1, player2);
-            Map<UUID, TradeSession> activeSessions = UltiTradeTestHelper.getField(service, "activeSessions");
-            Map<UUID, UUID> playerSessionMap = UltiTradeTestHelper.getField(service, "playerSessionMap");
-            activeSessions.put(session.getSessionId(), session);
-            playerSessionMap.put(uuid1, session.getSessionId());
-            playerSessionMap.put(uuid2, session.getSessionId());
-
-            org.bukkit.Server server = org.bukkit.Bukkit.getServer();
-            when(server.getPlayer(uuid1)).thenReturn(player1);
-            when(server.getPlayer(uuid2)).thenReturn(player2);
-
-            com.ultikits.plugins.trade.gui.TradeConfirmPage confirmPage =
-                    mock(com.ultikits.plugins.trade.gui.TradeConfirmPage.class);
-            org.bukkit.inventory.Inventory topInventory = mock(org.bukkit.inventory.Inventory.class);
-            when(topInventory.getHolder()).thenReturn(confirmPage);
-            org.bukkit.inventory.InventoryView view = mock(org.bukkit.inventory.InventoryView.class);
-            when(view.getTopInventory()).thenReturn(topInventory);
-            when(player1.getOpenInventory()).thenReturn(view);
-
-            service.completeTrade(session);
-
-            verify(confirmPage).dismiss();
         }
 
         @Test
@@ -1356,37 +1390,10 @@ class TradeServiceTest {
             when(server.getPlayer(uuid2)).thenReturn(player2);
             when(player1.getInventory().addItem(any(ItemStack.class))).thenReturn(new HashMap<>());
 
-            service.cancelTrade(session, "test reason");
+            service.cancelTrade(session, Text.plain("test reason"));
 
             // player1 should get their diamond back
             verify(player1.getInventory()).addItem(UltiTradeTestHelper.deliveredCopyOf(diamond));
-        }
-
-        @Test
-        @DisplayName("cancelTrade dismisses an open confirmation page before closing it, so the close listener does not mistake this call for an unrelated plugin's (UltiKits/UltiTrade#47 review)")
-        void cancelTradeDismissesAnOpenConfirmationPageFirst() throws Exception {
-            TradeSession session = new TradeSession(player1, player2);
-            Map<UUID, TradeSession> activeSessions = UltiTradeTestHelper.getField(service, "activeSessions");
-            Map<UUID, UUID> playerSessionMap = UltiTradeTestHelper.getField(service, "playerSessionMap");
-            activeSessions.put(session.getSessionId(), session);
-            playerSessionMap.put(uuid1, session.getSessionId());
-            playerSessionMap.put(uuid2, session.getSessionId());
-
-            org.bukkit.Server server = org.bukkit.Bukkit.getServer();
-            when(server.getPlayer(uuid1)).thenReturn(player1);
-            when(server.getPlayer(uuid2)).thenReturn(player2);
-
-            com.ultikits.plugins.trade.gui.TradeConfirmPage confirmPage =
-                    mock(com.ultikits.plugins.trade.gui.TradeConfirmPage.class);
-            org.bukkit.inventory.Inventory topInventory = mock(org.bukkit.inventory.Inventory.class);
-            when(topInventory.getHolder()).thenReturn(confirmPage);
-            org.bukkit.inventory.InventoryView view = mock(org.bukkit.inventory.InventoryView.class);
-            when(view.getTopInventory()).thenReturn(topInventory);
-            when(player1.getOpenInventory()).thenReturn(view);
-
-            service.cancelTrade(session, "test reason");
-
-            verify(confirmPage).dismiss();
         }
 
         @Test
@@ -1401,7 +1408,7 @@ class TradeServiceTest {
             playerSessionMap.put(uuid2, session.getSessionId());
 
             // Both players offline (null from Bukkit.getPlayer)
-            service.cancelTrade(session, "test");
+            service.cancelTrade(session, Text.plain("test"));
 
             assertThat(session.getState()).isEqualTo(TradeSession.TradeState.CANCELLED);
         }
@@ -1420,7 +1427,7 @@ class TradeServiceTest {
             when(server.getPlayer(uuid1)).thenReturn(player1);
             when(server.getPlayer(uuid2)).thenReturn(player2);
 
-            service.cancelTrade(session, "player disconnected");
+            service.cancelTrade(session, Text.plain("player disconnected"));
 
             verify(player1).sendMessage(contains("player disconnected"));
         }
@@ -1454,7 +1461,7 @@ class TradeServiceTest {
             playerSessionMap.put(uuid1, session.getSessionId());
             playerSessionMap.put(uuid2, session.getSessionId());
 
-            service.cancelTrade(session, "test reason");
+            service.cancelTrade(session, Text.plain("test reason"));
 
             verify(logService).logCancelledTrade(session, "test reason");
         }
@@ -1508,13 +1515,8 @@ class TradeServiceTest {
     /**
      * Shutdown hands every staked item back even though no task can be scheduled at that point.
      * <p>
-     * These cases use a REAL {@link TradeLogService} whose Bukkit plugin reports
-     * {@code isEnabled() == false}, and a scheduler that models the measured {@code CraftScheduler}
-     * contract — {@code validate} throws {@link IllegalPluginAccessException} for a plugin that is not
-     * enabled. MockBukkit's scheduler does not enforce that check, which is why this defect could not
-     * appear in a unit test that did not model it, and the existing shutdown case asserts only
-     * {@code verify(logService).logCancelledTrade(...)} on a mock — the very call that used to abort the
-     * hand-back (UltiKits/UltiTrade#34).
+     * These cases use the actual {@link TradeLogService} and a module scheduler that rejects
+     * submissions after retirement. The audit still runs inline (UltiKits/UltiTrade#34).
      */
     @Nested
     @DisplayName("shutdown returns every stake even with the plugin already disabled (UltiKits/UltiTrade#34)")
@@ -1533,24 +1535,17 @@ class TradeServiceTest {
 
             TradeLogService realLogService = new TradeLogService();
             UltiTradeTestHelper.setField(realLogService, "plugin", UltiTradeTestHelper.getMockPlugin());
+            com.ultikits.plugins.trade.i18n.CatalogueText.install(realLogService, "zh");
             UltiTradeTestHelper.setField(realLogService, "config", config);
             UltiTradeTestHelper.setField(realLogService, "logOperator", logOperator);
             UltiTradeTestHelper.setField(realLogService, "settingsOperator", mock(DataOperator.class));
 
-            Plugin disabledPlugin = mock(Plugin.class);
-            when(disabledPlugin.isEnabled()).thenReturn(false);
-            UltiTradeTestHelper.setField(realLogService, "bukkitPlugin", disabledPlugin);
+            var retired = mock(Scheduler.class);
+            var async = mock(TaskContext.class);
+            when(retired.async()).thenReturn(async);
+            when(async.run(any(Runnable.class))).thenThrow(new java.util.concurrent.RejectedExecutionException());
+            UltiTradeTestHelper.setField(realLogService, "scheduler", retired);
             UltiTradeTestHelper.setField(service, "logService", realLogService);
-
-            BukkitScheduler scheduler = org.bukkit.Bukkit.getScheduler();
-            doAnswer(invocation -> {
-                Plugin target = invocation.getArgument(0);
-                if (target == null || !target.isEnabled()) {
-                    throw new IllegalPluginAccessException(
-                            "Plugin attempted to register task while disabled");
-                }
-                return mock(BukkitTask.class);
-            }).when(scheduler).runTaskAsynchronously(any(Plugin.class), any(Runnable.class));
 
             uuid3 = UUID.randomUUID();
             uuid4 = UUID.randomUUID();
@@ -1707,7 +1702,7 @@ class TradeServiceTest {
             when(server.getPlayer(uuid2)).thenReturn(player2);
             stubMergingInventory(player1, 60);
 
-            service.cancelTrade(session, "test reason");
+            service.cancelTrade(session, Text.plain("test reason"));
 
             verify(player1.getInventory()).addItem(any(ItemStack.class));
             assertThat(session.getPlayerItems(uuid1).get(0).getAmount()).isEqualTo(64);
@@ -1973,8 +1968,8 @@ class TradeServiceTest {
             verify(player1).playSound(any(Location.class), eq(org.bukkit.Sound.ENTITY_PLAYER_LEVELUP), eq(1.0f), eq(1.0f));
             verify(player2).playSound(any(Location.class), eq(org.bukkit.Sound.ENTITY_PLAYER_LEVELUP), eq(1.0f), eq(1.0f));
             // Verify particles spawned
-            verify(player1.getWorld()).spawnParticle(eq(XParticle.HAPPY_VILLAGER.get()), any(Location.class), anyInt(), anyDouble(), anyDouble(), anyDouble(), anyDouble());
-            verify(player2.getWorld()).spawnParticle(eq(XParticle.HAPPY_VILLAGER.get()), any(Location.class), anyInt(), anyDouble(), anyDouble(), anyDouble(), anyDouble());
+            verify(player1.getWorld()).spawnParticle(eq(org.bukkit.Particle.HAPPY_VILLAGER), any(Location.class), anyInt(), anyDouble(), anyDouble(), anyDouble(), anyDouble());
+            verify(player2.getWorld()).spawnParticle(eq(org.bukkit.Particle.HAPPY_VILLAGER), any(Location.class), anyInt(), anyDouble(), anyDouble(), anyDouble(), anyDouble());
         }
 
         @Test
@@ -2071,7 +2066,7 @@ class TradeServiceTest {
             when(player1.getInventory().addItem(any(ItemStack.class))).thenReturn(new HashMap<>());
             when(player2.getInventory().addItem(any(ItemStack.class))).thenReturn(new HashMap<>());
 
-            service.cancelTrade(session, "test reason");
+            service.cancelTrade(session, Text.plain("test reason"));
 
             verify(player1.getInventory()).addItem(UltiTradeTestHelper.deliveredCopyOf(diamond));
             verify(player2.getInventory()).addItem(UltiTradeTestHelper.deliveredCopyOf(gold));
@@ -2098,7 +2093,7 @@ class TradeServiceTest {
             overflow.put(0, diamond);
             when(player1.getInventory().addItem(any(ItemStack.class))).thenReturn(overflow);
 
-            service.cancelTrade(session, "test");
+            service.cancelTrade(session, Text.plain("test"));
 
             verify(player1.getWorld()).dropItemNaturally(eq(player1.getLocation()), eq(diamond));
         }
@@ -2120,10 +2115,10 @@ class TradeServiceTest {
             when(server.getPlayer(uuid1)).thenReturn(player1);
             when(server.getPlayer(uuid2)).thenReturn(player2);
 
-            service.cancelTrade(session, "test");
+            service.cancelTrade(session, Text.plain("test"));
 
             verify(player1).playSound(any(Location.class), eq(org.bukkit.Sound.ENTITY_VILLAGER_NO), eq(1.0f), eq(1.0f));
-            verify(player1.getWorld()).spawnParticle(eq(XParticle.SMOKE.get()), any(Location.class), anyInt(), anyDouble(), anyDouble(), anyDouble(), anyDouble());
+            verify(player1.getWorld()).spawnParticle(eq(org.bukkit.Particle.SMOKE), any(Location.class), anyInt(), anyDouble(), anyDouble(), anyDouble(), anyDouble());
         }
     }
 
@@ -2142,8 +2137,8 @@ class TradeServiceTest {
 
             assertThat(service.isTrading(uuid1)).isTrue();
             assertThat(service.isTrading(uuid2)).isTrue();
-            verify(player1).openInventory(any(org.bukkit.inventory.Inventory.class));
-            verify(player2).openInventory(any(org.bukkit.inventory.Inventory.class));
+            verify(ui).show(eq(player1), any(Grid.class));
+            verify(ui).show(eq(player2), any(Grid.class));
         }
 
         @Test
@@ -2165,7 +2160,9 @@ class TradeServiceTest {
             org.bukkit.Server server = org.bukkit.Bukkit.getServer();
             when(server.getPlayer(uuid1)).thenReturn(player1);
             when(server.getPlayer(uuid2)).thenReturn(player2);
-            when(player1.openInventory(any(org.bukkit.inventory.Inventory.class))).thenReturn(null);
+            var refused = mock(GridSession.class);
+            when(refused.result()).thenReturn(CompletableFuture.completedFuture(new UiResult.Closed<>(CloseReason.INTERRUPTED)));
+            when(ui.show(eq(player1), any(Grid.class))).thenReturn(refused);
 
             service.startTrade(player1, player2);
 
@@ -2173,7 +2170,7 @@ class TradeServiceTest {
             assertThat(service.isTrading(uuid2)).isFalse();
             // player2's own window is never attempted once player1's refusal cancels the session --
             // there is nothing left to show them.
-            verify(player2, never()).openInventory(any(org.bukkit.inventory.Inventory.class));
+            verify(ui, never()).show(eq(player2), any(Grid.class));
         }
     }
 
@@ -2186,19 +2183,13 @@ class TradeServiceTest {
         void largeMoneyTrade() throws Exception {
             when(config.getConfirmThreshold()).thenReturn(100.0);
 
-            TradeSession session = new TradeSession(player1, player2);
+            TradeSession session = sessionWithConfirmationClock();
             session.setMoney(uuid1, 500.0);
-
-            Map<UUID, TradeSession> activeSessions = UltiTradeTestHelper.getField(service, "activeSessions");
-            Map<UUID, UUID> playerSessionMap = UltiTradeTestHelper.getField(service, "playerSessionMap");
-            activeSessions.put(session.getSessionId(), session);
-            playerSessionMap.put(uuid1, session.getSessionId());
-            playerSessionMap.put(uuid2, session.getSessionId());
+            // The offer changed, so the three-second confirmation lock is running; let it run out.
+            confirmationClock.addAndGet(java.util.concurrent.TimeUnit.SECONDS.toNanos(3));
 
             service.confirmTrade(player1);
 
-            // Should close inventory and schedule confirm page
-            verify(player1).closeInventory();
             // The player should NOT be confirmed yet (waiting for confirm page)
             assertThat(session.isConfirmed(uuid1)).isFalse();
         }
@@ -2208,15 +2199,11 @@ class TradeServiceTest {
         void alreadyConfirmedSkipsPage() throws Exception {
             when(config.getConfirmThreshold()).thenReturn(100.0);
 
-            TradeSession session = new TradeSession(player1, player2);
+            TradeSession session = sessionWithConfirmationClock();
             session.setMoney(uuid1, 500.0);
-            session.setConfirmed(uuid1, true); // Already confirmed once
-
-            Map<UUID, TradeSession> activeSessions = UltiTradeTestHelper.getField(service, "activeSessions");
-            Map<UUID, UUID> playerSessionMap = UltiTradeTestHelper.getField(service, "playerSessionMap");
-            activeSessions.put(session.getSessionId(), session);
-            playerSessionMap.put(uuid1, session.getSessionId());
-            playerSessionMap.put(uuid2, session.getSessionId());
+            confirmationClock.addAndGet(java.util.concurrent.TimeUnit.SECONDS.toNanos(3));
+            assertThat(session.setConfirmed(uuid1, true))
+                    .as("the offer changed three seconds ago, so a confirmation is accepted now").isTrue();
 
             org.bukkit.Server server = org.bukkit.Bukkit.getServer();
             when(server.getPlayer(uuid2)).thenReturn(player2);
@@ -2232,18 +2219,12 @@ class TradeServiceTest {
         void largeExpTrade() throws Exception {
             when(config.getConfirmThreshold()).thenReturn(100.0);
 
-            TradeSession session = new TradeSession(player1, player2);
+            TradeSession session = sessionWithConfirmationClock();
             session.setExp(uuid1, 500);
-
-            Map<UUID, TradeSession> activeSessions = UltiTradeTestHelper.getField(service, "activeSessions");
-            Map<UUID, UUID> playerSessionMap = UltiTradeTestHelper.getField(service, "playerSessionMap");
-            activeSessions.put(session.getSessionId(), session);
-            playerSessionMap.put(uuid1, session.getSessionId());
-            playerSessionMap.put(uuid2, session.getSessionId());
+            confirmationClock.addAndGet(java.util.concurrent.TimeUnit.SECONDS.toNanos(3));
 
             service.confirmTrade(player1);
 
-            verify(player1).closeInventory();
             assertThat(session.isConfirmed(uuid1)).isFalse();
         }
     }
@@ -2256,10 +2237,10 @@ class TradeServiceTest {
         @DisplayName("shutdown should cleanup boss bars")
         void cleanupBossBars() throws Exception {
             org.bukkit.boss.BossBar bar = mock(org.bukkit.boss.BossBar.class);
-            org.bukkit.scheduler.BukkitTask task = mock(org.bukkit.scheduler.BukkitTask.class);
+            TaskHandle task = mock(TaskHandle.class);
 
             Map<UUID, org.bukkit.boss.BossBar> bossBars = UltiTradeTestHelper.getField(service, "requestBossBars");
-            Map<UUID, org.bukkit.scheduler.BukkitTask> tasks = UltiTradeTestHelper.getField(service, "bossBarTasks");
+            Map<UUID, TaskHandle> tasks = UltiTradeTestHelper.getField(service, "bossBarTasks");
             bossBars.put(uuid1, bar);
             tasks.put(uuid1, task);
 
@@ -2280,6 +2261,7 @@ class TradeServiceTest {
         @DisplayName("init should warn and leave economy unset when Vault plugin is absent")
         void initWithoutVault() throws Exception {
             UltiTradeTestHelper.setField(service, "plugin", UltiTradeTestHelper.getMockPlugin());
+            com.ultikits.plugins.trade.i18n.CatalogueText.install(service, "zh");
             UltiTradeTestHelper.setField(service, "economy", null);
             when(config.isEnableMoneyTrade()).thenReturn(true);
             // Vault absent: PluginManager.getPlugin("Vault") returns null by default
@@ -2295,6 +2277,7 @@ class TradeServiceTest {
         @DisplayName("init should leave economy unset when Vault is present but no provider is registered")
         void initVaultPresentNoProvider() throws Exception {
             UltiTradeTestHelper.setField(service, "plugin", UltiTradeTestHelper.getMockPlugin());
+            com.ultikits.plugins.trade.i18n.CatalogueText.install(service, "zh");
             UltiTradeTestHelper.setField(service, "economy", null);
             when(config.isEnableMoneyTrade()).thenReturn(true);
 
@@ -2319,6 +2302,7 @@ class TradeServiceTest {
         @DisplayName("init should adopt the registered Vault economy provider when one is available")
         void initVaultPresentWithProvider() throws Exception {
             UltiTradeTestHelper.setField(service, "plugin", UltiTradeTestHelper.getMockPlugin());
+            com.ultikits.plugins.trade.i18n.CatalogueText.install(service, "zh");
             UltiTradeTestHelper.setField(service, "economy", null);
             when(config.isEnableMoneyTrade()).thenReturn(true);
 
@@ -2343,6 +2327,7 @@ class TradeServiceTest {
         @DisplayName("init should skip economy setup entirely when money trading is disabled")
         void initMoneyTradeDisabled() throws Exception {
             UltiTradeTestHelper.setField(service, "plugin", UltiTradeTestHelper.getMockPlugin());
+            com.ultikits.plugins.trade.i18n.CatalogueText.install(service, "zh");
             UltiTradeTestHelper.setField(service, "economy", null);
             when(config.isEnableMoneyTrade()).thenReturn(false);
 
@@ -2383,15 +2368,14 @@ class TradeServiceTest {
             when(server.createBossBar(anyString(), any(org.bukkit.boss.BarColor.class), any(org.bukkit.boss.BarStyle.class)))
                     .thenReturn(bar);
 
-            org.bukkit.scheduler.BukkitScheduler scheduler = server.getScheduler();
-            org.mockito.ArgumentCaptor<Runnable> captor = org.mockito.ArgumentCaptor.forClass(Runnable.class);
+            org.mockito.ArgumentCaptor<java.util.function.Consumer<TaskHandle>> captor = org.mockito.ArgumentCaptor.captor();
 
             service.sendRequest(player1, player2);
 
-            verify(scheduler).runTaskTimer(any(), captor.capture(), anyLong(), anyLong());
+            verify(tasks.global()).runRepeating(eq(java.time.Duration.ofSeconds(1)), eq(java.time.Duration.ofSeconds(1)), captor.capture());
 
             // First tick: 11 - 1 = 10 seconds remaining -> pink, not yet red
-            captor.getValue().run();
+            captor.getValue().accept(mock(TaskHandle.class));
 
             verify(bar).setColor(org.bukkit.boss.BarColor.PINK);
             verify(bar, never()).setColor(org.bukkit.boss.BarColor.RED);
@@ -2408,15 +2392,14 @@ class TradeServiceTest {
             when(server.createBossBar(anyString(), any(org.bukkit.boss.BarColor.class), any(org.bukkit.boss.BarStyle.class)))
                     .thenReturn(bar);
 
-            org.bukkit.scheduler.BukkitScheduler scheduler = server.getScheduler();
-            org.mockito.ArgumentCaptor<Runnable> captor = org.mockito.ArgumentCaptor.forClass(Runnable.class);
+            org.mockito.ArgumentCaptor<java.util.function.Consumer<TaskHandle>> captor = org.mockito.ArgumentCaptor.captor();
 
             service.sendRequest(player1, player2);
 
-            verify(scheduler).runTaskTimer(any(), captor.capture(), anyLong(), anyLong());
+            verify(tasks.global()).runRepeating(eq(java.time.Duration.ofSeconds(1)), eq(java.time.Duration.ofSeconds(1)), captor.capture());
 
             // First tick: 6 - 1 = 5 seconds remaining -> red
-            captor.getValue().run();
+            captor.getValue().accept(mock(TaskHandle.class));
 
             verify(bar).setColor(org.bukkit.boss.BarColor.RED);
         }
@@ -2432,19 +2415,18 @@ class TradeServiceTest {
             when(server.createBossBar(anyString(), any(org.bukkit.boss.BarColor.class), any(org.bukkit.boss.BarStyle.class)))
                     .thenReturn(bar);
 
-            org.bukkit.scheduler.BukkitScheduler scheduler = server.getScheduler();
-            org.mockito.ArgumentCaptor<Runnable> captor = org.mockito.ArgumentCaptor.forClass(Runnable.class);
+            org.mockito.ArgumentCaptor<java.util.function.Consumer<TaskHandle>> captor = org.mockito.ArgumentCaptor.captor();
 
             service.sendRequest(player1, player2);
 
-            verify(scheduler).runTaskTimer(any(), captor.capture(), anyLong(), anyLong());
+            verify(tasks.global()).runRepeating(eq(java.time.Duration.ofSeconds(1)), eq(java.time.Duration.ofSeconds(1)), captor.capture());
 
-            Map<UUID, org.bukkit.scheduler.BukkitTask> bossBarTasks =
+            Map<UUID, TaskHandle> bossBarTasks =
                     UltiTradeTestHelper.getField(service, "bossBarTasks");
-            org.bukkit.scheduler.BukkitTask task = bossBarTasks.get(uuid2);
+            TaskHandle task = bossBarTasks.get(uuid2);
 
             // First tick: 1 - 1 = 0 seconds remaining -> expiry
-            captor.getValue().run();
+            captor.getValue().accept(mock(TaskHandle.class));
 
             verify(bar).removeAll();
             verify(task).cancel();
@@ -2478,8 +2460,8 @@ class TradeServiceTest {
             assertThat(result).isTrue();
             assertThat(service.isTrading(uuid1)).isTrue();
             assertThat(service.isTrading(uuid2)).isTrue();
-            verify(player1).openInventory(any(org.bukkit.inventory.Inventory.class));
-            verify(player2).openInventory(any(org.bukkit.inventory.Inventory.class));
+            verify(ui).show(eq(player1), any(Grid.class));
+            verify(ui).show(eq(player2), any(Grid.class));
         }
     }
 
@@ -2537,7 +2519,7 @@ class TradeServiceTest {
             overflow.put(0, emerald);
             when(player2.getInventory().addItem(any(ItemStack.class))).thenReturn(overflow);
 
-            service.cancelTrade(session, "test");
+            service.cancelTrade(session, Text.plain("test"));
 
             verify(player2.getWorld()).dropItemNaturally(eq(player2.getLocation()), eq(emerald));
         }

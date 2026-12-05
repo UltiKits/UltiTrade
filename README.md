@@ -1,6 +1,6 @@
 # UltiTrade
 
-[![UltiTools-API](https://img.shields.io/badge/UltiTools--API-6.3.0%2B-blue)](https://github.com/UltiKits/UltiTools-Reborn)
+[![UltiTools-API](https://img.shields.io/badge/UltiTools--API-7.1.0%2B-blue)](https://github.com/UltiKits/UltiTools-Reborn)
 
 UltiTrade 是一个功能完整的 Minecraft 玩家间交易系统插件，基于 UltiTools-API 框架开发。支持物品、金币、经验交易，具有完善的安全机制和丰富的用户体验功能。
 
@@ -18,7 +18,7 @@ UltiTrade 是一个功能完整的 Minecraft 玩家间交易系统插件，基�
 - 👆 **Shift+右键交易** - 快捷发起交易请求
 - 🔊 **音效反馈** - 交易成功/失败/物品放置等音效
 - ✨ **粒子特效** - 交易完成时的视觉效果
-- 📋 **物品详情预览** - 悬浮显示附魔、耐久度等信息
+- 📋 **物品详情预览** - 保留交易物品的原始提示
 
 ### 安全与管理
 
@@ -31,13 +31,16 @@ UltiTrade 是一个功能完整的 Minecraft 玩家间交易系统插件，基�
 ## 📦 安装
 
 1. 安装前置插件：
-   - [UltiTools-API](https://github.com/UltiKits/UltiTools-Reborn) 6.3.0 或更高版本 (必需)。本模块声明 `api-version: 630`，更早的框架会拒绝加载它
+   - [UltiTools-API](https://github.com/UltiKits/UltiTools-Reborn) 7.1.0 或更高版本（必需）。本模块声明 `api-version: 710`
    - [Vault](https://www.spigotmc.org/resources/vault.34315/) (金币交易)
-   - [PlaceholderAPI](https://www.spigotmc.org/resources/placeholderapi.6245/) (可选)
+   - [PlaceholderAPI](https://www.spigotmc.org/resources/placeholderapi.6245/) 2.12.3 或更高版本（可选）
 
 2. 将 `UltiTrade.jar` 放入 `plugins/UltiTools/plugins/` 目录
 
 3. 重启服务器（`/ul reload` 只重载配置，不会加载新的模块 JAR）
+
+从 6.x 升级时，按[文案迁移对照表](docs/migration-6x-to-7x.md#moving-customized-messages)把自定义文案移到
+`plugins/UltiTools/pluginConfig/UltiTrade/messages/<locale>.yml`。旧语言文件不会自动导入。
 
 ## 🎮 命令
 
@@ -52,6 +55,9 @@ UltiTrade 是一个功能完整的 Minecraft 玩家间交易系统插件，基�
 | `/trade unblock <玩家>` | `ultitrade.use` | 取消屏蔽玩家 |
 
 **命令别名:** `/t`
+
+UltiTools-API 7.1.0 hides subcommands the player lacks permission to run; for example, `/trade pending list` returns the framework's unknown-command reply and no held entries if the player lacks `ultitrade.admin`.
+UltiTools-API 7.1.0 会隐藏玩家无权执行的子命令；例如缺少 `ultitrade.admin` 时，`/trade pending list` 会提示未知命令，不显示暂扣清单。
 
 ## ⚙️ 配置
 
@@ -160,13 +166,11 @@ enable-clickable-buttons: true # 启用聊天可点击按钮
 
 ### 物品详情预览
 
-悬浮在对方物品上可查看详细信息：
+对方的报价区只读，保留物品原有的名称和提示，不附加耐久度或附魔说明。点击取回自己的物品时，物品先进光标；
+右键可拆堆，Shift 取回只移动能放入背包的量。成交或取消仍先进背包，装不下的掉在收件人脚边。
 
-- 附魔列表及等级
-- 耐久度百分比
-- 物品标志
-- 自定义模型数据
-- 无法破坏标记
+金币和经验通过输入框提交，取消输入返回交易窗。报价实际变化后，双方的确认按钮置灰并倒数三秒。
+大额交易仍用五行复核窗，按 Esc 返回主窗；进行中的交易始终保留开单时的标题。
 
 ## 📝 更新日志
 
@@ -174,7 +178,7 @@ enable-clickable-buttons: true # 启用聊天可点击按钮
 
 - Added an opt-in fixed trade-window lifetime (`window-timeout`), with localized notices and safe stake return on expiry (#41).
 - Added optional `server-name` for the claim label in `/trade pending list`; the resolved-meanwhile warning now asks for a duplicate check (#95). 新增可选 `server-name`，用于 `/trade pending list` 的服务器标签；“处理期间已被服主处理”的警告现在会提示检查重复物品（#95）。
-- 需要 UltiTools-API 6.3.0 或更高版本（`api-version: 630`）
+- 需要 UltiTools-API 7.1.0 或更高版本（`api-version: 710`）
 
 ### v1.0.0 (2026-02-18)
 
@@ -195,7 +199,7 @@ enable-clickable-buttons: true # 启用聊天可点击按钮
 
 ## 🔧 技术架构
 
-- **框架**: UltiTools-API 6.3.0+
+- **框架**: UltiTools-API 7.1.0+
 - **注解驱动**: `@Service`, `@Autowired`, `@CmdMapping`, `@Table`, `@Scheduled`
 - **数据持久化**: Query DSL + DataOperator ORM
 - **依赖注入**: UltiTools IoC 容器
@@ -203,7 +207,7 @@ enable-clickable-buttons: true # 启用聊天可点击按钮
 
 ### UltiTools-API 6.2.0 起的新特性应用
 
-本插件使用 UltiTools-API 6.2.0 引入的现代化模式（当前要求 6.3.0 或更高版本）：
+本插件使用 UltiTools-API 6.2.0 起引入的模式（当前要求 7.1.0 或更高版本）：
 
 #### 1. Query DSL (查询构建器)
 
@@ -306,6 +310,30 @@ held CLAIMED entries still need operator review below.
 
 ## ⚠️ Known limitations / 已知限制
 
+See [the 6.x to 7.x upgrade guide](docs/migration-6x-to-7x.md) before upgrading.
+
+- **Another plugin's Paper dialog can cover the amount form without closing it.** No close event is
+  available to the module. The trade returns to its main window after 200 ticks if it is still active.
+  **其他插件直接用 Paper 对话框盖住报价输入框时，没有关窗信号。** 若交易仍有效，200 tick 到期后回交易主窗。
+- **Finish active trades before stopping the server or unloading the module.** If a return write
+  did not commit and the database stays unreadable, the stake is lost even if its owner is back
+  online. UltiTrade cannot distinguish this from a committed write and does not issue a second return.
+  The same loss is possible when the database is down and the recipient is offline at shutdown.
+  The ERROR log includes the source, original owner, recipient and all serialized items. Reconcile storage and actual deliveries before replacing
+  items ([UltiTrade #104](https://github.com/UltiKits/UltiTrade/issues/104)).
+  **请在停服或卸载前结束交易。** 若待退没写成且数据库始终不可读，即使原主已上线也不自动退还；停服时数据库不可用且收件人离线同样可能丢失。ERROR 包含来源、原主、收件人和完整物品，补发前需对账。
+- **A drop veto can discard overflow from a full inventory.** When another plugin cancels the
+  `ItemSpawnEvent` for an item returned at the player's feet, the item does not appear in the world.
+  This also affects 6.x. UltiTrade does not bypass protection plugins; where drops are allowed,
+  full-inventory returns still drop at the player's feet. The framework's unload return has the same
+  limitation ([UltiTools-Reborn #1215](https://github.com/UltiKits/UltiTools-Reborn/issues/1215)).
+- **Failed pending-return rollback has an unverified slot risk.** The existing rollback removes
+  matching items, not necessarily from the slots that received them. No fault-injection comparison
+  has established whether it can undo the wrong slots. Normal collection is unchanged.
+- **满包退还遇掉落取消可能丢失物品。** 6.x 同样如此。模块不绕过取消 `ItemSpawnEvent` 的保护插件；允许掉落时仍照常落在脚边。
+  框架接管卸载退还时也受此限制（[UltiTools-Reborn #1215](https://github.com/UltiKits/UltiTools-Reborn/issues/1215)）。
+- **待退领取失败时，是否撤错背包格尚未证实。** 回撤按匹配物品移除，不保证移除刚放入的格位；未做故障对照，正常领取不变。
+  升级前请阅读[迁移说明](docs/migration-6x-to-7x.md)。
 - **The settings lock budget is not a database timeout.** A `/trade block`, `/trade unblock` or trade request
   (including shift+right-click) shares about 50 ms across its settings-lock attempts, rather than waiting 50 ms
   again at each check. A free lock can still be acquired after that budget expires. Database calls themselves
@@ -368,11 +396,6 @@ held CLAIMED entries still need operator review below.
   `trade_pending_returns.delivery_token` (`VARCHAR(255)`) includes the server folder name, so a folder name longer
   than about 140 characters makes every claim on that server fail on MySQL. Keep server folder names short
   (UltiKits/UltiTrade#95).
-- **A cancel that throws part-way can be retried by the window time limit.** With `window-timeout` set, the expiry
-  check retries an expired trade every 20 ticks until it is cancelled. If the cancel ever throws after returning the
-  first player's items but before closing the trade (a runtime error inside a Bukkit inventory, world or sound call,
-  not ordinary use), each retry returns that player's items again. The console shows an exception; stop
-  the server and remove the duplicated staked items from that player (UltiKits/UltiTrade#97).
 - **A trade payment that committed and then failed counts as not made.** If the economy plugin's
   withdrawal or deposit throws an error after its storage had already applied it (the connection was lost
   before the answer arrived), the trade treats it as not moved: money can then be created (a deposit:
@@ -392,9 +415,6 @@ held CLAIMED entries still need operator review below.
   hand-over's player save failed (UltiKits/UltiTrade#60). A normal return is not proof that the player
   file reached disk. Check disk health and the server log first, then reconcile the player's actual
   items and any held entries before redelivering; an unreported failure may leave no held entry.
-- **On older servers without in-place title updates, an already-open window's title does not refresh immediately.** Its contents
-  still refresh; close it and open a new trade window to see the changed title. This is an accepted
-  title-only degradation, not a promise that this module change fixes every older-server API gap.
 - **Above about 411,616 experience points (about level 320), Paper's own experience arithmetic drifts.** After a
   trade the sender's remaining experience is rebuilt with `Player#giveExp`, which on Paper can store a few to about
   100 points more or less than given at those totals; the server's `/xp` command behaves the same way. The
@@ -418,9 +438,6 @@ held CLAIMED entries still need operator review below.
   需要管理员核对（UltiKits/UltiTrade#62）。
 - **服务器目录名过长会使 MySQL 上的待返还占用失败。** 写入 `trade_pending_returns.delivery_token`（`VARCHAR(255)`）的占用标记
   包含服务器目录名；目录名超过约 140 个字符时，该服务器在 MySQL 上的每次占用都会失败。请保持服务器目录名简短（UltiKits/UltiTrade#95）。
-- **取消过程中途抛错时，交易窗口时限可能重复执行取消。** 设置 `window-timeout` 后，到期检查每 20 tick 重试一次已到期的交易，直到其被取消。
-  若取消在退回第一位玩家的物品之后、关闭交易之前抛出异常（Bukkit 背包、世界或音效调用中的运行时错误，正常使用不会出现），
-  每次重试都会再次退回该玩家的物品。控制台会显示异常；请停服并移除该玩家身上重复的交易物品（UltiKits/UltiTrade#97）。
 - **已在经济插件中生效、随后才报错的交易付款按未付款处理。** 若经济插件的扣款或付款在其存储已经生效后才抛出错误（应答返回前连接中断），
   交易会按未转移处理：此时可能凭空产生金币（付款：付款方被退款而收款方保留了这笔钱）或使金币消失（扣款：永远不会退还）。
   控制台会记录一条以 `结果未知：` 开头的 SEVERE 日志，写明玩家与精确金额；请检查该玩家的余额是否有这笔金额的变动并手动更正（UltiKits/UltiTrade#60）。
@@ -431,8 +448,6 @@ held CLAIMED entries still need operator review below.
 - **在 Paper 上，玩家数据保存失败不会通知本模块。** Paper 的 `Player#saveData()` 只记录其自身的 `Failed to save player data for <name>` 并正常返回，
   因此本模块无法得知押入物品发还时的玩家数据保存失败（UltiKits/UltiTrade#60）。方法正常返回不等于玩家文件已落盘的证明。
   请先检查磁盘和服务端日志，再核对玩家现有物品与暂扣条目，确认后才重发；吞掉写入错误时也可能没有暂扣条目。
-- **不支持原地更新标题的旧服务器上，已打开窗口的标题不会即时刷新。** 窗口内容仍会刷新；关闭并重新开启交易窗口后才显示新标题。
-  这是已接受的标题降级，不代表本次模块修改独自修复了旧服务器的所有 API 兼容问题。
 - **经验超过约 411,616 点（约 320 级）时，Paper 自身的经验计算存在偏差。** 交易后发送方剩余的经验通过 `Player#giveExp` 重建，
   在这一数量级上 Paper 实际保存的数值可能比给予的多或少数点至约 100 点；服务器自带的 `/xp` 命令也是如此。本模块读取玩家经验总量是精确的（UltiKits/UltiTrade#65）。
 

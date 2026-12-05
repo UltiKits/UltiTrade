@@ -5,31 +5,27 @@ import com.ultikits.plugins.trade.UltiTradeTestHelper;
 import com.ultikits.plugins.trade.config.TradeConfig;
 import com.ultikits.plugins.trade.entity.TradeRequest;
 import com.ultikits.plugins.trade.entity.TradeSession;
-import com.ultikits.plugins.trade.gui.TradeConfirmPage;
-import com.ultikits.plugins.trade.gui.TradeGUI;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.context.SimpleContainer;
+import com.ultikits.ultitools.ui.Grid;
+import com.ultikits.ultitools.ui.GridSession;
 
 import net.milkbowl.vault.economy.Economy;
 import org.bukkit.Bukkit;
-import org.bukkit.ChatColor;
 import org.bukkit.Material;
 import org.bukkit.Server;
 import org.bukkit.boss.BarColor;
 import org.bukkit.boss.BarStyle;
 import org.bukkit.boss.BossBar;
 import org.bukkit.entity.Player;
-import org.bukkit.inventory.Inventory;
-import org.bukkit.inventory.InventoryView;
-import org.bukkit.inventory.ItemFactory;
 import org.bukkit.inventory.ItemStack;
-import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.RegisteredServiceProvider;
 import org.bukkit.plugin.ServicesManager;
-import org.bukkit.scheduler.BukkitScheduler;
-import org.bukkit.scheduler.BukkitTask;
+import com.ultikits.ultitools.scheduling.Scheduler;
+import com.ultikits.ultitools.scheduling.TaskContext;
+import com.ultikits.ultitools.scheduling.TaskHandle;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -47,6 +43,9 @@ import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
+import java.time.Duration;
+import java.util.concurrent.CompletableFuture;
+import java.util.function.Consumer;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -57,7 +56,6 @@ import static org.mockito.ArgumentMatchers.anyFloat;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
@@ -83,7 +81,15 @@ class TradeReloadReconciliationTest {
     private UltiTrade plugin;
     private TradeConfig config;
     private TradeService tradeService;
+
+    /**
+     * Monotonic clock shared by the service and the sessions built here, so a test can wait out the
+     * three-second confirmation lock after an offer change instead of sleeping.
+     */
+    private final java.util.concurrent.atomic.AtomicLong clock =
+            new java.util.concurrent.atomic.AtomicLong(System.nanoTime());
     private TradeLogService logService;
+    private Scheduler tasks;
 
     @BeforeEach
     void setUp() throws Exception {
@@ -97,24 +103,25 @@ class TradeReloadReconciliationTest {
         // No language is loaded and no framework instance runs in a unit test: answer i18n from the
         // Chinese file this module ships, and hand the module its own configuration, as the framework
         // does (UltiKits/UltiTrade#16)
-        doAnswer(com.ultikits.plugins.trade.i18n.CatalogueText.answer("zh")).when(plugin).i18n(anyString());
+        com.ultikits.plugins.trade.i18n.CatalogueText.install(plugin, "zh");
         doReturn(config).when(plugin).getConfig(TradeConfig.class);
         // The framework's language setting (UltiTools' config.yml), which the config-text pass reads;
         // no framework instance runs here.
-        doReturn("zh").when(plugin).getLanguageCode();
 
         tradeService = new TradeService();
         UltiTradeTestHelper.setField(tradeService, "plugin", UltiTradeTestHelper.getMockPlugin());
+        com.ultikits.plugins.trade.i18n.CatalogueText.install(tradeService, "zh");
         UltiTradeTestHelper.setField(tradeService, "config", config);
+        UltiTradeTestHelper.setField(tradeService, "nanoTime",
+                (java.util.function.LongSupplier) clock::get);
 
         logService = new TradeLogService();
         UltiTradeTestHelper.setField(logService, "plugin", UltiTradeTestHelper.getMockPlugin());
+        com.ultikits.plugins.trade.i18n.CatalogueText.install(logService, "zh");
         UltiTradeTestHelper.setField(logService, "config", config);
-        // TradeLogService#init always resolves this before any reload can reach the service; without it
-        // the service looks like one belonging to a disabled plugin, which production code now treats as
-        // the shutdown path (UltiKits/UltiTrade#34).
-        UltiTradeTestHelper.setField(logService, "bukkitPlugin",
-                org.bukkit.Bukkit.getPluginManager().getPlugin("UltiTools"));
+        tasks = UltiTradeTestHelper.mockTaskScheduler();
+        UltiTradeTestHelper.setField(tradeService, "scheduler", tasks);
+        UltiTradeTestHelper.setField(logService, "scheduler", tasks);
 
         SimpleContainer context = mock(SimpleContainer.class);
         when(context.getBean(TradeService.class)).thenReturn(tradeService);
@@ -126,6 +133,34 @@ class TradeReloadReconciliationTest {
     @AfterEach
     void tearDown() throws Exception {
         UltiTradeTestHelper.tearDown();
+    }
+
+    @Test
+    void aFailedGridUpdateReportsThePlayerAndDoesNotStopTheOtherGrid() throws Exception {
+        loadConfig("enable-trade-log: false\n");
+        Player first = UltiTradeTestHelper.createMockPlayer("First", UUID.randomUUID());
+        Player second = UltiTradeTestHelper.createMockPlayer("Second", UUID.randomUUID());
+        when(Bukkit.getServer().getPlayer(first.getUniqueId())).thenReturn(first);
+        when(Bukkit.getServer().getPlayer(second.getUniqueId())).thenReturn(second);
+        var firstView = mock(GridSession.class);
+        var secondView = mock(GridSession.class);
+        for (var view : java.util.List.of(firstView, secondView)) {
+            when(view.isOpen()).thenReturn(true);
+            when(view.result()).thenReturn(new CompletableFuture<>());
+        }
+        var ui = UltiTradeTestHelper.mockGridUi();
+        doReturn(firstView).when(ui).show(eq(first), any(Grid.class));
+        doReturn(secondView).when(ui).show(eq(second), any(Grid.class));
+        UltiTradeTestHelper.setField(tradeService, "ui", ui);
+        tradeService.startTrade(first, second);
+        doThrow(new IllegalStateException("grid unavailable")).when(firstView).update(any(Grid.class));
+
+        var report = reload("enable-trade-log: false\ntrade-tax: 0.1\n");
+
+        assertThat(report.isPartial()).isTrue();
+        assertThat(report.getPartialReasons()).singleElement().asString().contains("First").doesNotContain("Second");
+        verify(secondView).update(any(Grid.class));
+        assertThat(tradeService.isTrading(first.getUniqueId())).isTrue();
     }
 
     @Nested
@@ -271,7 +306,7 @@ class TradeReloadReconciliationTest {
         private Player sender;
         private Player receiver;
         private BossBar bar;
-        private BukkitScheduler scheduler;
+        private TaskContext scheduler;
 
         @BeforeEach
         void players() throws Exception {
@@ -290,15 +325,15 @@ class TradeReloadReconciliationTest {
             doReturn(receiver).when(server).getPlayer(receiverId);
             bar = mock(BossBar.class);
             doReturn(bar).when(server).createBossBar(anyString(), any(BarColor.class), any(BarStyle.class));
-            scheduler = server.getScheduler();
+            scheduler = tasks.global();
         }
 
         private Runnable sendRequestWithTimeout(int seconds) throws Exception {
             loadConfig("max-distance: 0\nrequest-timeout: " + seconds + "\n");
             assertThat(tradeService.sendRequest(sender, receiver)).isTrue();
-            ArgumentCaptor<Runnable> countdown = ArgumentCaptor.forClass(Runnable.class);
-            verify(scheduler).runTaskTimer(any(), countdown.capture(), anyLong(), anyLong());
-            return countdown.getValue();
+            ArgumentCaptor<Consumer<TaskHandle>> countdown = ArgumentCaptor.captor();
+            verify(scheduler).runRepeating(eq(Duration.ofSeconds(1)), eq(Duration.ofSeconds(1)), countdown.capture());
+            return () -> countdown.getValue().accept(mock(TaskHandle.class));
         }
 
         @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // ages the request without waiting in real time
@@ -345,6 +380,7 @@ class TradeReloadReconciliationTest {
             sendRequestWithTimeout(30);
             reload("max-distance: 0\nrequest-timeout: 5\n");
             ageRequest(10_000L);
+            UltiTradeTestHelper.setField(tradeService, "ui", UltiTradeTestHelper.mockGridUi());
 
             assertThat(tradeService.acceptRequest(receiver)).isTrue();
             assertThat(tradeService.isTrading(receiver.getUniqueId())).isTrue();
@@ -388,286 +424,7 @@ class TradeReloadReconciliationTest {
         }
     }
 
-    @Nested
-    @DisplayName("open trade windows and confirmation pages across a reload (UltiKits/UltiTrade#27)")
-    class OpenTradeWindows {
-
-        private Economy vaultEconomy;
-        private Server server;
-        private Player offerer;
-        private Player counterparty;
-        private PlayerInventory offererInventory;
-        private PlayerInventory counterpartyInventory;
-        private InventoryView offererView;
-        private InventoryView counterpartyView;
-        private Inventory offererTop;
-        private Inventory counterpartyTop;
-        private ItemStack diamond;
-        private ItemStack emerald;
-        private TradeSession session;
-
-        @BeforeEach
-        void openTradeWindowsAtZeroTax() throws Exception {
-            server = Bukkit.getServer();
-            vaultEconomy = UltiTradeTestHelper.createMockEconomy();
-            when(server.getPluginManager().getPlugin("Vault")).thenReturn(mock(Plugin.class));
-            stubProvider(server, vaultEconomy);
-            TradeLogService sessionLog = mock(TradeLogService.class);
-            UltiTradeTestHelper.setField(tradeService, "logService", sessionLog);
-
-            offerer = UltiTradeTestHelper.createMockPlayer("Offerer", UUID.randomUUID());
-            counterparty = UltiTradeTestHelper.createMockPlayer("Counterparty", UUID.randomUUID());
-            UUID offererId = offerer.getUniqueId();
-            UUID counterpartyId = counterparty.getUniqueId();
-            doReturn(offerer).when(server).getPlayer(offererId);
-            doReturn(counterparty).when(server).getPlayer(counterpartyId);
-            offererInventory = offerer.getInventory();
-            counterpartyInventory = counterparty.getInventory();
-            when(offererInventory.addItem(any(ItemStack.class))).thenReturn(new HashMap<>());
-            when(counterpartyInventory.addItem(any(ItemStack.class))).thenReturn(new HashMap<>());
-
-            loadConfig("enable-money-trade: true\ntrade-tax: 0.0\n");
-            tradeService.init();
-
-            session = new TradeSession(offerer, counterparty);
-            diamond = new ItemStack(Material.DIAMOND, 3);
-            emerald = new ItemStack(Material.EMERALD, 5);
-            session.setItem(offererId, 0, diamond);
-            session.setItem(counterpartyId, 0, emerald);
-            session.setMoney(offererId, 1000.0);
-            Map<UUID, TradeSession> activeSessions = UltiTradeTestHelper.getField(tradeService, "activeSessions");
-            Map<UUID, UUID> playerSessionMap = UltiTradeTestHelper.getField(tradeService, "playerSessionMap");
-            activeSessions.put(session.getSessionId(), session);
-            playerSessionMap.put(offererId, session.getSessionId());
-            playerSessionMap.put(counterpartyId, session.getSessionId());
-
-            offererView = mock(InventoryView.class);
-            counterpartyView = mock(InventoryView.class);
-            offererTop = mock(Inventory.class);
-            counterpartyTop = mock(Inventory.class);
-            when(offererView.getTopInventory()).thenReturn(offererTop);
-            when(counterpartyView.getTopInventory()).thenReturn(counterpartyTop);
-            when(offerer.getOpenInventory()).thenReturn(offererView);
-            when(counterparty.getOpenInventory()).thenReturn(counterpartyView);
-            // Keep item meta (and so the rendered lore) when the window builds its items.
-            ItemFactory itemFactory = server.getItemFactory();
-            when(itemFactory.asMetaFor(any(ItemMeta.class), any(Material.class))).thenAnswer(inv -> inv.getArgument(0));
-            when(itemFactory.asMetaFor(any(ItemMeta.class), any(ItemStack.class))).thenAnswer(inv -> inv.getArgument(0));
-        }
-
-        private java.util.List<String> plainLore(ItemStack item) {
-            java.util.List<String> plain = new java.util.ArrayList<>();
-            ItemMeta meta = item == null ? null : item.getItemMeta();
-            if (meta != null && meta.getLore() != null) {
-                for (String line : meta.getLore()) {
-                    plain.add(ChatColor.stripColor(line));
-                }
-            }
-            return plain;
-        }
-
-        private String plainDisplayName(ItemStack item) {
-            ItemMeta meta = item == null ? null : item.getItemMeta();
-            return meta == null ? null : ChatColor.stripColor(meta.getDisplayName());
-        }
-
-        /** {@code key}'s text in {@code code}'s catalogue, colour codes translated then stripped. */
-        private String plainCatalogueText(String code, String key) {
-            return ChatColor.stripColor(ChatColor.translateAlternateColorCodes('&',
-                    com.ultikits.plugins.trade.i18n.CatalogueText.text(code, key)));
-        }
-
-        private TradeGUI openWindow(Player viewer, Inventory top) {
-            TradeGUI gui = new TradeGUI(tradeService, session, viewer);
-            gui.update();
-            when(top.getHolder()).thenReturn(gui);
-            return gui;
-        }
-
-        @Test
-        @DisplayName("a reload changes trade-tax while both windows are open: both are redrawn with the new tax, and the tax charged equals the tax shown")
-        void reloadRedrawsOpenWindowsWithNewTax() throws Exception {
-            TradeGUI offererWindow = openWindow(offerer, offererTop);
-            openWindow(counterparty, counterpartyTop);
-            Inventory windowContents = offererWindow.getInventory();
-            clearInvocations(windowContents, offererView, counterpartyView);
-
-            com.ultikits.ultitools.abstracts.ReloadReport report =
-                    reload("enable-money-trade: true\ntrade-tax: 1.0\ngui-title: '&6Reloaded {PLAYER}'\n");
-
-            assertThat(report.isPartial()).as("control: every window redrawn, so the reload is complete").isFalse();
-            ArgumentCaptor<ItemStack> moneySlot = ArgumentCaptor.forClass(ItemStack.class);
-            verify(windowContents, atLeastOnce()).setItem(eq(TradeGUI.YOUR_MONEY_SLOT), moneySlot.capture());
-            assertThat(moneySlot.getAllValues()).anySatisfy(item -> assertThat(plainLore(item))
-                    .contains("\u7A0E\u7387: 100.0%", "\u7A0E\u91D1: 1000.00")); // "税率: 100.0%", "税金: 1000.00"
-            verify(offererView).setTitle(contains("Reloaded Counterparty"));
-            verify(counterpartyView).setTitle(contains("Reloaded Offerer"));
-
-            // Both confirm against the redrawn windows: the charged tax is the displayed 1000.00.
-            session.setConfirmed(offerer.getUniqueId(), true);
-            tradeService.confirmTrade(counterparty);
-            verify(vaultEconomy).withdrawPlayer(offerer, 1000.0);
-            verify(vaultEconomy).depositPlayer(counterparty, 0.0);
-        }
-
-        @Test
-        @DisplayName("a reload that switches the language re-renders the cancel button too, not just the controls a tax change touches (UltiKits/UltiTrade#44)")
-        void reloadRerendersCancelButtonInNewLanguage() throws Exception {
-            TradeGUI offererWindow = openWindow(offerer, offererTop);
-            openWindow(counterparty, counterpartyTop);
-            Inventory windowContents = offererWindow.getInventory();
-            clearInvocations(windowContents, offererView, counterpartyView);
-
-            // TradeGUI reads text through tradeService#i18n, which forwards to the plugin
-            // UltiTradeTestHelper bound into tradeService's own "plugin" field (UltiTradeTestHelper#setUp),
-            // not the local "plugin" mock reload() drives -- restub that one to switch languages.
-            lenient().when(UltiTradeTestHelper.getMockPlugin().i18n(anyString()))
-                    .thenAnswer(com.ultikits.plugins.trade.i18n.CatalogueText.answer("en"));
-            reload("enable-money-trade: true\ntrade-tax: 0.0\n");
-
-            ArgumentCaptor<ItemStack> cancelSlot = ArgumentCaptor.forClass(ItemStack.class);
-            verify(windowContents, atLeastOnce()).setItem(eq(TradeGUI.CANCEL_SLOT), cancelSlot.capture());
-            assertThat(cancelSlot.getAllValues())
-                    .extracting(this::plainDisplayName)
-                    .contains(plainCatalogueText("en", "gui_cancel"));
-        }
-
-        @Test
-        @DisplayName("a reload replaces an open large-trade confirmation page with a trade window built from the reloaded configuration")
-        void reloadReplacesOpenConfirmationPage() throws Exception {
-            TradeConfirmPage page = mock(TradeConfirmPage.class);
-            when(offererTop.getHolder()).thenReturn(page);
-            openWindow(counterparty, counterpartyTop);
-
-            Inventory windowContents = server.createInventory(null, 54, "probe");
-            clearInvocations(server, windowContents);
-
-            reload("enable-money-trade: true\ntrade-tax: 0.5\n");
-
-            // The replacement window shows the offer the session holds, not empty placeholders.
-            verify(windowContents).setItem(TradeGUI.YOUR_SLOTS[0], diamond);
-            verify(server, atLeastOnce()).createInventory(
-                    argThat(holder -> holder instanceof TradeGUI && ((TradeGUI) holder).getViewer() == offerer),
-                    eq(54), anyString());
-            verify(offerer).openInventory(any(Inventory.class));
-            verify(counterparty, never()).openInventory(any(Inventory.class));
-            assertThat(tradeService.isTrading(offerer.getUniqueId())).isTrue();
-        }
-
-        @Test
-        @DisplayName("a reload that fails to open the replacement window for an open confirmation page cancels that trade instead of leaving a dead, inert page (UltiKits/UltiTrade#47 review)")
-        void reloadCancelsTheTradeWhenReplacingTheConfirmationPageFails() throws Exception {
-            TradeConfirmPage page = mock(TradeConfirmPage.class);
-            when(offererTop.getHolder()).thenReturn(page);
-            openWindow(counterparty, counterpartyTop);
-
-            RuntimeException openFailure = new RuntimeException("boom");
-            doThrow(openFailure).when(offerer).openInventory(any(Inventory.class));
-
-            reload("enable-money-trade: true\ntrade-tax: 0.5\n");
-
-            // The page was dismissed before the failed replacement, as any redraw does; left alone,
-            // it would now be inert (its buttons and Esc all see answered == true) with the trade
-            // still running and both stakes locked. It is cancelled instead, and each stake -- the
-            // diamonds this test's offerer put up -- is returned rather than lost. dismiss() is
-            // idempotent and runs a second, harmless time from cancelTrade's own
-            // dismissConfirmPageIfOpen, since the page is still the offerer's open holder.
-            verify(page, atLeastOnce()).dismiss();
-            assertThat(session.getState()).isEqualTo(TradeSession.TradeState.CANCELLED);
-            verify(offererInventory).addItem(UltiTradeTestHelper.deliveredCopyOf(diamond));
-            verify(counterpartyInventory).addItem(UltiTradeTestHelper.deliveredCopyOf(emerald));
-            // The caller's own per-player SEVERE log for the failed redraw still fires -- the failure
-            // is rethrown after recovering the session, not swallowed.
-            verify(UltiTradeTestHelper.getMockLogger()).error(eq(openFailure), contains("Offerer"));
-        }
-
-        @Test
-        @DisplayName("a reload that has the replacement window's open refused (not thrown) also cancels rather than leaving a dead page (Codex, UltiKits/UltiTrade#47)")
-        void reloadCancelsTheTradeWhenTheReplacementOpenIsRefused() throws Exception {
-            TradeConfirmPage page = mock(TradeConfirmPage.class);
-            when(offererTop.getHolder()).thenReturn(page);
-            openWindow(counterparty, counterpartyTop);
-
-            // A refused InventoryOpenEvent does not throw -- openInventory(Inventory) is documented
-            // @Nullable and simply returns null. The prior fix only wrapped the call in try/catch,
-            // which a null return does not enter.
-            when(offerer.openInventory(any(Inventory.class))).thenReturn(null);
-
-            reload("enable-money-trade: true\ntrade-tax: 0.5\n");
-
-            verify(page, atLeastOnce()).dismiss();
-            assertThat(session.getState()).isEqualTo(TradeSession.TradeState.CANCELLED);
-            verify(offererInventory).addItem(UltiTradeTestHelper.deliveredCopyOf(diamond));
-            verify(counterpartyInventory).addItem(UltiTradeTestHelper.deliveredCopyOf(emerald));
-        }
-
-        @Test
-        @DisplayName("redrawing the windows neither loses nor duplicates anything offered")
-        void redrawKeepsOffersIntact() throws Exception {
-            TradeGUI offererWindow = openWindow(offerer, offererTop);
-            openWindow(counterparty, counterpartyTop);
-            Inventory windowContents = offererWindow.getInventory();
-            clearInvocations(windowContents);
-
-            reload("enable-money-trade: true\ntrade-tax: 0.25\n");
-
-            // The windows were redrawn from the reloaded tax (stale before: no tax lore at all) ...
-            ArgumentCaptor<ItemStack> moneySlot = ArgumentCaptor.forClass(ItemStack.class);
-            verify(windowContents, atLeastOnce()).setItem(eq(TradeGUI.YOUR_MONEY_SLOT), moneySlot.capture());
-            assertThat(moneySlot.getAllValues()).anySatisfy(item -> assertThat(plainLore(item))
-                    .contains("\u7A0E\u7387: 25.0%")); // "税率: 25.0%"
-            verify(windowContents).setItem(TradeGUI.YOUR_SLOTS[0], diamond);
-            verify(windowContents).setItem(TradeGUI.YOUR_SLOTS[0], emerald);
-            // ... and the redraw neither lost nor duplicated an offer.
-            assertThat(session.getPlayerItems(offerer.getUniqueId())).containsExactly(entry(0, diamond));
-            assertThat(session.getPlayerItems(counterparty.getUniqueId())).containsExactly(entry(0, emerald));
-            assertThat(session.getPlayerMoney(offerer.getUniqueId())).isEqualTo(1000.0);
-            verify(offererInventory, never()).addItem(any(ItemStack.class));
-            verify(counterpartyInventory, never()).addItem(any(ItemStack.class));
-            assertThat(session.getState()).isEqualTo(TradeSession.TradeState.TRADING);
-        }
-
-        @Test
-        @DisplayName("a server without InventoryView#setTitle: the reload still completes and every window is still redrawn")
-        void missingSetTitleDoesNotAbortReload() throws Exception {
-            openWindow(offerer, offererTop);
-            TradeGUI counterpartyWindow = openWindow(counterparty, counterpartyTop);
-            doThrow(new NoSuchMethodError("org.bukkit.inventory.InventoryView.setTitle(Ljava/lang/String;)V"))
-                    .when(offererView).setTitle(anyString());
-            doThrow(new NoSuchMethodError("org.bukkit.inventory.InventoryView.setTitle(Ljava/lang/String;)V"))
-                    .when(counterpartyView).setTitle(anyString());
-            Inventory windowContents = counterpartyWindow.getInventory();
-            clearInvocations(windowContents);
-
-            reload("enable-money-trade: true\ntrade-tax: 0.5\n");
-
-            verify(windowContents).setItem(TradeGUI.YOUR_SLOTS[0], diamond);
-            verify(windowContents).setItem(TradeGUI.YOUR_SLOTS[0], emerald);
-            // An unsupported title change is expected on such a server, not a failure to report.
-            verify(UltiTradeTestHelper.getMockLogger(), never()).error(any(Throwable.class), anyString());
-        }
-
-        @Test
-        @DisplayName("one player's window failing to redraw is logged at SEVERE with that player's name, and the other player's window is still redrawn")
-        void onePlayersRedrawFailureDoesNotStopTheOthers() throws Exception {
-            TradeGUI counterpartyWindow = openWindow(counterparty, counterpartyTop);
-            RuntimeException failure = new IllegalStateException("view unavailable");
-            when(offererView.getTopInventory()).thenThrow(failure);
-            Inventory windowContents = counterpartyWindow.getInventory();
-            clearInvocations(windowContents);
-
-            com.ultikits.ultitools.abstracts.ReloadReport report = reload("enable-money-trade: true\ntrade-tax: 0.5\n");
-
-            verify(windowContents).setItem(TradeGUI.YOUR_SLOTS[0], emerald);
-            verify(UltiTradeTestHelper.getMockLogger()).error(eq(failure), contains("Offerer"));
-            // The window left on the previous terms is a part of the reload that did not happen, so the reply
-            // must not be the plain success line (UltiKits/UltiTrade#50, gate-1 WR-01).
-            assertThat(report.getPartialReasons()).containsExactly(
-                    zhLine("reload_partial_window_redraw").replace("{PLAYERS}", "Offerer"));
-        }
-    }
-
-    @Nested
+     @Nested
     @DisplayName("a trade that is open while a reload turns money trading off")
     class MidTradeDisable {
 
@@ -707,7 +464,7 @@ class TradeReloadReconciliationTest {
             tradeService.init();
             assertThat(tradeService.hasEconomy()).isTrue();
 
-            session = new TradeSession(offerer, counterparty);
+            session = new TradeSession(offerer, counterparty, 0, clock::get);
             // Real stacks of two distinguishable materials, not mocks: the delivery path copies the
             // stack it hands over (UltiKits/UltiTrade#37) and a Mockito mock's clone() is null, while the
             // verifications below match by equality and so stay exactly as discriminating as before.
@@ -737,6 +494,8 @@ class TradeReloadReconciliationTest {
             verify(offerer).sendMessage(contains(MONEY_OFFER_WITHDRAWN));
             verify(counterparty).sendMessage(contains(MONEY_OFFER_WITHDRAWN));
 
+            clock.addAndGet(java.util.concurrent.TimeUnit.SECONDS.toNanos(3)); // the lock that followed the last offer change has run out
+
             session.setConfirmed(offerer.getUniqueId(), true);
             tradeService.confirmTrade(counterparty);
 
@@ -763,6 +522,7 @@ class TradeReloadReconciliationTest {
         @Test
         @DisplayName("provider still held but enable-money-trade already false in memory (hook not reached): the money trade is cancelled")
         void heldProviderWithMoneyTradeOffCancelsTrade() throws Exception {
+            clock.addAndGet(java.util.concurrent.TimeUnit.SECONDS.toNanos(3)); // the lock that followed the last offer change has run out
             session.setConfirmed(offerer.getUniqueId(), true);
 
             // Only the configuration changes: onReload() is not run, so the provider stays held.
@@ -779,6 +539,7 @@ class TradeReloadReconciliationTest {
         @DisplayName("one player confirmed, then a reload changes trade-tax: the trade does not complete on the other player's confirmation and both must confirm again")
         void reloadResetsConfirmationsBeforeChangedTermsApply() throws Exception {
             loadConfig("enable-money-trade: true\ntrade-tax: 0.0\n");
+            clock.addAndGet(java.util.concurrent.TimeUnit.SECONDS.toNanos(3)); // the lock that followed the last offer change has run out
             session.setConfirmed(offerer.getUniqueId(), true);
 
             reload("enable-money-trade: true\ntrade-tax: 1.0\n");
@@ -803,6 +564,8 @@ class TradeReloadReconciliationTest {
             verify(offerer).sendMessage(contains(EXP_OFFER_WITHDRAWN));
             verify(counterparty).sendMessage(contains(EXP_OFFER_WITHDRAWN));
 
+            clock.addAndGet(java.util.concurrent.TimeUnit.SECONDS.toNanos(3)); // the lock that followed the last offer change has run out
+
             session.setConfirmed(offerer.getUniqueId(), true);
             tradeService.confirmTrade(counterparty);
 
@@ -826,6 +589,7 @@ class TradeReloadReconciliationTest {
             session.setMoney(offerer.getUniqueId(), 0.0);
 
             reload("enable-money-trade: false\n");
+            clock.addAndGet(java.util.concurrent.TimeUnit.SECONDS.toNanos(3)); // the lock that followed the last offer change has run out
             session.setConfirmed(offerer.getUniqueId(), true);
             tradeService.confirmTrade(counterparty);
 
@@ -839,18 +603,18 @@ class TradeReloadReconciliationTest {
     @DisplayName("enable-trade-log and cleanup-interval-hours")
     class CleanupTask {
 
-        private BukkitScheduler scheduler;
-        private BukkitTask first;
-        private BukkitTask second;
-        private BukkitTask third;
+        private TaskContext scheduler;
+        private TaskHandle first;
+        private TaskHandle second;
+        private TaskHandle third;
 
         @BeforeEach
         void distinctTasks() {
-            scheduler = Bukkit.getServer().getScheduler();
-            first = mock(BukkitTask.class);
-            second = mock(BukkitTask.class);
-            third = mock(BukkitTask.class);
-            when(scheduler.runTaskTimerAsynchronously(any(), any(Runnable.class), anyLong(), anyLong()))
+            scheduler = tasks.global();
+            first = mock(TaskHandle.class);
+            second = mock(TaskHandle.class);
+            third = mock(TaskHandle.class);
+            when(scheduler.runRepeating(any(Duration.class), any(Duration.class), any()))
                     .thenReturn(first, second, third);
         }
 
@@ -859,13 +623,13 @@ class TradeReloadReconciliationTest {
         void trueToFalseCancelsCleanupTask() throws Exception {
             loadConfig("enable-trade-log: true\n");
             logService.init();
-            verify(scheduler, times(1)).runTaskTimerAsynchronously(any(), any(Runnable.class), anyLong(), anyLong());
+            verify(scheduler, times(1)).runRepeating(any(Duration.class), any(Duration.class), any());
 
             reload("enable-trade-log: false\n");
 
             verify(first, times(1)).cancel();
-            verify(scheduler, times(1)).runTaskTimerAsynchronously(any(), any(Runnable.class), anyLong(), anyLong());
-            assertThat((BukkitTask) UltiTradeTestHelper.getField(logService, "cleanupTask")).isNull();
+            verify(scheduler, times(1)).runRepeating(any(Duration.class), any(Duration.class), any());
+            assertThat((TaskHandle) UltiTradeTestHelper.getField(logService, "cleanupTask")).isNull();
         }
 
         @Test
@@ -873,13 +637,13 @@ class TradeReloadReconciliationTest {
         void falseToTrueStartsCleanupTask() throws Exception {
             loadConfig("enable-trade-log: false\ncleanup-interval-hours: 6\n");
             logService.init();
-            verify(scheduler, never()).runTaskTimerAsynchronously(any(), any(Runnable.class), anyLong(), anyLong());
+            verify(scheduler, never()).runRepeating(any(Duration.class), any(Duration.class), any());
 
             reload("enable-trade-log: true\ncleanup-interval-hours: 6\n");
 
-            long ticks = 6L * 60L * 60L * 20L;
-            verify(scheduler, times(1)).runTaskTimerAsynchronously(any(), any(Runnable.class), eq(ticks), eq(ticks));
-            assertThat((BukkitTask) UltiTradeTestHelper.getField(logService, "cleanupTask")).isSameAs(first);
+            Duration ticks = Duration.ofHours(6);
+            verify(scheduler, times(1)).runRepeating(eq(ticks), eq(ticks), any());
+            assertThat((TaskHandle) UltiTradeTestHelper.getField(logService, "cleanupTask")).isSameAs(first);
         }
 
         @Test
@@ -891,13 +655,12 @@ class TradeReloadReconciliationTest {
             reload("enable-trade-log: true\ncleanup-interval-hours: 12\n");
             reload("enable-trade-log: true\ncleanup-interval-hours: 12\n");
 
-            long twelveHours = 12L * 60L * 60L * 20L;
-            verify(scheduler, times(1)).runTaskTimerAsynchronously(
-                    any(), any(Runnable.class), eq(twelveHours), eq(twelveHours));
-            verify(scheduler, times(2)).runTaskTimerAsynchronously(any(), any(Runnable.class), anyLong(), anyLong());
+            Duration twelveHours = Duration.ofHours(12);
+            verify(scheduler, times(1)).runRepeating(eq(twelveHours), eq(twelveHours), any());
+            verify(scheduler, times(2)).runRepeating(any(Duration.class), any(Duration.class), any());
             verify(first, times(1)).cancel();
             verify(second, never()).cancel();
-            assertThat((BukkitTask) UltiTradeTestHelper.getField(logService, "cleanupTask")).isSameAs(second);
+            assertThat((TaskHandle) UltiTradeTestHelper.getField(logService, "cleanupTask")).isSameAs(second);
         }
 
         @Test
@@ -909,8 +672,8 @@ class TradeReloadReconciliationTest {
             reload("enable-trade-log: true\ncleanup-interval-hours: 24\nmax-distance: 10\n");
 
             verify(first, never()).cancel();
-            verify(scheduler, times(1)).runTaskTimerAsynchronously(any(), any(Runnable.class), anyLong(), anyLong());
-            assertThat((BukkitTask) UltiTradeTestHelper.getField(logService, "cleanupTask")).isSameAs(first);
+            verify(scheduler, times(1)).runRepeating(any(Duration.class), any(Duration.class), any());
+            assertThat((TaskHandle) UltiTradeTestHelper.getField(logService, "cleanupTask")).isSameAs(first);
         }
 
         @Test
@@ -923,9 +686,9 @@ class TradeReloadReconciliationTest {
             verify(first, times(1)).cancel();
             reload("enable-trade-log: true\ncleanup-interval-hours: 24\n");
 
-            long day = 24L * 60L * 60L * 20L;
-            verify(scheduler, times(2)).runTaskTimerAsynchronously(any(), any(Runnable.class), eq(day), eq(day));
-            assertThat((BukkitTask) UltiTradeTestHelper.getField(logService, "cleanupTask")).isSameAs(second);
+            Duration day = Duration.ofHours(24);
+            verify(scheduler, times(2)).runRepeating(eq(day), eq(day), any());
+            assertThat((TaskHandle) UltiTradeTestHelper.getField(logService, "cleanupTask")).isSameAs(second);
         }
 
         @Test
@@ -936,7 +699,7 @@ class TradeReloadReconciliationTest {
 
             reload("enable-trade-log: false\ncleanup-interval-hours: 6\n");
 
-            verify(scheduler, never()).runTaskTimerAsynchronously(any(), any(Runnable.class), anyLong(), anyLong());
+            verify(scheduler, never()).runRepeating(any(Duration.class), any(Duration.class), any());
         }
 
         @Test
@@ -944,14 +707,14 @@ class TradeReloadReconciliationTest {
         void failedRescheduleKeepsPreviousTask() throws Exception {
             loadConfig("enable-trade-log: true\ncleanup-interval-hours: 24\n");
             logService.init();
-            when(scheduler.runTaskTimerAsynchronously(any(), any(Runnable.class), anyLong(), anyLong()))
+            when(scheduler.runRepeating(any(Duration.class), any(Duration.class), any()))
                     .thenThrow(new IllegalStateException("scheduler unavailable"));
 
             loadConfig("enable-trade-log: true\ncleanup-interval-hours: 12\n");
             assertThatThrownBy(() -> logService.reloadCleanupTask()).isInstanceOf(IllegalStateException.class);
 
             verify(first, never()).cancel();
-            assertThat((BukkitTask) UltiTradeTestHelper.getField(logService, "cleanupTask")).isSameAs(first);
+            assertThat((TaskHandle) UltiTradeTestHelper.getField(logService, "cleanupTask")).isSameAs(first);
         }
     }
 

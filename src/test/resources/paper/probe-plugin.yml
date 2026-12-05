@@ -1,0 +1,8 @@
+name: UltiTradePaperProbe
+version: '1'
+main: com.ultikits.plugins.trade.paper.TradePaperProbe
+api-version: '1.21'
+depend: [UltiTools]
+commands:
+  tradepaperprobe:
+    usage: '/tradepaperprobe <seed|verify> <backend>'

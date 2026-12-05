@@ -25,7 +25,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * repository's own records (UltiKits/UltiTools-Reborn#474, #544).
  * <ul>
  *   <li>{@code api-version} is the lowest UltiTools level this build runs on. This module is built
- *       against UltiTools 6.3.0, so it must declare {@code 630}: an older framework then refuses it at
+ *       against UltiTools 7.1.0, so it must declare {@code 710}: an older framework then refuses it at
  *       load with a clear warning instead of failing part-way through start-up.</li>
  *   <li>{@code identify-string} is the key the framework's update check and {@code /upm update} use to
  *       find this module in the UltiCloud catalogue; a module without it is skipped by both. It must
@@ -38,22 +38,20 @@ import static org.assertj.core.api.Assertions.assertThat;
  * Files outside the test classpath are found from the project directory Surefire reports
  * ({@code basedir}), not from whatever directory the runner started in.
  */
-@DisplayName("Release metadata: api-version 630, identify-string and the README's framework floor")
+@DisplayName("Release metadata: api-version 710, identify-string and the README's framework floor")
 class PluginMetadataTest {
 
-    /** The UltiTools level this module needs: 6.3, encoded the way {@code api-version} encodes it. */
-    private static final int REQUIRED_API_VERSION = 630;
+    private static final int REQUIRED_API_VERSION = 710;
 
     /** The README's UltiTools-API badge, e.g. {@code UltiTools--API-6.3.0%2B-blue}. */
     private static final Pattern BADGE = Pattern.compile("UltiTools--API-(\\d+\\.\\d+\\.\\d+)(?:%2B|\\+)?-");
 
     /**
      * A minimum-version claim in prose: {@code 6.3.0+}, {@code 6.3.0 或更高版本}, {@code 6.3.0 or later}.
-     * Only major version 6 is read, which in these READMEs is always the framework (module versions are
-     * 1.x/2.x; Paper and Java are written with two components).
+     * Framework compatibility claims include both the previous and current major version.
      */
     private static final Pattern MINIMUM_CLAIM =
-            Pattern.compile("\\b(6\\.\\d+\\.\\d+)(?:\\+|%2B|\\s*或更高|\\s+or (?:later|newer|higher))");
+            Pattern.compile("\\b([67]\\.\\d+\\.\\d+)(?:\\+|%2B|\\s*或更高|\\s+or (?:later|newer|higher))");
 
     private static YamlConfiguration shippedPluginYml() throws IOException {
         InputStream in = PluginMetadataTest.class.getClassLoader().getResourceAsStream("plugin.yml");
@@ -93,8 +91,8 @@ class PluginMetadataTest {
     }
 
     @Test
-    @DisplayName("plugin.yml declares api-version 630")
-    void declaresApiVersion630() throws Exception {
+    @DisplayName("plugin.yml declares api-version 710")
+    void declaresApiVersion710() throws Exception {
         YamlConfiguration yml = shippedPluginYml();
         // Control: this is the module's own descriptor, not some other plugin.yml on the classpath.
         assertThat(yml.getString("main")).as("control: main class").isEqualTo(UltiTrade.class.getName());
@@ -116,14 +114,14 @@ class PluginMetadataTest {
     }
 
     @Test
-    @DisplayName("the README's badge and every framework minimum in its prose name UltiTools 6.3")
+    @DisplayName("the README's badge and every framework minimum in its prose name UltiTools 7.1")
     void readmeNamesTheDeclaredFloor() throws Exception {
         String text = read(projectFile("README.md"));
         Matcher badge = BADGE.matcher(text);
         // Control: the badge is really there and parsed, so the comparison below is not vacuous.
         assertThat(badge.find()).as("README carries the UltiTools-API badge").isTrue();
         assertThat(namesLevel(badge.group(1), REQUIRED_API_VERSION))
-                .as("badge %s names UltiTools 6.3", badge.group(1))
+                .as("badge %s names UltiTools 7.1", badge.group(1))
                 .isTrue();
 
         List<String> stale = new ArrayList<>();
@@ -133,7 +131,7 @@ class PluginMetadataTest {
                 stale.add(claim.group());
             }
         }
-        assertThat(stale).as("framework minimums in the README that are not 6.3").isEmpty();
+        assertThat(stale).as("framework minimums in the README that are not 7.1").isEmpty();
     }
 
     @Test

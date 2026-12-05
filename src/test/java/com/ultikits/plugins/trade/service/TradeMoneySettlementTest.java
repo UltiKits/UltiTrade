@@ -1,8 +1,11 @@
 package com.ultikits.plugins.trade.service;
 
+import com.ultikits.ultitools.text.Text;
+
 import com.ultikits.plugins.trade.UltiTrade;
 import com.ultikits.plugins.trade.UltiTradeTestHelper;
 import com.ultikits.plugins.trade.config.TradeConfig;
+import com.ultikits.plugins.trade.entity.PendingStakeReturn;
 import com.ultikits.plugins.trade.entity.TradeSession;
 import com.ultikits.plugins.trade.i18n.CatalogueText;
 import com.ultikits.ultitools.interfaces.impl.logger.PluginLogger;
@@ -16,6 +19,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.ServerMock;
 import org.mockbukkit.mockbukkit.entity.PlayerMock;
@@ -25,14 +30,18 @@ import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyDouble;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
@@ -89,7 +98,7 @@ class TradeMoneySettlementTest {
         UltiTrade plugin = mock(UltiTrade.class);
         logger = mock(PluginLogger.class);
         lenient().when(plugin.getLogger()).thenReturn(logger);
-        lenient().when(plugin.i18n(anyString())).thenAnswer(CatalogueText.answer("en"));
+        com.ultikits.plugins.trade.i18n.CatalogueText.install(plugin, "en");
         TradeConfig config = UltiTradeTestHelper.createDefaultConfig();
         lenient().when(config.isEnableSounds()).thenReturn(false);
         lenient().when(config.isEnableParticles()).thenReturn(false);
@@ -141,6 +150,7 @@ class TradeMoneySettlementTest {
 
         service = new TradeService();
         UltiTradeTestHelper.setField(service, "plugin", plugin);
+        com.ultikits.plugins.trade.i18n.CatalogueText.install(service, "en");
         UltiTradeTestHelper.setField(service, "config", config);
         UltiTradeTestHelper.setField(service, "logService", mock(TradeLogService.class));
         UltiTradeTestHelper.setField(service, "economy", economy);
@@ -365,6 +375,91 @@ class TradeMoneySettlementTest {
         assertThat(balance(alice)).isEqualTo(1000.0);
         assertThat(balance(bob)).isEqualTo(1000.0);
         assertNoItemsMoved();
+    }
+
+    @Test
+    void paidTradeStillDeliversToTheBuyersWhenExperienceRebuildThrows() throws Exception {
+        service = spy(service);
+        TradeConfig config = UltiTradeTestHelper.getField(service, "config");
+        lenient().when(config.isEnableExpTrade()).thenReturn(true);
+        TradeSession session = openTrade();
+        alice.setLevel(1);
+        session.setExp(alice.getUniqueId(), 4);
+        doThrow(new IllegalStateException("simulated experience rebuild failure"))
+                .when(service).setTotalExperience(alice, 3);
+
+        catchThrowable(() -> service.completeTrade(session));
+        assertThat(balance(alice)).isEqualTo(1080.0);
+        assertThat(balance(bob)).isEqualTo(890.0);
+        service.cancelTrade(alice);
+        service.shutdown();
+
+        assertThat(count(bob, Material.EMERALD)).as("the paid-for stake goes to Bob, not Alice").isEqualTo(4);
+        assertThat(count(alice, Material.DIAMOND)).isEqualTo(10);
+        assertThat(count(alice, Material.EMERALD)).isZero();
+        assertThat(count(bob, Material.DIAMOND)).isZero();
+        verify(service, times(1)).setTotalExperience(alice, 3);
+        verify(economy, times(2)).withdrawPlayer(any(OfflinePlayer.class), anyDouble());
+        verify(economy, times(2)).depositPlayer(any(OfflinePlayer.class), anyDouble());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"true, false", "false, true", "false, false"})
+    void paidOfflineBuyersGoodsAreStoredOrKeptOnlyForTheBuyer(boolean writeSucceeds, boolean buyerReturns) throws Exception {
+        TradePendingReturnTest.InMemoryPendingReturns store = new TradePendingReturnTest.InMemoryPendingReturns();
+        store.failInsert = !writeSucceeds;
+        UltiTradeTestHelper.setField(service, "pendingReturns", store);
+        UltiTradeTestHelper.setField(service, "localPendingStore", true);
+        service = spy(service);
+        TradeConfig config = UltiTradeTestHelper.getField(service, "config");
+        lenient().when(config.isEnableExpTrade()).thenReturn(true);
+        TradeSession session = openTrade();
+        alice.setLevel(1);
+        session.setExp(alice.getUniqueId(), 4);
+        doAnswer(invocation -> {
+            bob.disconnect();
+            throw new IllegalStateException("experience rebuild failed after the buyer quit");
+        }).when(service).setTotalExperience(alice, 3);
+
+        service.completeTrade(session);
+        service.cancelTrade(session, Text.plain("repeated cancellation"));
+        server.getScheduler().performTicks(40);
+        service.cleanupExpiredTradeWindows();
+
+        assertThat(count(alice, Material.DIAMOND)).isEqualTo(10);
+        assertThat(count(alice, Material.EMERALD)).isZero();
+        assertThat(count(bob, Material.EMERALD)).isZero();
+        assertThat(store.attemptedOwners).containsExactly(bob.getUniqueId().toString());
+        if (writeSucceeds) {
+            assertThat(store.rows).singleElement().satisfies(row -> {
+                assertThat(row.getId()).isEqualTo(session.getSessionId() + ":" + bob.getUniqueId());
+                assertThat(row.getOwnerUuid()).isEqualTo(bob.getUniqueId().toString());
+                assertThat(TradeService.deserializeStacks(row.getItems())).containsExactly(new ItemStack(Material.EMERALD, 4));
+            });
+        } else if (buyerReturns) {
+            assertThat(store.rows).isEmpty();
+            assertThat(bob.reconnect()).isTrue();
+            service.deliverPendingReturns(bob);
+            service.deliverPendingReturns(bob);
+            assertThat(count(bob, Material.EMERALD)).isEqualTo(4);
+        }
+        service.shutdown();
+        if (!writeSucceeds && !buyerReturns) {
+            verify(logger).error(org.mockito.ArgumentMatchers.<Throwable>isNull(), argThat((String line) -> line
+                    .contains(session.getSessionId() + ":" + bob.getUniqueId())
+                    && line.contains("recipient " + bob.getUniqueId())
+                    && line.contains(TradeService.serializeStacks(java.util.List.of(new ItemStack(Material.EMERALD, 4))))));
+            assertThat(store.attemptedOwners).containsExactly(bob.getUniqueId().toString());
+            assertThat(count(alice, Material.EMERALD)).isZero();
+            assertThat(count(bob, Material.EMERALD)).isZero();
+        }
+        assertThat(store.rows).extracting(PendingStakeReturn::getOwnerUuid)
+                .containsExactlyElementsOf(writeSucceeds ? java.util.Collections.singletonList(bob.getUniqueId().toString())
+                        : java.util.Collections.emptyList());
+        assertThat(server.getWorlds().get(0).getEntitiesByClass(org.bukkit.entity.Item.class)).isEmpty();
+        assertThat(balance(alice)).isEqualTo(1080.0);
+        assertThat(balance(bob)).isEqualTo(890.0);
+        verify(service, times(1)).setTotalExperience(alice, 3);
     }
 
     /** The outcome-unknown line of {@code key} (`lang/en.yml`), filled as the module fills it. */

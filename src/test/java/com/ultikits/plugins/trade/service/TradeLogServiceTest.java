@@ -6,12 +6,18 @@ import com.ultikits.plugins.trade.entity.PlayerTradeSettings;
 import com.ultikits.plugins.trade.entity.TradeLogData;
 import com.ultikits.ultitools.interfaces.DataOperator;
 import com.ultikits.ultitools.interfaces.Query;
+import com.ultikits.ultitools.scheduling.Scheduler;
+import com.ultikits.ultitools.scheduling.TaskContext;
+import com.ultikits.ultitools.scheduling.TaskHandle;
+import com.ultikits.ultitools.scheduling.TaskState;
 
 import org.bukkit.entity.Player;
-import org.bukkit.scheduler.BukkitTask;
 import org.junit.jupiter.api.*;
 
+import java.time.Duration;
 import java.util.*;
+import java.util.function.Consumer;
+import java.util.concurrent.CompletableFuture;
 
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
@@ -22,6 +28,7 @@ class TradeLogServiceTest {
 
     private TradeLogService service;
     private TradeConfig config;
+    private Scheduler tasks;
     @SuppressWarnings("unchecked")
     private DataOperator<TradeLogData> logOperator = mock(DataOperator.class);
     @SuppressWarnings("unchecked")
@@ -39,9 +46,11 @@ class TradeLogServiceTest {
         config = UltiTradeTestHelper.createDefaultConfig();
 
         service = new TradeLogService();
+        tasks = UltiTradeTestHelper.mockTaskScheduler();
 
         // Inject dependencies via reflection
         UltiTradeTestHelper.setField(service, "plugin", UltiTradeTestHelper.getMockPlugin());
+        com.ultikits.plugins.trade.i18n.CatalogueText.install(service, "zh");
         UltiTradeTestHelper.setField(service, "config", config);
         UltiTradeTestHelper.setField(service, "logOperator", logOperator);
         UltiTradeTestHelper.setField(service, "settingsOperator", settingsOperator);
@@ -652,7 +661,7 @@ class TradeLogServiceTest {
         @Test
         @DisplayName("shutdown should cancel cleanup task")
         void cancelCleanupTask() throws Exception {
-            BukkitTask mockTask = mock(BukkitTask.class);
+            TaskHandle mockTask = mock(TaskHandle.class);
             UltiTradeTestHelper.setField(service, "cleanupTask", mockTask);
 
             service.shutdown();
@@ -700,12 +709,12 @@ class TradeLogServiceTest {
         @Test
         @DisplayName("shutdown should set cleanup task to null")
         void setCleanupTaskNull() throws Exception {
-            BukkitTask mockTask = mock(BukkitTask.class);
+            TaskHandle mockTask = mock(TaskHandle.class);
             UltiTradeTestHelper.setField(service, "cleanupTask", mockTask);
 
             service.shutdown();
 
-            BukkitTask taskAfter = UltiTradeTestHelper.getField(service, "cleanupTask");
+            TaskHandle taskAfter = UltiTradeTestHelper.getField(service, "cleanupTask");
             assertThat(taskAfter).isNull();
         }
     }
@@ -724,8 +733,7 @@ class TradeLogServiceTest {
             service.logCompletedTrade(session, player, player, 0, 0);
 
             // No interaction with scheduler since logging is disabled
-            verify(org.bukkit.Bukkit.getServer().getScheduler(), never())
-                    .runTaskAsynchronously(any(), any(Runnable.class));
+            verify(tasks.async(), never()).run(any(Runnable.class));
         }
 
         @Test
@@ -737,8 +745,7 @@ class TradeLogServiceTest {
 
             service.logCancelledTrade(session, "test reason");
 
-            verify(org.bukkit.Bukkit.getServer().getScheduler(), never())
-                    .runTaskAsynchronously(any(), any(Runnable.class));
+            verify(tasks.async(), never()).run(any(Runnable.class));
         }
     }
 
@@ -747,10 +754,33 @@ class TradeLogServiceTest {
     class LoggingEnabled {
 
         @Test
+        void retiringAQueuedAuditWritesItOnceBeforeShutdown() throws Exception {
+            var scheduler = mock(Scheduler.class);
+            var async = mock(TaskContext.class);
+            var handle = mock(TaskHandle.class);
+            var retired = new CompletableFuture<Void>();
+            when(scheduler.async()).thenReturn(async);
+            when(async.run(any(Runnable.class))).thenReturn(handle);
+            when(handle.completion()).thenReturn(retired);
+            when(handle.state()).thenReturn(TaskState.RETIRED);
+            UltiTradeTestHelper.setField(service, "scheduler", scheduler);
+            var session = new com.ultikits.plugins.trade.entity.TradeSession(player, player);
+
+            service.logCancelledTrade(session, "module unload");
+            verifyNoInteractions(logOperator);
+            var action = org.mockito.ArgumentCaptor.forClass(Runnable.class);
+            verify(async).run(action.capture());
+            retired.completeExceptionally(new IllegalStateException("retired"));
+            verify(logOperator).insert(any(TradeLogData.class));
+            action.getValue().run();
+            verifyNoMoreInteractions(logOperator);
+        }
+
+        @Test
         @DisplayName("logCompletedTrade should schedule async task when enabled")
         void logCompletedTradeEnabled() throws Exception {
             when(config.isEnableTradeLog()).thenReturn(true);
-            UltiTradeTestHelper.setField(service, "bukkitPlugin", org.bukkit.Bukkit.getPluginManager().getPlugin("UltiTools"));
+            UltiTradeTestHelper.setField(service, "scheduler", tasks);
 
             com.ultikits.plugins.trade.entity.TradeSession session = new com.ultikits.plugins.trade.entity.TradeSession(player, player);
 
@@ -759,29 +789,27 @@ class TradeLogServiceTest {
 
             service.logCompletedTrade(session, player, other, 5.0, 10);
 
-            verify(org.bukkit.Bukkit.getServer().getScheduler())
-                    .runTaskAsynchronously(any(), any(Runnable.class));
+            verify(tasks.async()).run(any(Runnable.class));
         }
 
         @Test
         @DisplayName("logCancelledTrade should schedule async task when enabled")
         void logCancelledTradeEnabled() throws Exception {
             when(config.isEnableTradeLog()).thenReturn(true);
-            UltiTradeTestHelper.setField(service, "bukkitPlugin", org.bukkit.Bukkit.getPluginManager().getPlugin("UltiTools"));
+            UltiTradeTestHelper.setField(service, "scheduler", tasks);
 
             com.ultikits.plugins.trade.entity.TradeSession session = new com.ultikits.plugins.trade.entity.TradeSession(player, player);
 
             service.logCancelledTrade(session, "test reason");
 
-            verify(org.bukkit.Bukkit.getServer().getScheduler())
-                    .runTaskAsynchronously(any(), any(Runnable.class));
+            verify(tasks.async()).run(any(Runnable.class));
         }
 
         @Test
         @DisplayName("logCompletedTrade async task should insert log and update stats")
         void logCompletedTradeAsync() throws Exception {
             when(config.isEnableTradeLog()).thenReturn(true);
-            UltiTradeTestHelper.setField(service, "bukkitPlugin", org.bukkit.Bukkit.getPluginManager().getPlugin("UltiTools"));
+            UltiTradeTestHelper.setField(service, "scheduler", tasks);
 
             com.ultikits.plugins.trade.entity.TradeSession session = new com.ultikits.plugins.trade.entity.TradeSession(player, player);
             session.setMoney(playerUuid, 100.0);
@@ -791,12 +819,11 @@ class TradeLogServiceTest {
             Player other = UltiTradeTestHelper.createMockPlayer("OtherPlayer", otherUuid);
 
             // Capture the Runnable
-            org.bukkit.scheduler.BukkitScheduler scheduler = org.bukkit.Bukkit.getServer().getScheduler();
             org.mockito.ArgumentCaptor<Runnable> captor = org.mockito.ArgumentCaptor.forClass(Runnable.class);
 
             service.logCompletedTrade(session, player, other, 5.0, 10);
 
-            verify(scheduler).runTaskAsynchronously(any(), captor.capture());
+            verify(tasks.async()).run(captor.capture());
 
             // Mock the query chain for updatePlayerStats -> getOrCreateSettings
             when(settingsOperator.query()).thenReturn(queryBuilder);
@@ -815,45 +842,45 @@ class TradeLogServiceTest {
         @DisplayName("logCancelledTrade async task should insert cancelled log")
         void logCancelledTradeAsync() throws Exception {
             when(config.isEnableTradeLog()).thenReturn(true);
-            UltiTradeTestHelper.setField(service, "bukkitPlugin", org.bukkit.Bukkit.getPluginManager().getPlugin("UltiTools"));
+            UltiTradeTestHelper.setField(service, "scheduler", tasks);
 
             com.ultikits.plugins.trade.entity.TradeSession session = new com.ultikits.plugins.trade.entity.TradeSession(player, player);
 
             org.bukkit.Server server = org.bukkit.Bukkit.getServer();
             when(server.getPlayer(any(UUID.class))).thenReturn(player);
 
-            org.bukkit.scheduler.BukkitScheduler scheduler = server.getScheduler();
             org.mockito.ArgumentCaptor<Runnable> captor = org.mockito.ArgumentCaptor.forClass(Runnable.class);
 
             service.logCancelledTrade(session, "Player left");
 
-            verify(scheduler).runTaskAsynchronously(any(), captor.capture());
+            verify(tasks.async()).run(captor.capture());
+            when(server.getPlayer(any(UUID.class))).thenReturn(null);
 
-            // Run the async task
             captor.getValue().run();
 
-            // Should insert a log
-            verify(logOperator).insert(any(TradeLogData.class));
+            var log = org.mockito.ArgumentCaptor.forClass(TradeLogData.class);
+            verify(logOperator).insert(log.capture());
+            assertThat(log.getValue().getPlayer1Name()).isEqualTo(player.getName());
+            assertThat(log.getValue().getPlayer2Name()).isEqualTo(player.getName());
         }
 
         @Test
         @DisplayName("logCompletedTrade should handle exception in async task")
         void logCompletedTradeException() throws Exception {
             when(config.isEnableTradeLog()).thenReturn(true);
-            UltiTradeTestHelper.setField(service, "bukkitPlugin", org.bukkit.Bukkit.getPluginManager().getPlugin("UltiTools"));
+            UltiTradeTestHelper.setField(service, "scheduler", tasks);
 
             com.ultikits.plugins.trade.entity.TradeSession session = new com.ultikits.plugins.trade.entity.TradeSession(player, player);
             UUID otherUuid = UUID.randomUUID();
             Player other = UltiTradeTestHelper.createMockPlayer("OtherPlayer", otherUuid);
 
-            org.bukkit.scheduler.BukkitScheduler scheduler = org.bukkit.Bukkit.getServer().getScheduler();
             org.mockito.ArgumentCaptor<Runnable> captor = org.mockito.ArgumentCaptor.forClass(Runnable.class);
 
             doThrow(new RuntimeException("DB error")).when(logOperator).insert(any());
 
             service.logCompletedTrade(session, player, other, 0, 0);
 
-            verify(scheduler).runTaskAsynchronously(any(), captor.capture());
+            verify(tasks.async()).run(captor.capture());
 
             // Should not throw
             captor.getValue().run();
@@ -863,20 +890,19 @@ class TradeLogServiceTest {
         @DisplayName("logCancelledTrade should handle exception in async task")
         void logCancelledTradeException() throws Exception {
             when(config.isEnableTradeLog()).thenReturn(true);
-            UltiTradeTestHelper.setField(service, "bukkitPlugin", org.bukkit.Bukkit.getPluginManager().getPlugin("UltiTools"));
+            UltiTradeTestHelper.setField(service, "scheduler", tasks);
 
             com.ultikits.plugins.trade.entity.TradeSession session = new com.ultikits.plugins.trade.entity.TradeSession(player, player);
             org.bukkit.Server server = org.bukkit.Bukkit.getServer();
             when(server.getPlayer(any(UUID.class))).thenReturn(player);
 
-            org.bukkit.scheduler.BukkitScheduler scheduler = server.getScheduler();
             org.mockito.ArgumentCaptor<Runnable> captor = org.mockito.ArgumentCaptor.forClass(Runnable.class);
 
             doThrow(new RuntimeException("DB error")).when(logOperator).insert(any());
 
             service.logCancelledTrade(session, "test");
 
-            verify(scheduler).runTaskAsynchronously(any(), captor.capture());
+            verify(tasks.async()).run(captor.capture());
 
             // Should not throw
             captor.getValue().run();
@@ -949,14 +975,14 @@ class TradeLogServiceTest {
             when(config.isEnableTradeLog()).thenReturn(true);
             when(config.getCleanupIntervalHours()).thenReturn(24);
 
+            UltiTradeTestHelper.setField(service, "scheduler", tasks);
             service.init();
 
             verify(UltiTradeTestHelper.getMockPlugin()).getDataOperator(TradeLogData.class);
             verify(UltiTradeTestHelper.getMockPlugin()).getDataOperator(PlayerTradeSettings.class);
 
-            long expectedTicks = 24L * 60L * 60L * 20L;
-            verify(org.bukkit.Bukkit.getServer().getScheduler()).runTaskTimerAsynchronously(
-                    any(), any(Runnable.class), eq(expectedTicks), eq(expectedTicks));
+            Duration interval = Duration.ofHours(24);
+            verify(tasks.global()).runRepeating(eq(interval), eq(interval), any());
         }
 
         @Test
@@ -964,10 +990,10 @@ class TradeLogServiceTest {
         void initSkipsCleanupWhenDisabled() throws Exception {
             when(config.isEnableTradeLog()).thenReturn(false);
 
+            UltiTradeTestHelper.setField(service, "scheduler", tasks);
             service.init();
 
-            verify(org.bukkit.Bukkit.getServer().getScheduler(), never())
-                    .runTaskTimerAsynchronously(any(), any(Runnable.class), anyLong(), anyLong());
+            verify(tasks.global(), never()).runRepeating(any(Duration.class), any(Duration.class), any());
         }
     }
 
@@ -987,13 +1013,16 @@ class TradeLogServiceTest {
             when(UltiTradeTestHelper.getMockPlugin().getDataOperator(TradeLogData.class))
                     .thenReturn(logOperator);
 
-            org.bukkit.scheduler.BukkitScheduler scheduler = org.bukkit.Bukkit.getServer().getScheduler();
-            org.mockito.ArgumentCaptor<Runnable> captor = org.mockito.ArgumentCaptor.forClass(Runnable.class);
+            org.mockito.ArgumentCaptor<Consumer<TaskHandle>> tick = org.mockito.ArgumentCaptor.captor();
+            org.mockito.ArgumentCaptor<Runnable> cleanup = org.mockito.ArgumentCaptor.forClass(Runnable.class);
 
+            UltiTradeTestHelper.setField(service, "scheduler", tasks);
             service.init();
 
-            verify(scheduler).runTaskTimerAsynchronously(any(), captor.capture(), anyLong(), anyLong());
-            return captor.getValue();
+            verify(tasks.global()).runRepeating(any(Duration.class), any(Duration.class), tick.capture());
+            tick.getValue().accept(mock(TaskHandle.class));
+            verify(tasks.async()).run(cleanup.capture());
+            return cleanup.getValue();
         }
 
         @Test

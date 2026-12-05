@@ -1,5 +1,7 @@
 package com.ultikits.plugins.trade.config;
 
+import static com.ultikits.plugins.trade.text.TradeText.arg;
+
 import java.io.File;
 import java.io.IOException;
 import java.util.Collections;
@@ -7,8 +9,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.Consumer;
 
-import com.ultikits.plugins.trade.util.Placeholders;
-import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.plugins.trade.text.TradeText;
 
 import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
@@ -60,17 +61,17 @@ public final class RemovedConfigKeys {
      * own case, so a key added to {@link #REMOVED} without guidance fails loudly rather than printing
      * someone else's.
      */
-    private static String reasonFor(String removedKey, UltiToolsPlugin plugin) {
+    private static String reasonFor(String removedKey, TradeText tradeText) {
         switch (removedKey) {
             case "trade-timeout":
-                return plugin.i18n("removed_key_reason_trade_timeout");
+                return tradeText.log("removed_key_reason_trade_timeout");
             case "messages.toggle-on":
             case "messages.toggle-off":
             case "messages.block-success":
             case "messages.unblock-success":
             case "messages.already-blocked":
             case "messages.not-blocked":
-                return plugin.i18n("removed_key_reason_moved").replace("{ENTRY}", REMOVED.get(removedKey));
+                return tradeText.log("removed_key_reason_moved", arg("entry", REMOVED.get(removedKey)));
             default:
                 throw new IllegalStateException("No guidance for removed key " + removedKey);
         }
@@ -101,9 +102,9 @@ public final class RemovedConfigKeys {
      *
      * @param configFile the operator's {@code config/trade.yml}; may be {@code null}
      * @param warn       where to send each warning, normally the module logger's warn method
-     * @param plugin     the module, whose language file supplies the warning's text
+     * @param tradeText  the module message renderer
      */
-    public static void warnAboutLeftovers(File configFile, Consumer<String> warn, UltiToolsPlugin plugin) {
+    public static void warnAboutLeftovers(File configFile, Consumer<String> warn, TradeText tradeText) {
         if (configFile == null || !configFile.isFile()) {
             return;
         }
@@ -119,10 +120,10 @@ public final class RemovedConfigKeys {
                 // still named in the sentence for any consumer that does not.
                 // One pass: the operator's path is inserted exactly as it is, even when a directory
                 // name contains a placeholder token (the class of UltiKits/UltiMail#37).
-                warn.accept(Placeholders.fill(plugin.i18n("removed_key_warning"),
-                        "{FILE}", configFile.getPath(),
-                        "{KEY}", entry.getKey(),
-                        "{REASON}", reasonFor(entry.getKey(), plugin)));
+                warn.accept(tradeText.log("removed_key_warning",
+                        arg("file", configFile.getPath()),
+                        arg("key", entry.getKey()),
+                        arg("reason", reasonFor(entry.getKey(), tradeText))));
             }
         }
     }

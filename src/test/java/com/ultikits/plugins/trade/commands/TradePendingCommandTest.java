@@ -41,9 +41,9 @@ class TradePendingCommandTest {
     @BeforeEach
     void setUp() throws Exception {
         UltiTradeTestHelper.setUp();
-        when(UltiTradeTestHelper.getMockPlugin().i18n(anyString())).thenAnswer(CatalogueText.answer("en"));
+        com.ultikits.plugins.trade.i18n.CatalogueText.install(UltiTradeTestHelper.getMockPlugin(), "en");
         tradeService = mock(TradeService.class);
-        command = new TradeCommand(UltiTradeTestHelper.getMockPlugin(), tradeService, mock(TradeLogService.class));
+        command = new TradeCommand(com.ultikits.plugins.trade.i18n.CatalogueText.renderer("en"), tradeService, mock(TradeLogService.class));
         console = mock(CommandSender.class);
         when(console.getName()).thenReturn("CONSOLE");
     }

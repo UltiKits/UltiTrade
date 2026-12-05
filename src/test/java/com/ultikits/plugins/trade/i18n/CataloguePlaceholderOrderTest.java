@@ -20,7 +20,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * and so that no later change to positional formatting can swap two values silently. Found on two
  * entries added for UltiKits/UltiTrade#32 while reviewing that fix.
  */
-@DisplayName("Placeholders appear in the same order in lang/en.yml and lang/zh.yml")
+@DisplayName("Placeholders appear in the same order in messages/en.yml and messages/zh.yml")
 class CataloguePlaceholderOrderTest {
 
     private static final Pattern PLACEHOLDER = Pattern.compile("\\{[A-Z_]+}");

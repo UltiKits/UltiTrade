@@ -74,6 +74,7 @@ class TradeSettingsRowRecreateTest {
     private TradeLogService server() throws Exception {
         TradeLogService service = new TradeLogService();
         UltiTradeTestHelper.setField(service, "plugin", UltiTradeTestHelper.getMockPlugin());
+        com.ultikits.plugins.trade.i18n.CatalogueText.install(service, "zh");
         UltiTradeTestHelper.setField(service, "config", UltiTradeTestHelper.createDefaultConfig());
         UltiTradeTestHelper.setField(service, "settingsOperator", database.openAs(PlayerTradeSettings.class));
         return service;
@@ -111,7 +112,7 @@ class TradeSettingsRowRecreateTest {
         assertThat(read).as("a restarted server finds the row").isNotNull();
         assertThat(read.isTradeEnabled()).as("holding the state the player was told about").isFalse();
         verify(UltiTradeTestHelper.getMockLogger(), never()).warn(org.mockito.ArgumentMatchers.startsWith(
-                UltiTradeTestHelper.getMockPlugin().i18n("log_settings_save_failed").replace("{PLAYER}", "Settler")));
+                com.ultikits.plugins.trade.i18n.CatalogueText.text("zh", "log_settings_save_failed").replace("{PLAYER}", "Settler")));
         verify(UltiTradeTestHelper.getMockLogger(), never()).warn(org.mockito.ArgumentMatchers.any(Throwable.class),
                 org.mockito.ArgumentMatchers.anyString());
     }

@@ -60,7 +60,7 @@ class TradeExperienceCapSettlementTest {
 
         UltiTrade plugin = mock(UltiTrade.class);
         lenient().when(plugin.getLogger()).thenReturn(mock(PluginLogger.class));
-        lenient().when(plugin.i18n(anyString())).thenAnswer(CatalogueText.answer("en"));
+        com.ultikits.plugins.trade.i18n.CatalogueText.install(plugin, "en");
         TradeConfig config = UltiTradeTestHelper.createDefaultConfig();
         lenient().when(config.isEnableSounds()).thenReturn(false);
         lenient().when(config.isEnableParticles()).thenReturn(false);
@@ -71,6 +71,7 @@ class TradeExperienceCapSettlementTest {
 
         service = new TradeService();
         UltiTradeTestHelper.setField(service, "plugin", plugin);
+        com.ultikits.plugins.trade.i18n.CatalogueText.install(service, "en");
         UltiTradeTestHelper.setField(service, "config", config);
         UltiTradeTestHelper.setField(service, "logService", mock(TradeLogService.class));
     }

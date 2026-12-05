@@ -1,5 +1,7 @@
 package com.ultikits.plugins.trade.service;
 
+import com.ultikits.ultitools.text.Text;
+
 import com.ultikits.plugins.trade.UltiTrade;
 import com.ultikits.plugins.trade.UltiTradeTestHelper;
 import com.ultikits.plugins.trade.config.TradeConfig;
@@ -95,7 +97,7 @@ class TradePendingReturnClaimTest {
         PluginLogger logger = mock(PluginLogger.class);
         loggers.add(logger);
         lenient().when(plugin.getLogger()).thenReturn(logger);
-        lenient().when(plugin.i18n(anyString())).thenAnswer(CatalogueText.answer("en"));
+        com.ultikits.plugins.trade.i18n.CatalogueText.install(plugin, "en");
         lenient().when(plugin.getDataOperator(PendingStakeReturn.class)).thenReturn(operator);
         TradeConfig config = UltiTradeTestHelper.createDefaultConfig();
         lenient().when(config.isEnableSounds()).thenReturn(false);
@@ -103,6 +105,7 @@ class TradePendingReturnClaimTest {
         lenient().when(config.isEnableMoneyTrade()).thenReturn(false);
         TradeService service = new TradeService();
         UltiTradeTestHelper.setField(service, "plugin", plugin);
+        com.ultikits.plugins.trade.i18n.CatalogueText.install(service, "en");
         UltiTradeTestHelper.setField(service, "config", config);
         UltiTradeTestHelper.setField(service, "logService", mock(TradeLogService.class));
         UltiTradeTestHelper.setField(service, "economy", mock(Economy.class));
@@ -129,7 +132,7 @@ class TradePendingReturnClaimTest {
         session.setItem(awayId, 1, new ItemStack(Material.EMERALD, 1));
         Map<UUID, TradeSession> active = UltiTradeTestHelper.getField(serverA, "activeSessions");
         active.put(session.getSessionId(), session);
-        serverA.cancelTrade(session, "test");
+        serverA.cancelTrade(session, Text.plain("test"));
         assertThat(rows()).as("precondition: one pending row").hasSize(1);
     }
 

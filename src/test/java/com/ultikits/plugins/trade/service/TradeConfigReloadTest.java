@@ -62,7 +62,7 @@ class TradeConfigReloadTest {
         setResourceFolderPath(plugin, moduleFolder.toString());
         // No language is loaded in a unit test; answer from the Chinese file this module ships, as the
         // framework does under the default language (UltiKits/UltiTrade#16)
-        doAnswer(com.ultikits.plugins.trade.i18n.CatalogueText.answer("zh")).when(plugin).i18n(anyString());
+        com.ultikits.plugins.trade.i18n.CatalogueText.install(plugin, "zh");
 
         TradeConfig config = new TradeConfig();
         config.init(plugin);
@@ -71,11 +71,13 @@ class TradeConfigReloadTest {
         TradeService service = new TradeService();
         // The module plugin, whose language file the service reads (UltiKits/UltiTrade#16)
         UltiTradeTestHelper.setField(service, "plugin", UltiTradeTestHelper.getMockPlugin());
+        com.ultikits.plugins.trade.i18n.CatalogueText.install(service, "zh");
         TradeLogService logService = mock(TradeLogService.class);
         when(logService.isTradeEnabled(any())).thenReturn(true);
         when(logService.isBlocked(any(), any())).thenReturn(false);
         UltiTradeTestHelper.setField(service, "config", config);
         UltiTradeTestHelper.setField(service, "logService", logService);
+        UltiTradeTestHelper.setField(service, "scheduler", UltiTradeTestHelper.mockTaskScheduler());
         UltiTradeTestHelper.setField(service, "economy", mock(Economy.class));
 
         World world = mock(World.class);

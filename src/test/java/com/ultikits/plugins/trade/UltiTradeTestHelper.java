@@ -3,6 +3,14 @@ package com.ultikits.plugins.trade;
 import com.ultikits.plugins.trade.config.TradeConfig;
 import com.ultikits.ultitools.interfaces.DataOperator;
 import com.ultikits.ultitools.interfaces.impl.logger.PluginLogger;
+import com.ultikits.ultitools.scheduling.Scheduler;
+import com.ultikits.ultitools.scheduling.TaskContext;
+import com.ultikits.ultitools.scheduling.TaskHandle;
+import com.ultikits.ultitools.ui.ContainerSpec;
+import com.ultikits.ultitools.ui.Grid;
+import com.ultikits.ultitools.ui.GridSession;
+import com.ultikits.ultitools.ui.SlotContainer;
+import com.ultikits.ultitools.ui.UiService;
 
 import net.milkbowl.vault.economy.Economy;
 import net.milkbowl.vault.economy.EconomyResponse;
@@ -34,7 +42,9 @@ import org.mockbukkit.mockbukkit.scheduler.BukkitSchedulerMock;
 import org.mockbukkit.mockbukkit.services.ServicesManagerMock;
 
 import java.lang.reflect.Field;
+import java.time.Duration;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.logging.Logger;
 
 import static org.mockito.ArgumentMatchers.*;
@@ -56,6 +66,39 @@ public final class UltiTradeTestHelper {
     private static UltiTrade mockPlugin;
     private static PluginLogger mockLogger;
 
+    public static Scheduler mockTaskScheduler() {
+        var scheduler = mock(Scheduler.class);
+        var global = mock(TaskContext.class);
+        var async = mock(TaskContext.class);
+        when(scheduler.global()).thenReturn(global);
+        when(scheduler.async()).thenReturn(async);
+        when(global.runRepeating(any(Duration.class), any(Duration.class), any())).thenAnswer(invocation -> mock(TaskHandle.class));
+        when(async.run(any(Runnable.class))).thenAnswer(invocation -> {
+            var task = mock(TaskHandle.class);
+            when(task.completion()).thenReturn(new CompletableFuture<>());
+            return task;
+        });
+        return scheduler;
+    }
+
+    public static UiService mockGridUi() {
+        UiService ui = mock(UiService.class);
+        when(ui.container(any(ContainerSpec.class))).thenAnswer(invocation -> {
+            ContainerSpec spec = invocation.getArgument(0);
+            SlotContainer container = mock(SlotContainer.class);
+            when(container.size()).thenReturn(spec.size());
+            when(container.contents()).thenReturn(spec.initial());
+            return container;
+        });
+        when(ui.show(any(Player.class), any(Grid.class))).thenAnswer(invocation -> {
+            GridSession view = mock(GridSession.class);
+            when(view.result()).thenReturn(new CompletableFuture<>());
+            when(view.isOpen()).thenReturn(true);
+            return view;
+        });
+        return ui;
+    }
+
     /**
      * Set up UltiTrade mock. Must be called before each test.
      */
@@ -73,8 +116,7 @@ public final class UltiTradeTestHelper {
 
         // i18n answers from the Chinese catalogue this module really ships, so a test sees the text an
         // operator on the default language sees
-        lenient().when(mockPlugin.i18n(anyString()))
-                .thenAnswer(com.ultikits.plugins.trade.i18n.CatalogueText.answer("zh"));
+        com.ultikits.plugins.trade.i18n.CatalogueText.install(mockPlugin, "zh");
 
         // Mock getDataOperator
         lenient().when(mockPlugin.getDataOperator(any()))
