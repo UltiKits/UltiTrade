@@ -44,7 +44,20 @@ jobs:
         env:
           ULTITOOLS_ACCEPT_MOJANG_EULA: 'true'
         run: |
+          # The module JAR is whatever this build produced; the step fails unless exactly one matches.
+          shopt -s nullglob
+          jars=()
+          for jar in target/UltiTrade-*.jar; do
+            case "$(basename "$jar")" in
+              original-*|*-sources.jar|*-javadoc.jar) ;;
+              *) jars+=("$jar") ;;
+            esac
+          done
+          if [ "${#jars[@]}" -ne 1 ]; then
+            echo "expected exactly one UltiTrade JAR in target/, found ${#jars[@]}: ${jars[*]}" >&2
+            exit 1
+          fi
           bash src/test/paper/verify-file-fixtures.sh target \
             "$HOME/.cache/ultitools-testkit/paper/26.3/258/paper.jar" \
             "$HOME/.m2/repository/com/ultikits/UltiTools-API/7.1.0/UltiTools-API-7.1.0.jar" \
-            target/UltiTrade-3.0.0-SNAPSHOT.jar
+            "${jars[0]}"
