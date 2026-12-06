@@ -174,7 +174,7 @@ enable-clickable-buttons: true # 启用聊天可点击按钮
 
 ## 📝 更新日志
 
-### 未发布 / Unreleased
+### v3.0.0 (2026-12-07)
 
 - Added an opt-in fixed trade-window lifetime (`window-timeout`), with localized notices and safe stake return on expiry (#41).
 - Added optional `server-name` for the claim label in `/trade pending list`; the resolved-meanwhile warning now asks for a duplicate check (#95). 新增可选 `server-name`，用于 `/trade pending list` 的服务器标签；“处理期间已被服主处理”的警告现在会提示检查重复物品（#95）。
