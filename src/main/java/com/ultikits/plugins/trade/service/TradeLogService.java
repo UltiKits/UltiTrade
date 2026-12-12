@@ -148,7 +148,7 @@ public class TradeLogService {
 
         // Start cleanup task
         if (config.isEnableTradeLog()) {
-            cleanupTask = scheduleCleanupTask(config.getCleanupIntervalHours());
+            cleanupTask = scheduleCleanupTask(config.getCleanupIntervalHours(), Duration.ofSeconds(1));
         }
     }
 
@@ -168,16 +168,16 @@ public class TradeLogService {
         if (enabled == (previous != null) && (!enabled || intervalHours == scheduledIntervalHours)) {
             return;
         }
-        TaskHandle next = enabled ? scheduleCleanupTask(intervalHours) : null;
+        TaskHandle next = enabled ? scheduleCleanupTask(intervalHours, Duration.ofHours(intervalHours)) : null;
         if (previous != null) {
             previous.cancel();
         }
         cleanupTask = next;
     }
 
-    private TaskHandle scheduleCleanupTask(int intervalHours) {
+    private TaskHandle scheduleCleanupTask(int intervalHours, Duration initialDelay) {
         Duration interval = Duration.ofHours(intervalHours);
-        TaskHandle task = scheduler.global().runRepeating(interval, interval,
+        TaskHandle task = scheduler.global().runRepeating(initialDelay, interval,
                 handle -> scheduler.async().run(this::cleanupOldLogs));
         scheduledIntervalHours = intervalHours;
         return task;

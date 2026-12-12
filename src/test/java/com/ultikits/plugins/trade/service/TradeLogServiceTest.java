@@ -971,7 +971,7 @@ class TradeLogServiceTest {
 
         @Test
         @DisplayName("init should wire the data operators and schedule cleanup when trade logging is enabled")
-        void initSchedulesCleanupWhenEnabled() throws Exception {
+        void initSchedulesCleanupBeforeDailyRestart() throws Exception {
             when(config.isEnableTradeLog()).thenReturn(true);
             when(config.getCleanupIntervalHours()).thenReturn(24);
 
@@ -982,7 +982,7 @@ class TradeLogServiceTest {
             verify(UltiTradeTestHelper.getMockPlugin()).getDataOperator(PlayerTradeSettings.class);
 
             Duration interval = Duration.ofHours(24);
-            verify(tasks.global()).runRepeating(eq(interval), eq(interval), any());
+            verify(tasks.global()).runRepeating(eq(Duration.ofSeconds(1)), eq(interval), any());
         }
 
         @Test
