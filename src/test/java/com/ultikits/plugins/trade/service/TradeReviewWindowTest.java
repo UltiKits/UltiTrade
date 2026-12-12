@@ -44,6 +44,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
@@ -569,34 +570,34 @@ class TradeReviewWindowTest {
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void deathCloseReportsTheOwner(boolean reviewing, ServerMock server) throws Exception {
-        Fixture fixture = startTrade(server);
-        var owner = fixture.first();
-        if (reviewing) {
-            trades.confirmTrade(owner);
-            fixture.time().advanceTicks(5);
-        }
-        assertCancellation(fixture, " died", () -> {
-            owner.closeInventory(InventoryCloseEvent.Reason.DEATH);
+        Fixture fixture = deathFixture(server, reviewing);
+        assertCancellation(fixture, false, () -> {
+            fixture.first().closeInventory(InventoryCloseEvent.Reason.DEATH);
             fixture.time().advanceTicks(5);
         });
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void deathCloseDuringDispatchKeepsItsReason(boolean reviewing, ServerMock server) throws Exception {
+    private Fixture deathFixture(ServerMock server, boolean reviewing) throws Exception {
         Fixture fixture = startTrade(server);
         if (reviewing) {
             trades.confirmTrade(fixture.first());
             fixture.time().advanceTicks(5);
             assertThat(reviewMarker(fixture.first().getOpenInventory().getTopInventory())).isNotBlank();
         }
+        return fixture;
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void deathCloseDuringDispatchKeepsItsReason(boolean reviewing, ServerMock server) throws Exception {
+        Fixture fixture = deathFixture(server, reviewing);
         Listener listener = new Listener() {
             @EventHandler(priority = EventPriority.HIGHEST)
             public void closeOnDeath(PlayerDeathEvent event) {
                 event.getEntity().closeInventory(InventoryCloseEvent.Reason.DEATH);
             }
         };
-        assertDeathDispatch(server, fixture, listener, " died");
+        assertDeathDispatch(server, fixture, listener, false);
     }
 
     @ParameterizedTest
@@ -610,15 +611,15 @@ class TradeReviewWindowTest {
                 trades.cancelTrade(event.getEntity());
             }
         };
-        assertDeathDispatch(server, fixture, listener, prevented ? " cancelled the trade" : " died");
+        assertDeathDispatch(server, fixture, listener, prevented);
     }
 
-    private void assertDeathDispatch(ServerMock server, Fixture fixture, Listener listener, String suffix) throws Exception {
+    private void assertDeathDispatch(ServerMock server, Fixture fixture, Listener listener, boolean prevented) throws Exception {
         server.getPluginManager().registerEvents(listener, server.getPluginManager().getPlugin("UltiTools"));
         try {
             var death = new PlayerDeathEvent(fixture.first(), mock(DamageSource.class),
                     new ArrayList<>(), 0, Component.empty(), false);
-            assertCancellation(fixture, suffix, () -> {
+            assertCancellation(fixture, prevented, () -> {
                 server.getPluginManager().callEvent(death);
                 fixture.time().advanceTicks(5);
             });
@@ -627,24 +628,37 @@ class TradeReviewWindowTest {
         }
     }
 
-    private void assertCancellation(Fixture fixture, String suffix, Runnable action) throws Exception {
+    private void assertCancellation(Fixture fixture, boolean prevented, Runnable action) throws Exception {
+        var settings = fixture.first().getServer().getPluginManager().getPlugin("UltiTools").getConfig();
+        var language = settings.get("language");
+        var fallback = settings.get("fallback-language");
+        fixture.first().setLocale(Locale.US);
+        fixture.second().setLocale(Locale.SIMPLIFIED_CHINESE);
         TradeLogService original = UltiTradeTestHelper.getField(trades, "logService");
         var log = mock(TradeLogService.class);
         UltiTradeTestHelper.setField(trades, "logService", log);
         try {
+            settings.set("language", "auto");
+            settings.set("fallback-language", "en");
             action.run();
         } finally {
             UltiTradeTestHelper.setField(trades, "logService", original);
+            settings.set("language", language);
+            settings.set("fallback-language", fallback);
         }
-        String reason = fixture.first().getName() + suffix;
-        verify(log).logCancelledTrade(fixture.trade(), reason);
-        for (var player : List.of(fixture.first(), fixture.second())) {
-            var lines = new ArrayList<String>();
-            for (String message; (message = player.nextMessage()) != null;) {
-                lines.add(message);
-            }
-            assertThat(lines).anyMatch(line -> line.contains(reason));
+        String name = fixture.first().getName();
+        String english = name + (prevented ? " cancelled the trade" : " died");
+        verify(log).logCancelledTrade(fixture.trade(), english);
+        assertReason(fixture.first(), english);
+        assertReason(fixture.second(), name + (prevented ? " 取消了交易" : " 死亡了"));
+    }
+
+    private static void assertReason(PlayerMock player, String reason) {
+        var lines = new ArrayList<String>();
+        for (String message; (message = player.nextMessage()) != null;) {
+            lines.add(message);
         }
+        assertThat(lines).anyMatch(line -> line.contains(reason));
     }
 
     private Fixture startTrade(ServerMock server) throws Exception {
