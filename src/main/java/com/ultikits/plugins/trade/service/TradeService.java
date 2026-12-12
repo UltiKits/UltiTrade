@@ -201,6 +201,7 @@ public class TradeService {
                 }
             }
             returned.removeAll(undeliveredOnUnload);
+            returned.addAll(journal.failedRetirements());
             retireStakes(returned);
         }
         // Cancel all active sessions. Each is isolated: a failure while closing one trade must not
@@ -1770,7 +1771,10 @@ public class TradeService {
 
     private void retireStakes(Set<String> ids) {
         var logger = plugin.getLogger();
-        journal.retireAll(ids).exceptionally(failure -> {
+        if (ids.isEmpty()) {
+            return;
+        }
+        journal.retireAll(ids, newClaimMarker()).exceptionally(failure -> {
             logger.error(failure, "Could not retire trade stakes " + ids);
             return null;
         });
@@ -2711,6 +2715,9 @@ public class TradeService {
      */
     @Scheduled(period = 20, async = false)
     public void cleanupExpiredTradeWindows() {
+        if (journal != null && !journal.failedRetirements().isEmpty()) {
+            retireStakes(journal.failedRetirements());
+        }
         cleanupExpiredTradeWindows(nanoTime.getAsLong());
     }
 

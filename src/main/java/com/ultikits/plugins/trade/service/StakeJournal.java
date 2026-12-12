@@ -14,6 +14,7 @@ import java.util.function.Consumer;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.ConcurrentHashMap;
 
 /** Serializes escrow edits and retirement in submission order. Only detached rows cross threads. */
 final class StakeJournal {
@@ -22,7 +23,8 @@ final class StakeJournal {
     private static final String PREFIX = "stake|";
     private final DataOperator<PendingStakeReturn> store;
     private final CompletableFuture<String> marker;
-    private final Set<String> edited = new HashSet<>();
+    private final Set<String> edited = ConcurrentHashMap.newKeySet();
+    private final Set<String> failedRetirements = ConcurrentHashMap.newKeySet();
     private CompletableFuture<Void> tail;
     private final Set<UUID> recoveredOwners = new HashSet<>();
 
@@ -114,34 +116,71 @@ final class StakeJournal {
         return enqueue(token -> write(id, count == 0 ? null : row, token));
     }
 
-    CompletableFuture<Void> retireAll(Set<String> ids) {
-        var keys = ids.stream().filter(edited::remove).map(StakeJournal::stakeId).toList();
-        return keys.isEmpty() ? CompletableFuture.completedFuture(null)
-                : enqueue(token -> keys.forEach(store::delById));
+    Set<String> failedRetirements() {
+        return Set.copyOf(failedRetirements);
+    }
+
+    CompletableFuture<Void> retireAll(Set<String> ids, String claim) {
+        var keys = new HashSet<>(ids);
+        keys.retainAll(edited);
+        if (keys.isEmpty()) {
+            return CompletableFuture.completedFuture(null);
+        }
+        failedRetirements.removeAll(keys);
+        // Commit the reconciliation evidence separately. A rollback of the delete must
+        // never turn a delivered stack back into an automatic return.
+        enqueue(token -> keys.forEach(id -> hold(id, token, claim)));
+        tail = tail.thenRunAsync(() -> transaction(() -> keys.forEach(id -> store.delById(stakeId(id)))),
+                Thread::startVirtualThread).whenComplete((ignored, failure) -> {
+            if (failure == null) {
+                edited.removeAll(keys);
+            } else {
+                failedRetirements.addAll(keys);
+            }
+        });
+        return tail;
+    }
+
+    private void hold(String id, String token, String claim) {
+        var row = store.getById(stakeId(id));
+        if (row == null || TradeService.isClaimMarker(row.getDeliveryToken())) {
+            return;
+        }
+        row.setAfterDelivery(row.getItems());
+        row.setItems("");
+        row.setDeliveryToken(claim);
+        if (!store.updateIf(row, WhereCondition.builder().column("delivery_token").value(token).build())) {
+            throw new IllegalStateException("Cannot hold stake " + id);
+        }
     }
 
     private CompletableFuture<Void> enqueue(Consumer<String> change) {
         // Even after a failed edit, cancellation must be able to retire an earlier snapshot.
         tail = tail.handleAsync((ignored, previousFailure) -> {
             String token = marker.join();
-            for (int attempt = 0; ; attempt++) {
-                try {
-                    store.transaction(() -> {
-                        change.accept(token);
-                        return null;
-                    });
-                    return null;
-                } catch (Exception failure) {
-                    // A simultaneous log write can briefly lock SQLite. Retry the entire
-                    // idempotent transaction on this worker, never on the server thread.
-                    if (attempt >= 5 || !busy(failure)) {
-                        throw new CompletionException(failure);
-                    }
-                    java.util.concurrent.locks.LockSupport.parkNanos(10_000_000L << attempt);
-                }
-            }
+            transaction(() -> change.accept(token));
+            return null;
         }, Thread::startVirtualThread);
         return tail;
+    }
+
+    private void transaction(Runnable change) {
+        for (int attempt = 0; ; attempt++) {
+            try {
+                store.transaction(() -> {
+                    change.run();
+                    return null;
+                });
+                return;
+            } catch (Exception failure) {
+                // A simultaneous log write can briefly lock SQLite. Retry the entire
+                // idempotent transaction on this worker, never on the server thread.
+                if (attempt >= 5 || !busy(failure)) {
+                    throw new CompletionException(failure);
+                }
+                java.util.concurrent.locks.LockSupport.parkNanos(10_000_000L << attempt);
+            }
+        }
     }
 
     static boolean busy(Throwable failure) {

@@ -91,6 +91,26 @@ class TradePendingReturnClaimStateTest {
     }
 
     @Test
+    void aFailedRetirementRemainsRetryableAfterTheStoreRecovers() throws Exception {
+        var identity = dir.resolve("server");
+        var failing = around(table, "delById", () -> {
+            throw new IllegalStateException("connection failed");
+        }, NOTHING);
+        var journal = new StakeJournal(failing, identity, Set.of());
+        String key = UUID.randomUUID() + ":" + awayId;
+        journal.save(key, awayId, "offer", 1).join();
+        journal.retireAll(Set.of(key), "claimed|test").handle((ignored, failure) -> null).join();
+        new StakeJournal(table, identity, Set.of()).pending().join();
+        assertThat(rows()).singleElement().satisfies(row -> {
+            assertThat(TradeService.isClaimMarker(row.getDeliveryToken())).isTrue();
+            assertThat(row.getAfterDelivery()).isEqualTo("offer");
+        });
+        journal.retireAll(Set.of(key), "claimed|test").join();
+        new StakeJournal(table, identity, Set.of()).pending().join();
+        assertThat(rows()).isEmpty();
+    }
+
+    @Test
     void recoveryRetriesOneFailedRowAndStillReleasesTheOther() throws Exception {
         var identity = dir.resolve("origin");
         var journal = new StakeJournal(table, identity, Set.of());
@@ -201,7 +221,7 @@ class TradePendingReturnClaimStateTest {
         journal.save(id, awayId, "", 0).join();
         assertThat(rows()).isEmpty();
         journal.save(id, awayId, "second", 1);
-        journal.retireAll(Set.of(id)).join();
+        journal.retireAll(Set.of(id), "claimed|test").join();
         assertThat(rows()).isEmpty();
     }
 
