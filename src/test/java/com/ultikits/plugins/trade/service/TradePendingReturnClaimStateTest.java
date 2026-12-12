@@ -91,6 +91,22 @@ class TradePendingReturnClaimStateTest {
     }
 
     @Test
+    void confirmedRecoveryAwaitingDeletionIsNotListed() throws Exception {
+        var journal = new StakeJournal(table, dir.resolve("server"), Set.of());
+        journal.save(UUID.randomUUID() + ":" + awayId, awayId,
+                TradeService.serializeStacks(List.of(new ItemStack(Material.DIAMOND))), 1).join();
+        new StakeJournal(table, dir.resolve("server"), Set.of()).pending().join();
+        var service = serverWith(around(table, "delById", () -> {
+            throw new IllegalStateException("delete unavailable");
+        }, NOTHING));
+        service.deliverPendingReturns(joining());
+        assertThat(rows()).singleElement().satisfies(row -> assertThat(row.getStackCount()).isZero());
+        List<PendingStakeReturn> automatic = new ArrayList<>();
+        service.heldClaims(automatic::add);
+        assertThat(automatic).isEmpty();
+    }
+
+    @Test
     void recoveredRemainderStaysOnTheAutomaticList() throws Exception {
         var journal = new StakeJournal(table, dir.resolve("server"), Set.of());
         journal.save(UUID.randomUUID() + ":" + awayId, awayId, TradeService.serializeStacks(

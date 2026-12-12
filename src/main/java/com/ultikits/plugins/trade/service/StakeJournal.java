@@ -61,7 +61,8 @@ final class StakeJournal {
     }
 
     static boolean recovered(PendingStakeReturn row) {
-        return row.getDeliveryToken() == null && row.getId() != null && row.getId().startsWith(KEY_PREFIX);
+        return row.getDeliveryToken() == null && row.getId() != null && row.getId().startsWith(KEY_PREFIX)
+                && row.getStackCount() > 0 && row.getItems() != null && !row.getItems().isEmpty();
     }
 
     CompletableFuture<Void> pending() {
