@@ -129,12 +129,12 @@ class RemovedConfigKeysTest {
     @ParameterizedTest(name = "{0}")
     @CsvSource({
         "trade-timeout,             UltiKits/UltiTrade#41",
-        "messages.toggle-on,        trade_toggle_on",
-        "messages.toggle-off,       trade_toggle_off",
-        "messages.block-success,    block_success",
-        "messages.unblock-success,  unblock_success",
-        "messages.already-blocked,  already_blocked",
-        "messages.not-blocked,      not_blocked",
+        "messages.toggle-on,        trade.trade.toggle_on",
+        "messages.toggle-off,       trade.trade.toggle_off",
+        "messages.block-success,    trade.block.success",
+        "messages.unblock-success,  trade.unblock.success",
+        "messages.already-blocked,  trade.already.blocked",
+        "messages.not-blocked,      trade.not.blocked",
     })
     @DisplayName("POSITIVE CONTROL: each leftover key alone produces exactly one warning, saying where the setting went")
     void warnsAboutEachLeftoverKeyAlone(String key, String whereItWent, @TempDir File dir) throws IOException {
@@ -154,7 +154,14 @@ class RemovedConfigKeysTest {
                 .contains("'" + key + "'")
                 .contains(whereItWent);
         if (key.startsWith("messages.")) {
-            assertThat(warnings.get(0)).contains("lang/").contains("UltiKits/UltiTrade#17");
+            for (String locale : List.of("en", "zh")) {
+                assertThat(CatalogueText.catalogue(locale)).containsKey(whereItWent);
+                warnings.clear();
+                RemovedConfigKeys.warnAboutLeftovers(file, warnings::add, CatalogueText.renderer(locale));
+                assertThat(warnings).singleElement().asString()
+                        .contains(whereItWent, "messages/<locale>.yml", "/ul reload UltiTrade")
+                        .doesNotContain("lang/");
+            }
         } else {
             assertThat(warnings.get(0)).contains("request-timeout").contains("window-timeout").contains("#18");
         }
