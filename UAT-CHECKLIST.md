@@ -236,7 +236,7 @@ once. If the fixture cannot prove the write did not commit, mark this scenario b
 The UAT executor must supply and record a reversible test-only fixture that captures the actual
 `TradeSession` and defers this session's quit/close cancellation until the specified accounts have
 really disconnected. On the server thread it then calls the loaded service's
-`cancelTrade(session, "UAT offline return")` once. It must leave item return, ORM storage, join listeners
+`cancelTrade(session, Text.plain("UAT offline return"))` once. It must leave item return, ORM storage, join listeners
 and player-data saves running in the candidate implementation, not replace them with mocks.
 
 Modes: provide B's captured real last position as the known-location control; return no offline
