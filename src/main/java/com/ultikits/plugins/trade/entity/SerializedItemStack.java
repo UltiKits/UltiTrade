@@ -4,6 +4,7 @@ import java.lang.reflect.Type;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -210,7 +211,19 @@ public class SerializedItemStack {
             .map(SerializedItemStack::fromItemStack)
             .filter(Objects::nonNull)
             .collect(Collectors.toList());
-        return listToJson(serialized);
+        // MySQL utf8mb3 cannot store supplementary characters. Escape each UTF-16
+        // surrogate after Gson serialization so JSON readers recover the original text.
+        String json = listToJson(serialized);
+        StringBuilder escaped = new StringBuilder();
+        int start = 0;
+        for (int i = 0; i < json.length(); i++) {
+            char ch = json.charAt(i);
+            if (Character.isSurrogate(ch)) {
+                escaped.append(json, start, i).append("\\u").append(HexFormat.of().toHexDigits(ch));
+                start = i + 1;
+            }
+        }
+        return start == 0 ? json : escaped.append(json, start, json.length()).toString();
     }
     
     /**
