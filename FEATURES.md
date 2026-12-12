@@ -285,6 +285,10 @@ A pre-upgrade `cancel_reason` that exactly matches a valid encoded value is indi
 from a new encoded reason. For example, the getter reads a historical literal
 `ultitrade:b64:8J+agA==` as 🚀. The stored value stays unchanged.
 
+For reasons that need encoding, keep the rendered message within 49,140 UTF-8 bytes,
+including the player name. The prefix and Base64 then fit in MySQL’s 65,535-byte `TEXT`
+column. A longer encoded message can cause strict MySQL to reject the entire trade log row.
+
 ## Configuration
 
 Every `@ConfigEntry`-annotated field on this module's one `@ConfigEntity` class, `TradeConfig`
