@@ -197,6 +197,7 @@ public final class TradeKeys {
             Map.entry("pending_not_held", "trade.pending.not_held"),
             Map.entry("pending_voided", "trade.pending.voided"),
             Map.entry("pending_redelivered", "trade.pending.redelivered"),
+            Map.entry("pending_recovered", "trade.pending.recovered"),
             Map.entry("pending_list_empty", "trade.pending.list_empty"),
             Map.entry("pending_list_entry", "trade.pending.list_entry"),
             Map.entry("pending_list_header", "trade.pending.list_header"),

@@ -295,7 +295,7 @@ class TradeUnverifiedUnloadTest {
         return UltiTradeTestHelper.getField(inTransit.get(trade.getSessionId() + ":" + owner), "taken");
     }
 
-    private static List<String> unregister(Fixture fixture) {
+    private List<String> unregister(Fixture fixture) throws Exception {
         List<String> messages = new ArrayList<>();
         var handler = new Handler() {
             @Override
@@ -317,6 +317,7 @@ class TradeUnverifiedUnloadTest {
         try {
             fixture.manager().unregister(fixture.module());
             fixture.time().advanceTicks(25);
+            UltiTradeTestHelper.<StakeJournal>getField(trades, "journal").pending().join();
         } finally {
             fixture.logger().removeHandler(handler);
         }

@@ -1,0 +1,137 @@
+package com.ultikits.plugins.trade.service;
+
+import com.ultikits.plugins.trade.entity.PendingStakeReturn;
+import com.ultikits.ultitools.entities.WhereCondition;
+import com.ultikits.ultitools.interfaces.DataOperator;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.function.Consumer;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+
+/** Serializes escrow edits and retirement in submission order. Only detached rows cross threads. */
+final class StakeJournal {
+    private static final String KEY_PREFIX = "stake:";
+    private static final String PREFIX = "stake|";
+    private final DataOperator<PendingStakeReturn> store;
+    private final CompletableFuture<String> marker;
+    private final Set<String> edited = new HashSet<>();
+    private CompletableFuture<Void> tail;
+
+    StakeJournal(DataOperator<PendingStakeReturn> store, Path identity, Set<UUID> live) {
+        this.store = store;
+        marker = CompletableFuture.supplyAsync(() -> {
+            try {
+                if (Files.notExists(identity)) {
+                    Files.createDirectories(identity.getParent());
+                    Files.writeString(identity, UUID.randomUUID().toString(), StandardOpenOption.CREATE_NEW);
+                }
+                return PREFIX + UUID.fromString(Files.readString(identity).trim());
+            } catch (IOException failure) {
+                throw new CompletionException(failure);
+            }
+        }, Thread::startVirtualThread);
+        tail = marker.thenAcceptAsync(token -> {
+            var local = WhereCondition.builder().column("delivery_token").value(token).build();
+            for (var row : store.getAll(local)) {
+                if (!token.equals(row.getDeliveryToken()) || !row.getId().startsWith(KEY_PREFIX)) {
+                    continue;
+                }
+                UUID session = UUID.fromString(row.getId().substring(KEY_PREFIX.length()).split(":", 2)[0]);
+                if (!live.contains(session)) {
+                    row.setDeliveryToken(null);
+                    store.updateIf(row, local);
+                }
+            }
+        }, Thread::startVirtualThread);
+    }
+
+    static boolean active(PendingStakeReturn row) {
+        return row != null && row.getDeliveryToken() != null && row.getDeliveryToken().startsWith(PREFIX);
+    }
+
+    static String stakeId(String transferId) {
+        return KEY_PREFIX + transferId;
+    }
+
+    static boolean recovered(PendingStakeReturn row) {
+        return row.getDeliveryToken() == null && row.getId() != null && row.getId().startsWith(KEY_PREFIX);
+    }
+
+    CompletableFuture<Void> pending() {
+        return tail;
+    }
+
+    CompletableFuture<Void> save(String id, UUID owner, String items, int count) {
+        edited.add(id);
+        var row = new PendingStakeReturn();
+        row.setId(stakeId(id));
+        row.setOwnerUuid(owner.toString());
+        row.setItems(items);
+        row.setStackCount(count);
+        row.setCreatedAt(System.currentTimeMillis());
+        return enqueue(token -> write(id, count == 0 ? null : row, token));
+    }
+
+    CompletableFuture<Void> retireAll(Set<String> ids) {
+        var keys = ids.stream().filter(edited::remove).map(StakeJournal::stakeId).toList();
+        return keys.isEmpty() ? CompletableFuture.completedFuture(null)
+                : enqueue(token -> keys.forEach(store::delById));
+    }
+
+    private CompletableFuture<Void> enqueue(Consumer<String> change) {
+        // Even after a failed edit, cancellation must be able to retire an earlier snapshot.
+        tail = tail.handleAsync((ignored, previousFailure) -> {
+            String token = marker.join();
+            for (int attempt = 0; ; attempt++) {
+                try {
+                    store.transaction(() -> {
+                        change.accept(token);
+                        return null;
+                    });
+                    return null;
+                } catch (Exception failure) {
+                    // A simultaneous log write can briefly lock SQLite. Retry the entire
+                    // idempotent transaction on this worker, never on the server thread.
+                    if (attempt >= 5 || !busy(failure)) {
+                        throw new CompletionException(failure);
+                    }
+                    java.util.concurrent.locks.LockSupport.parkNanos(10_000_000L << attempt);
+                }
+            }
+        }, Thread::startVirtualThread);
+        return tail;
+    }
+
+    private static boolean busy(Throwable failure) {
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+            if (cause instanceof java.sql.SQLException && String.valueOf(cause.getMessage()).contains("[SQLITE_BUSY]")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void write(String id, PendingStakeReturn next, String token) {
+        if (next == null) {
+            store.delById(stakeId(id));
+            return;
+        }
+        next.setDeliveryToken(token);
+        var current = store.getById(next.getId());
+        if (current == null) {
+            // A queued edit can run after the ordinary pending return committed.
+            if (store.getById(id) == null) {
+                store.insert(next);
+            }
+        } else if (!token.equals(current.getDeliveryToken()) || store.updateCounted(next) != 1) {
+            throw new IllegalStateException("Cannot update stake " + id);
+        }
+    }
+}

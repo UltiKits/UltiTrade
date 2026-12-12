@@ -30,6 +30,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -87,6 +88,47 @@ class TradePendingReturnClaimStateTest {
     @AfterEach
     void tearDown() throws Exception {
         UltiTradeTestHelper.tearDown();
+    }
+
+    @Test
+    void onlyTheOriginRecoversTheLatestOrphanedOfferOnce() throws Exception {
+        var identity = dir.resolve("origin");
+        var session = UUID.randomUUID();
+        var id = session + ":" + awayId;
+        var journal = new StakeJournal(table, identity, Set.of());
+        journal.save(id, awayId, TradeService.serializeStacks(List.of(new ItemStack(Material.DIAMOND, 8))), 1);
+        journal.save(id, awayId, TradeService.serializeStacks(List.of(new ItemStack(Material.DIAMOND, 3))), 1).join();
+
+        new StakeJournal(table, dir.resolve("other"), Set.of()).pending().join();
+        new StakeJournal(table, identity, Set.of(session)).pending().join();
+        server().deliverPendingReturns(joining());
+        assertThat(savedFile).isEmpty();
+        assertThat(rows()).singleElement().matches(StakeJournal::active);
+
+        var reopened = database.openAs(PendingStakeReturn.class);
+        new StakeJournal(reopened, identity, Set.of()).pending().join();
+        assertThat(rows()).singleElement().matches(StakeJournal::recovered);
+        var restarted = serverWith(reopened);
+        List<PendingStakeReturn> automatic = new ArrayList<>();
+        assertThat(restarted.heldClaims(automatic::add)).isEmpty();
+        assertThat(automatic).extracting(PendingStakeReturn::getId).containsExactly(StakeJournal.stakeId(id));
+        restarted.deliverPendingReturns(joining());
+        new StakeJournal(table, identity, Set.of()).pending().join();
+        server().deliverPendingReturns(joining());
+        assertThat(count(savedFile, Material.DIAMOND)).isEqualTo(3);
+        assertThat(rows()).isEmpty();
+    }
+
+    @Test
+    void withdrawalsAndRetirementCannotBeOvertakenByEarlierWrites() {
+        var journal = new StakeJournal(table, dir.resolve("origin"), Set.of());
+        var id = UUID.randomUUID() + ":" + awayId;
+        journal.save(id, awayId, "first", 1);
+        journal.save(id, awayId, "", 0).join();
+        assertThat(rows()).isEmpty();
+        journal.save(id, awayId, "second", 1);
+        journal.retireAll(Set.of(id)).join();
+        assertThat(rows()).isEmpty();
     }
 
     /** A process death at a chosen point; nothing after it runs. */

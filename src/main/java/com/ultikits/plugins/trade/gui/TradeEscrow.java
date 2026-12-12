@@ -16,6 +16,7 @@ import org.bukkit.inventory.ItemStack;
 import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
@@ -26,6 +27,11 @@ public final class TradeEscrow {
     private final SlotContainer second;
 
     public TradeEscrow(UiService ui, TradeSession trade, Predicate<UUID> canEdit, Runnable changed,
+                       Function<UUID, UndeliveredHandler> undelivered) {
+        this(ui, trade, canEdit, owner -> changed.run(), undelivered);
+    }
+
+    public TradeEscrow(UiService ui, TradeSession trade, Predicate<UUID> canEdit, Consumer<UUID> changed,
                        Function<UUID, UndeliveredHandler> undelivered) {
         this.trade = trade;
         first = create(ui, trade.getPlayer1(), canEdit, changed, undelivered);
@@ -40,14 +46,14 @@ public final class TradeEscrow {
     }
 
     private static SlotContainer create(UiService ui, UUID owner, Predicate<UUID> canEdit,
-                                        Runnable changed, Function<UUID, UndeliveredHandler> undelivered) {
+                                        Consumer<UUID> changed, Function<UUID, UndeliveredHandler> undelivered) {
         return ui.container(ContainerSpec.storage(SIZE)
                 .initial(owner, Collections.nCopies(SIZE, ItemStack.empty()))
                 .disposition(Disposition.RETURN_TO_CONTRIBUTORS)
                 .endWhenUnviewed(false)
                 .policy(request -> owner.equals(request.viewer().getUniqueId()) && canEdit.test(owner)
                         ? TransferDecision.allow() : TransferDecision.refuse())
-                .onChange(change -> changed.run())
+                .onChange(change -> changed.accept(owner))
                 .undelivered(undelivered.apply(owner))
                 .build());
     }

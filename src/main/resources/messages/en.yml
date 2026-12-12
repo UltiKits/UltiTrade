@@ -188,6 +188,7 @@ trade.pending.resolve_failed: "<red>Entry <id> could not be resolved: storage er
 trade.pending.not_held: "<red>Entry <id> is not held (unknown id, or already resolved)."
 trade.pending.voided: "<green>Entry <id> was voided and removed."
 trade.pending.redelivered: "<green>Entry <id> was released: it is handed over at the player's next join (now, if they are online here)."
+trade.pending.recovered: "<yellow>Recovered trade <id> for <uuid> (<count> stacks). Automatic return on join."
 trade.pending.list_empty: "<green>No held trade-stake hand-overs."
 trade.pending.list_entry: "<gray><id> <white><player> <gray>(<uuid>) claimed <time> on <server>: <white><items>"
 trade.pending.list_header: "<yellow>Held trade-stake hand-overs (<count>):"

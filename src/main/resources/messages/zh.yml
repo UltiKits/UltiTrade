@@ -188,6 +188,7 @@ trade.pending.resolve_failed: "<red>条目 <id> 无法处理：存储错误（�
 trade.pending.not_held: "<red>条目 <id> 未被暂扣（编号不存在，或已处理）。"
 trade.pending.voided: "<green>条目 <id> 已作废并删除。"
 trade.pending.redelivered: "<green>条目 <id> 已解除暂扣：将在玩家下次进服时发还（若其正在本服在线则立即发还）。"
+trade.pending.recovered: "<yellow>已恢复交易 <id>，玩家 <uuid>（<count> 组物品）。上线时自动归还。"
 trade.pending.list_empty: "<green>没有暂扣的交易物品发还。"
 trade.pending.list_entry: "<gray><id> <white><player> <gray>（<uuid>）于 <time> 在 <server> 占用：<white><items>"
 trade.pending.list_header: "<yellow>暂扣的交易物品发还（<count>）："
