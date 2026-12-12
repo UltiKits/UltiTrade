@@ -41,6 +41,7 @@ import org.bukkit.boss.BarStyle;
 import org.bukkit.boss.BossBar;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
+import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.inventory.InventoryCloseEvent;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.inventory.Inventory;
@@ -115,6 +116,7 @@ public class TradeService {
     private DataOperator<PendingStakeReturn> pendingReturns;
     private boolean localPendingStore;
     private final Map<String, StakeTransfer> stakeTransfers = new LinkedHashMap<>();
+    private final Map<PlayerDeathEvent, StakeTransfer> deathTransfers = new IdentityHashMap<>();
     private int nextReturnCheck;
     private int returnBackoff;
     private boolean processingReturns;
@@ -1453,12 +1455,27 @@ public class TradeService {
      * Cancel a trade.
      */
     public void cancelTrade(TradeSession session, Text reason) {
+        cancelTrade(session, reason, null);
+    }
+
+    private void cancelTrade(TradeSession session, Text reason, PlayerDeathEvent death) {
         if (session.getState() != TradeSession.TradeState.TRADING) {
             return;
         }
         session.setState(TradeSession.TradeState.CANCELLING);
-        startTransfers(session);
+        var transfers = startTransfers(session);
         session.freezeStakes();
+        if (death != null && !death.getKeepInventory()) {
+            for (StakeTransfer transfer : transfers) {
+                if (transfer.owner.equals(death.getEntity().getUniqueId())) {
+                    transfer.take();
+                    // Later listeners can edit the drops and still cancel the death.
+                    transfer.taken.forEach(item -> death.getDrops().add(item.clone()));
+                    deathTransfers.put(death, transfer);
+                    finishTransfer(transfer);
+                }
+            }
+        }
         finishCancellation(session, reason);
     }
 
@@ -1510,9 +1527,25 @@ public class TradeService {
      * Cancel trade by player.
      */
     public void cancelTrade(Player player) {
+        cancelTradeByPlayer(player, null);
+    }
+
+    public void cancelTradeOnDeath(PlayerDeathEvent event) {
+        cancelTradeByPlayer(event.getEntity(), event);
+    }
+
+    public void finishDeathTransfer(PlayerDeathEvent event) {
+        StakeTransfer transfer = deathTransfers.remove(event);
+        if (transfer != null && event.isCancelled()) {
+            stakeTransfers.put(transfer.key(), transfer);
+            processReturns(transfer.session.getSessionId(), transfer.owner, false);
+        }
+    }
+
+    private void cancelTradeByPlayer(Player player, PlayerDeathEvent death) {
         TradeSession session = getSession(player.getUniqueId());
         if (session != null) {
-            cancelTrade(session, tradeText.text("cancel_reason_player_cancelled", arg("player", player.getName())));
+            cancelTrade(session, tradeText.text("cancel_reason_player_cancelled", arg("player", player.getName())), death);
         }
     }
     
