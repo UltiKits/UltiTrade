@@ -1235,8 +1235,6 @@ public class TradeService {
         // Every check runs before anything moves: a trade cancelled by a check leaves every balance,
         // every experience level and every item where it was (UltiKits/UltiTrade#58).
         double taxRate = config.getTradeTax();
-        double moneyTax1 = money1 * taxRate;
-        double moneyTax2 = money2 * taxRate;
         if (moneyAvailable) {
             if (money1 > 0 && currentEconomy.getBalance(player1) < money1) {
                 cancelSettlement(session, tradeText.text("cancel_reason_insufficient_money", arg("player", player1.getName())));
@@ -1272,11 +1270,11 @@ public class TradeService {
         // UltiKits/UltiTrade#58). A balance can still change between the check above and the withdrawal
         // (another server sharing the economy's database, an asynchronous plugin), so the economy's own
         // answer decides.
-        if (moneyAvailable && !settleMoney(session, currentEconomy, player1, player2, money1, money2, moneyTax1, moneyTax2)) {
+        if (moneyAvailable && !settleMoney(session, currentEconomy, player1, player2, money1, money2, taxRate)) {
             return;
         }
         if (moneyAvailable) {
-            moneyTax = moneyTax1 + moneyTax2;
+            moneyTax = money1 * taxRate + money2 * taxRate;
         }
         for (StakeTransfer transfer : transfers) {
             transfer.paid = true;
@@ -1343,11 +1341,11 @@ public class TradeService {
      * Vault type: the class must stay loadable without Vault (UltiKits/UltiTrade#49).
      */
     private boolean settleMoney(TradeSession session, Object economy, Player player1, Player player2,
-                                double money1, double money2, double tax1, double tax2) {
+                                double money1, double money2, double taxRate) {
         Player[] payers = {player1, player2};
         Player[] payees = {player2, player1};
         double[] amounts = {money1, money2};
-        double[] netAmounts = {money1 - tax1, money2 - tax2};
+        double[] netAmounts = {netMoney(money1, taxRate), netMoney(money2, taxRate)};
         boolean[] withdrawn = new boolean[2];
         for (int i = 0; i < 2; i++) {
             if (amounts[i] <= 0) {
@@ -2767,6 +2765,11 @@ public class TradeService {
         // value (0.29, not 0.28999999999999998), so the product is the decimal the operator wrote times the offer.
         return BigDecimal.valueOf(rate).multiply(BigDecimal.valueOf(offered))
                 .setScale(0, RoundingMode.FLOOR).intValue();
+    }
+
+    /** Subtract the tax before formatting. Multiplying by (1 - rate) can change the displayed cent. */
+    public static double netMoney(double offered, double rate) {
+        return offered - offered * rate;
     }
 
     /**

@@ -6,11 +6,15 @@ import com.ultikits.plugins.trade.entity.TradeSession;
 import com.ultikits.plugins.trade.service.TradeService;
 
 import org.bukkit.Bukkit;
+import org.bukkit.ChatColor;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.parallel.ResourceLock;
+import org.junit.jupiter.api.parallel.Resources;
 
+import java.util.Locale;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.*;
@@ -53,6 +57,31 @@ class TradeConfirmPageTest {
         UltiTradeTestHelper.tearDown();
     }
 
+
+    @Test
+    @ResourceLock(Resources.LOCALE)
+    void reviewUsesSettlementNetForBothPlayers() {
+        doCallRealMethod().when(Bukkit.getServer()).getItemFactory();
+        com.ultikits.plugins.trade.i18n.TradeSeams.speak(tradeService, "en");
+        when(config.getTradeTax()).thenReturn(0.10);
+        session.setMoney(uuid1, 10001.55);
+
+        Locale previous = Locale.getDefault(Locale.Category.FORMAT);
+        try {
+            Locale.setDefault(Locale.Category.FORMAT, Locale.US);
+            var sender = new TradeConfirmPage(tradeService, session, player1);
+            var receiver = new TradeConfirmPage(tradeService, session, player2);
+
+            assertThat(receiver.item(TradeConfirmPage.THEIR_MONEY_SLOT).getItemMeta().getLore())
+                    .extracting(ChatColor::stripColor).contains("You receive: 9001.39");
+            assertThat(receiver.item(TradeConfirmPage.INFO_SLOT).getItemMeta().getLore())
+                    .extracting(ChatColor::stripColor).contains("  Money: 9001.39");
+            assertThat(sender.item(TradeConfirmPage.YOUR_MONEY_SLOT).getItemMeta().getLore())
+                    .extracting(ChatColor::stripColor).contains("They receive after tax: 9001.39");
+        } finally {
+            Locale.setDefault(Locale.Category.FORMAT, previous);
+        }
+    }
 
     @Test
     void countDoesNotOverwriteEitherSidesThirdPreview() {
