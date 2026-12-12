@@ -94,20 +94,20 @@ public final class TradeGUI {
             yourLore.add(legacy("gui_money_click"));
             if (taxRate > 0 && yourMoney > 0) {
                 yourLore.add(legacy("gui_tax_rate", arg("rate", String.format("%.1f%%", taxRate * 100))));
-                yourLore.add(legacy("gui_tax", arg("amount", String.format("%.2f", yourTax))));
-                yourLore.add(legacy("gui_other_receives", arg("amount", String.format("%.2f", theirReceive))));
+                yourLore.add(legacy("gui_tax", arg("amount", formatMoney(yourTax))));
+                yourLore.add(legacy("gui_other_receives", arg("amount", formatMoney(theirReceive))));
             }
             
             ItemStack yourMoneyItem = createItem(Material.GOLD_NUGGET, 
-                legacy("gui_your_money") + ": " + white(String.format("%.2f", yourMoney)),
+                legacy("gui_your_money") + ": " + white(formatMoney(yourMoney)),
                 yourLore.toArray(new String[0]));
             slots[YOUR_MONEY_SLOT] = yourMoneyItem;
             
             double theirTax = theirMoney * taxRate;
             ItemStack theirMoneyItem = createItem(Material.GOLD_NUGGET,
-                legacy("gui_their_money") + ": " + white(String.format("%.2f", theirMoney)),
+                legacy("gui_their_money") + ": " + white(formatMoney(theirMoney)),
                 taxRate > 0 && theirMoney > 0
-                    ? incomingTaxLore(String.format("%.2f", theirTax), String.format("%.2f", theirMoney - theirTax))
+                    ? incomingTaxLore(formatMoney(theirTax), formatMoney(theirMoney - theirTax))
                     : new String[0]);
             slots[THEIR_MONEY_SLOT] = theirMoneyItem;
         } else {
@@ -207,6 +207,10 @@ public final class TradeGUI {
     private void updateCancelButton() {
         ItemStack cancelBtn = createItem(Material.BARRIER, legacy("gui_cancel"));
         slots[CANCEL_SLOT] = cancelBtn;
+    }
+
+    static String formatMoney(double amount) {
+        return String.format(Locale.ROOT, "%.2f", amount);
     }
 
     private String[] incomingTaxLore(String tax, String received) {

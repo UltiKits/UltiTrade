@@ -11,7 +11,10 @@ import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.parallel.ResourceLock;
+import org.junit.jupiter.api.parallel.Resources;
 
+import java.util.Locale;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.*;
@@ -132,6 +135,34 @@ class TradeGUITest {
             session.setConfirmed(uuid2, true);
 
             gui.updateControls();
+        }
+
+        @Test
+        @ResourceLock(Resources.LOCALE)
+        void moneyUsesDecimalPointsWithGermanLocale() {
+            doCallRealMethod().when(Bukkit.getServer()).getItemFactory();
+            com.ultikits.plugins.trade.i18n.TradeSeams.speak(tradeService, "en");
+            when(config.getTradeTax()).thenReturn(0.25);
+            session.setMoney(uuid1, 5.0);
+            session.setMoney(uuid2, 10.0);
+
+            Locale previous = Locale.getDefault(Locale.Category.FORMAT);
+            try {
+                Locale.setDefault(Locale.Category.FORMAT, Locale.GERMANY);
+                gui.updateControls();
+                var review = new TradeConfirmPage(tradeService, session, player1);
+
+                var incoming = gui.item(TradeGUI.THEIR_MONEY_SLOT).getItemMeta();
+                assertThat(incoming.getLore()).extracting(ChatColor::stripColor)
+                        .contains("Tax: 2.50", "You receive: 7.50");
+                assertThat(ChatColor.stripColor(incoming.getDisplayName())).endsWith("10.00");
+                assertThat(gui.item(TradeGUI.YOUR_MONEY_SLOT).getItemMeta().getLore())
+                        .extracting(ChatColor::stripColor).contains("Tax: 1.25", "They receive: 3.75");
+                assertThat(review.item(TradeConfirmPage.THEIR_MONEY_SLOT).getItemMeta().getLore())
+                        .extracting(ChatColor::stripColor).contains("Amount: 10.00", "You receive: 7.50");
+            } finally {
+                Locale.setDefault(Locale.Category.FORMAT, previous);
+            }
         }
 
         @Test
