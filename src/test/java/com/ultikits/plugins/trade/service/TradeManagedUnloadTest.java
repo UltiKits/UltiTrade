@@ -46,6 +46,40 @@ import static org.mockito.Mockito.verify;
 @UltiToolsTest(UltiTrade.class)
 class TradeManagedUnloadTest {
     @Test
+    @SuppressWarnings("unchecked")
+    void shutdownFinishesQueuedRetirementsBeforeStorageCloses(ServerMock server,
+            @org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
+        var manager = ((UltiTools) server.getPluginManager().getPlugin("UltiTools")).getPluginManager();
+        var module = loadModule(manager);
+        var trades = module.getContext().getBean(TradeService.class);
+        var store = module.getDataOperator(PendingStakeReturn.class);
+        var closed = new java.util.concurrent.atomic.AtomicBoolean();
+        DataOperator<PendingStakeReturn> delayed = mock(DataOperator.class, delegatesTo(store));
+        doAnswer(invocation -> {
+            Thread.sleep(300);
+            if (closed.get()) {
+                throw new IllegalStateException("pool closed");
+            }
+            store.delById(invocation.getArgument(0));
+            return null;
+        }).when(delayed).delById(any());
+        var journal = new StakeJournal(delayed, dir.resolve("server"), java.util.Set.of());
+        UltiTradeTestHelper.setField(trades, "journal", journal);
+        var owner = server.addPlayer("ClosingOwner");
+        var other = server.addPlayer("ClosingPartner");
+        trades.startTrade(owner, other);
+        new TestTime(server).advanceTicks(5);
+        var stack = new ItemStack(Material.DIAMOND, 3);
+        offer(server, owner, stack);
+        journal.pending().join();
+        manager.unregister(module);
+        closed.set(true);
+        assertThat(journal.pending()).isCompleted();
+        assertThat(store.getAll()).noneMatch(row -> row.getOwnerUuid().equals(owner.getUniqueId().toString()));
+        assertThat(inventoryItems(owner)).containsExactly(stack);
+    }
+
+    @Test
     void activeOfferSurvivesLossOfTheSession(ServerMock server) throws Exception {
         var manager = ((UltiTools) server.getPluginManager().getPlugin("UltiTools")).getPluginManager();
         var module = loadModule(manager);
@@ -192,8 +226,6 @@ class TradeManagedUnloadTest {
 
         manager.unregister(module);
         time.advanceTicks(25);
-        StakeJournal journal = UltiTradeTestHelper.getField(trades, "journal");
-        journal.pending().join();
 
         assertThat(manager.getPluginList()).doesNotContain(module);
         assertThat(trade.getState()).isEqualTo(TradeSession.TradeState.CANCELLED);
@@ -258,8 +290,6 @@ class TradeManagedUnloadTest {
 
         manager.unregister(module);
         time.advanceTicks(25);
-        StakeJournal journal = UltiTradeTestHelper.getField(trades, "journal");
-        journal.pending().join();
 
         assertThat(inventoryItems(owner)).containsExactly(original);
         assertThat(inventoryItems(partner)).containsExactly(partnerStack);
