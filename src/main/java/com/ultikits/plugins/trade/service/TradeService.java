@@ -84,6 +84,7 @@ public class TradeService {
 
     private static final class ManagedWindows {
         final TradeEscrow escrow;
+        Text deathReason;
         final Map<UUID, Text> titles;
         final Map<UUID, TradeMainWindow> main = new HashMap<>();
         final Map<UUID, UiSession<FormResponse>> forms = new HashMap<>();
@@ -803,7 +804,20 @@ public class TradeService {
         }
     }
 
+    public void setDeathReason(Player player, boolean dying) {
+        var trade = getSession(player.getUniqueId());
+        var windows = trade == null ? null : managedWindows.get(trade.getSessionId());
+        if (windows != null) {
+            windows.deathReason = dying ? tradeText.text("cancel_reason_player_died", arg("player", player.getName())) : null;
+        }
+    }
+
     public void observeReviewClose(InventoryCloseEvent event) {
+        // Keep the cause until the deferred main or review result cancels this trade.
+        if (event.getReason() == InventoryCloseEvent.Reason.DEATH && event.getPlayer() instanceof Player player
+                && isManagedTradeWindow(player, event.getInventory())) {
+            setDeathReason(player, true);
+        }
         var review = reviewWindows.get(event.getPlayer().getUniqueId());
         if (review != null) {
             review.observeClose(event);
@@ -1468,6 +1482,10 @@ public class TradeService {
     }
 
     private void finishCancellation(TradeSession session, Text reason) {
+        var windows = managedWindows.get(session.getSessionId());
+        if (windows != null && windows.deathReason != null) {
+            reason = windows.deathReason;
+        }
         if (!shuttingDown) {
             processReturns(session.getSessionId(), false);
         }

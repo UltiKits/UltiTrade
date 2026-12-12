@@ -17,10 +17,12 @@ import net.milkbowl.vault.economy.EconomyResponse;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.OfflinePlayer;
+import org.bukkit.damage.DamageSource;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
+import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.inventory.ClickType;
 import org.bukkit.event.inventory.InventoryAction;
 import org.bukkit.event.inventory.InventoryClickEvent;
@@ -53,6 +55,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyDouble;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @UltiToolsTest(value = UltiTrade.class, config = @ConfigOverride(module = UltiTrade.class,
@@ -560,6 +563,60 @@ class TradeReviewWindowTest {
                     .filter(item -> !item.getType().isAir())).containsExactly(DIAMONDS);
         } finally {
             UltiTradeTestHelper.setField(trades, "economy", null);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void deathCloseReportsTheOwner(boolean reviewing, ServerMock server) throws Exception {
+        Fixture fixture = startTrade(server);
+        var owner = fixture.first();
+        if (reviewing) {
+            trades.confirmTrade(owner);
+            fixture.time().advanceTicks(5);
+        }
+        assertDeathReason(fixture, () -> {
+            owner.closeInventory(InventoryCloseEvent.Reason.DEATH);
+            fixture.time().advanceTicks(5);
+        });
+    }
+
+    @Test
+    void deathDuringCancellationNamesTheOwner(ServerMock server) throws Exception {
+        Fixture fixture = startTrade(server);
+        Listener listener = new Listener() {
+            @EventHandler(priority = EventPriority.HIGHEST)
+            public void cancelOnDeath(PlayerDeathEvent event) {
+                trades.cancelTrade(event.getEntity());
+            }
+        };
+        server.getPluginManager().registerEvents(listener, server.getPluginManager().getPlugin("UltiTools"));
+        try {
+            var death = new PlayerDeathEvent(fixture.first(), mock(DamageSource.class),
+                    new ArrayList<>(), 0, Component.empty(), false);
+            assertDeathReason(fixture, () -> server.getPluginManager().callEvent(death));
+        } finally {
+            HandlerList.unregisterAll(listener);
+        }
+    }
+
+    private void assertDeathReason(Fixture fixture, Runnable action) throws Exception {
+        TradeLogService original = UltiTradeTestHelper.getField(trades, "logService");
+        var log = mock(TradeLogService.class);
+        UltiTradeTestHelper.setField(trades, "logService", log);
+        try {
+            action.run();
+        } finally {
+            UltiTradeTestHelper.setField(trades, "logService", original);
+        }
+        String reason = fixture.first().getName() + " died";
+        verify(log).logCancelledTrade(fixture.trade(), reason);
+        for (var player : List.of(fixture.first(), fixture.second())) {
+            var lines = new ArrayList<String>();
+            for (String message; (message = player.nextMessage()) != null;) {
+                lines.add(message);
+            }
+            assertThat(lines).anyMatch(line -> line.contains(reason));
         }
     }
 

@@ -10,6 +10,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.inventory.InventoryAction;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryCloseEvent;
@@ -78,6 +79,17 @@ public class TradeListener implements Listener {
         if (event.getPlayer() instanceof Player player) {
             tradeService.observeWindowOpen(player, event.getInventory());
         }
+    }
+
+    // A death handler can cancel the trade before the inventory closes.
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onDeathStart(PlayerDeathEvent event) {
+        tradeService.setDeathReason(event.getEntity(), true);
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onDeathEnd(PlayerDeathEvent event) {
+        tradeService.setDeathReason(event.getEntity(), false);
     }
 
     @EventHandler
