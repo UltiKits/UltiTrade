@@ -82,7 +82,7 @@ public class TradeListener implements Listener {
     }
 
     // A death handler can cancel the trade before the inventory closes.
-    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    @EventHandler(priority = EventPriority.LOWEST)
     public void onDeathStart(PlayerDeathEvent event) {
         tradeService.observeDeath(event.getEntity(), event);
     }

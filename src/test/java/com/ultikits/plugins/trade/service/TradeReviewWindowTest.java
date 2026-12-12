@@ -575,7 +575,7 @@ class TradeReviewWindowTest {
             trades.confirmTrade(owner);
             fixture.time().advanceTicks(5);
         }
-        assertDeathReason(fixture, () -> {
+        assertCancellation(fixture, " died", () -> {
             owner.closeInventory(InventoryCloseEvent.Reason.DEATH);
             fixture.time().advanceTicks(5);
         });
@@ -596,27 +596,29 @@ class TradeReviewWindowTest {
                 event.getEntity().closeInventory(InventoryCloseEvent.Reason.DEATH);
             }
         };
-        assertDeathDispatch(server, fixture, listener);
+        assertDeathDispatch(server, fixture, listener, " died");
     }
 
-    @Test
-    void deathDuringCancellationNamesTheOwner(ServerMock server) throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void deathDuringCancellationNamesTheOwner(boolean prevented, ServerMock server) throws Exception {
         Fixture fixture = startTrade(server);
         Listener listener = new Listener() {
-            @EventHandler(priority = EventPriority.HIGHEST)
+            @EventHandler(priority = EventPriority.NORMAL)
             public void cancelOnDeath(PlayerDeathEvent event) {
+                event.setCancelled(prevented);
                 trades.cancelTrade(event.getEntity());
             }
         };
-        assertDeathDispatch(server, fixture, listener);
+        assertDeathDispatch(server, fixture, listener, prevented ? " cancelled the trade" : " died");
     }
 
-    private void assertDeathDispatch(ServerMock server, Fixture fixture, Listener listener) throws Exception {
+    private void assertDeathDispatch(ServerMock server, Fixture fixture, Listener listener, String suffix) throws Exception {
         server.getPluginManager().registerEvents(listener, server.getPluginManager().getPlugin("UltiTools"));
         try {
             var death = new PlayerDeathEvent(fixture.first(), mock(DamageSource.class),
                     new ArrayList<>(), 0, Component.empty(), false);
-            assertDeathReason(fixture, () -> {
+            assertCancellation(fixture, suffix, () -> {
                 server.getPluginManager().callEvent(death);
                 fixture.time().advanceTicks(5);
             });
@@ -625,7 +627,7 @@ class TradeReviewWindowTest {
         }
     }
 
-    private void assertDeathReason(Fixture fixture, Runnable action) throws Exception {
+    private void assertCancellation(Fixture fixture, String suffix, Runnable action) throws Exception {
         TradeLogService original = UltiTradeTestHelper.getField(trades, "logService");
         var log = mock(TradeLogService.class);
         UltiTradeTestHelper.setField(trades, "logService", log);
@@ -634,7 +636,7 @@ class TradeReviewWindowTest {
         } finally {
             UltiTradeTestHelper.setField(trades, "logService", original);
         }
-        String reason = fixture.first().getName() + " died";
+        String reason = fixture.first().getName() + suffix;
         verify(log).logCancelledTrade(fixture.trade(), reason);
         for (var player : List.of(fixture.first(), fixture.second())) {
             var lines = new ArrayList<String>();
