@@ -82,6 +82,13 @@ class UltiTradeLanguageCatalogueTest {
             var row = rows.matcher(line);
             if (row.matches()) {
                 assertThat(keys.remove(row.group(1))).as(row.group(1)).isTrue();
+                // The historical warning directs operators to retired files. RemovedConfigKeysTest
+                // checks the new guidance in both locales against the current catalogues.
+                if (row.group(1).equals("trade.removed.key_reason_moved")) {
+                    assertThat(zh.get(row.group(1))).contains("<entry>");
+                    assertThat(en.get(row.group(1))).contains("<entry>");
+                    continue;
+                }
                 assertSameRendering(row.group(1), row.group(2), zh.get(row.group(1)));
                 assertSameRendering(row.group(1), row.group(3), en.get(row.group(1)));
             }

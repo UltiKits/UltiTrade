@@ -9,6 +9,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.Consumer;
 
+import com.ultikits.plugins.trade.text.TradeKeys;
 import com.ultikits.plugins.trade.text.TradeText;
 
 import org.bukkit.configuration.InvalidConfigurationException;
@@ -71,7 +72,7 @@ public final class RemovedConfigKeys {
             case "messages.unblock-success":
             case "messages.already-blocked":
             case "messages.not-blocked":
-                return tradeText.log("removed_key_reason_moved", arg("entry", REMOVED.get(removedKey)));
+                return tradeText.log("removed_key_reason_moved", arg("entry", TradeKeys.key(REMOVED.get(removedKey))));
             default:
                 throw new IllegalStateException("No guidance for removed key " + removedKey);
         }

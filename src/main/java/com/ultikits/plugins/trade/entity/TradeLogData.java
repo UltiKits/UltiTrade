@@ -58,13 +58,13 @@ public class TradeLogData extends BaseDataEntity<String> {
     /**
      * Player 1's items as JSON
      */
-    @Column(value = "player1_items", type = "TEXT")
+    @Column(value = "player1_items", type = "LONGTEXT")
     private String player1ItemsJson;
     
     /**
      * Player 2's items as JSON
      */
-    @Column(value = "player2_items", type = "TEXT")
+    @Column(value = "player2_items", type = "LONGTEXT")
     private String player2ItemsJson;
     
     /**
