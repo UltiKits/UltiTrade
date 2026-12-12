@@ -11,6 +11,7 @@ import com.ultikits.plugins.trade.util.SettingsWaitBudget;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.annotations.Autowired;
 import com.ultikits.ultitools.annotations.Service;
+import com.ultikits.ultitools.entities.Comparison;
 import com.ultikits.ultitools.entities.WhereCondition;
 import com.ultikits.ultitools.interfaces.DataOperator;
 import com.ultikits.ultitools.scheduling.Scheduler;
@@ -357,17 +358,21 @@ public class TradeLogService {
             int retentionDays = config.getLogRetentionDays();
             long cutoffTime = System.currentTimeMillis() - (retentionDays * 24L * 60L * 60L * 1000L);
             
-            // Get all logs and filter expired ones
-            List<TradeLogData> allLogs = logOperator.getAll();
+            WhereCondition expired = WhereCondition.builder().column("trade_time")
+                    .comparison(Comparison.LESS).value(cutoffTime).build();
+            // DataOperator.page limits the SQL result. Query.delete loads every matching summary.
+            // Deletion shifts the remaining rows to page one.
+            int batchSize = 32;
             int deleted = 0;
-            
-            for (TradeLogData log : allLogs) {
-                if (log.getTradeTime() < cutoffTime) {
+            List<TradeLogData> batch;
+            do {
+                batch = logOperator.page(1, batchSize, expired);
+                for (TradeLogData log : batch) {
                     logOperator.delById(log.getId());
                     deleted++;
                 }
-            }
-            
+            } while (batch.size() == batchSize);
+
             if (deleted > 0) {
                 plugin.getLogger().info(tradeText.log("log_logs_cleaned", arg("count", String.valueOf(deleted)), arg("days", String.valueOf(retentionDays))));
             }

@@ -4,6 +4,8 @@ import com.ultikits.plugins.trade.UltiTradeTestHelper;
 import com.ultikits.plugins.trade.config.TradeConfig;
 import com.ultikits.plugins.trade.entity.PlayerTradeSettings;
 import com.ultikits.plugins.trade.entity.TradeLogData;
+import com.ultikits.plugins.trade.testsupport.SharedSqliteDatabase;
+import com.ultikits.ultitools.entities.WhereCondition;
 import com.ultikits.ultitools.interfaces.DataOperator;
 import com.ultikits.ultitools.interfaces.Query;
 import com.ultikits.ultitools.scheduling.Scheduler;
@@ -1026,20 +1028,44 @@ class TradeLogServiceTest {
         }
 
         @Test
+        void drainsBacklogWithoutLoadingAllSummaries(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir)
+                throws Exception {
+            when(config.getLogRetentionDays()).thenReturn(30);
+            DataOperator<TradeLogData> logs = SharedSqliteDatabase.in(dir).openAs(TradeLogData.class);
+            // More than 128 MiB of distinct summaries. Only the recent control should survive.
+            String lore = "x".repeat(48 * 1024);
+            logs.transaction(() -> {
+                for (int i = 0; i < 1400; i++) {
+                    TradeLogData row = new TradeLogData();
+                    row.setId("old-" + i);
+                    row.setTradeTime(1L);
+                    row.setPlayer1ItemsJson("[\"a" + i + lore + "\"]");
+                    row.setPlayer2ItemsJson("[\"b" + i + lore + "\"]");
+                    logs.insert(row);
+                }
+            });
+            TradeLogData fresh = new TradeLogData();
+            fresh.setId("recent");
+            fresh.setTradeTime(System.currentTimeMillis());
+            logs.insert(fresh);
+            logOperator = spy(logs);
+
+            scheduleAndCaptureCleanupTask().run();
+
+            verify(logOperator, never()).getAll();
+            assertThat(logs.page(1, 2)).extracting(TradeLogData::getId).containsExactly("recent");
+            verify(UltiTradeTestHelper.getMockLogger()).info(contains("1400"));
+        }
+
+        @Test
         @DisplayName("cleanupOldLogs should delete only logs older than the retention window and report the count")
         void deletesExpiredLogsOnly() throws Exception {
             when(config.getLogRetentionDays()).thenReturn(30);
             Runnable cleanupTask = scheduleAndCaptureCleanupTask();
 
             TradeLogData expired = mock(TradeLogData.class);
-            when(expired.getTradeTime()).thenReturn(System.currentTimeMillis() - 40L * 24 * 60 * 60 * 1000);
             when(expired.getId()).thenReturn("expired-log");
-
-            TradeLogData fresh = mock(TradeLogData.class);
-            when(fresh.getTradeTime()).thenReturn(System.currentTimeMillis());
-            when(fresh.getId()).thenReturn("fresh-log");
-
-            when(logOperator.getAll()).thenReturn(Arrays.asList(expired, fresh));
+            when(logOperator.page(eq(1), anyInt(), any(WhereCondition.class))).thenReturn(List.of(expired));
 
             cleanupTask.run();
 
@@ -1054,10 +1080,7 @@ class TradeLogServiceTest {
             when(config.getLogRetentionDays()).thenReturn(30);
             Runnable cleanupTask = scheduleAndCaptureCleanupTask();
 
-            TradeLogData fresh = mock(TradeLogData.class);
-            when(fresh.getTradeTime()).thenReturn(System.currentTimeMillis());
-
-            when(logOperator.getAll()).thenReturn(Collections.singletonList(fresh));
+            when(logOperator.page(eq(1), anyInt(), any(WhereCondition.class))).thenReturn(List.of());
 
             cleanupTask.run();
 
@@ -1071,7 +1094,8 @@ class TradeLogServiceTest {
             when(config.getLogRetentionDays()).thenReturn(30);
             Runnable cleanupTask = scheduleAndCaptureCleanupTask();
 
-            when(logOperator.getAll()).thenThrow(new RuntimeException("DB unavailable"));
+            when(logOperator.page(eq(1), anyInt(), any(WhereCondition.class)))
+                    .thenThrow(new RuntimeException("DB unavailable"));
 
             // Should not throw
             cleanupTask.run();
