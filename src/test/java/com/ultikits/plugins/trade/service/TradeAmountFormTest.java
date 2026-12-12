@@ -113,7 +113,7 @@ class TradeAmountFormTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"UNSUPPORTED, does not support", "TIMED_OUT, timed out"})
+    @CsvSource({"UNSUPPORTED, Could not display the amount dialog.", "TIMED_OUT, timed out"})
     void failedDialogExplainsWhyTheOfferDidNotChange(CloseReason reason, String explanation) {
         var entry = open(TradeGUI.YOUR_EXP_SLOT, "0");
         while (first.nextMessage() != null) {
