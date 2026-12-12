@@ -91,6 +91,24 @@ class TradePendingReturnClaimStateTest {
     }
 
     @Test
+    void newKeysArePortableAndExistingKeysStillRecover() throws Exception {
+        var identity = dir.resolve("origin");
+        var journal = new StakeJournal(table, identity, Set.of());
+        String key = UUID.randomUUID() + ":" + awayId;
+        journal.save(key, awayId, "saved", 1).join();
+        var row = rows().getFirst();
+        assertThat(row.getId()).matches("[a-zA-Z0-9_-]+");
+        table.delById(row.getId());
+        row.setId("stake:" + key);
+        table.insert(row);
+        new StakeJournal(table, identity, Set.of()).pending().join();
+        assertThat(rows()).singleElement().matches(StakeJournal::recovered);
+        stakeIsPending(server());
+        assertThat(rows()).filteredOn(entry -> !entry.getId().startsWith("stake:"))
+                .singleElement().satisfies(entry -> assertThat(entry.getId()).matches("[a-zA-Z0-9_-]+"));
+    }
+
+    @Test
     void confirmedRecoveryAwaitingDeletionIsNotListed() throws Exception {
         var journal = new StakeJournal(table, dir.resolve("server"), Set.of());
         journal.save(UUID.randomUUID() + ":" + awayId, awayId,

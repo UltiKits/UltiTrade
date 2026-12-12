@@ -17,7 +17,8 @@ import java.util.concurrent.CompletionException;
 
 /** Serializes escrow edits and retirement in submission order. Only detached rows cross threads. */
 final class StakeJournal {
-    private static final String KEY_PREFIX = "stake:";
+    private static final String KEY_PREFIX = "stake_";
+    private static final String LEGACY_KEY_PREFIX = "stake:";
     private static final String PREFIX = "stake|";
     private final DataOperator<PendingStakeReturn> store;
     private final CompletableFuture<String> marker;
@@ -40,10 +41,10 @@ final class StakeJournal {
         tail = marker.thenAcceptAsync(token -> {
             var local = WhereCondition.builder().column("delivery_token").value(token).build();
             for (var row : store.getAll(local)) {
-                if (!token.equals(row.getDeliveryToken()) || !row.getId().startsWith(KEY_PREFIX)) {
+                if (!token.equals(row.getDeliveryToken()) || !stakeKey(row.getId())) {
                     continue;
                 }
-                UUID session = UUID.fromString(row.getId().substring(KEY_PREFIX.length()).split(":", 2)[0]);
+                UUID session = UUID.fromString(row.getId().substring(KEY_PREFIX.length()).split("[_:]", 2)[0]);
                 if (!live.contains(session)) {
                     row.setDeliveryToken(null);
                     store.updateIf(row, local);
@@ -57,11 +58,15 @@ final class StakeJournal {
     }
 
     static String stakeId(String transferId) {
-        return KEY_PREFIX + transferId;
+        return KEY_PREFIX + transferId.replace(':', '_');
+    }
+
+    private static boolean stakeKey(String id) {
+        return id != null && (id.startsWith(KEY_PREFIX) || id.startsWith(LEGACY_KEY_PREFIX));
     }
 
     static boolean recovered(PendingStakeReturn row) {
-        return row.getDeliveryToken() == null && row.getId() != null && row.getId().startsWith(KEY_PREFIX)
+        return row.getDeliveryToken() == null && stakeKey(row.getId())
                 && row.getStackCount() > 0 && row.getItems() != null && !row.getItems().isEmpty();
     }
 

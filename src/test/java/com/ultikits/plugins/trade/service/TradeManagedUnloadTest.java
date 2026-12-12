@@ -174,7 +174,7 @@ class TradeManagedUnloadTest {
         server.getPlayerList().disconnectPlayer(offline);
         assertThat(server.getPlayer(offline.getUniqueId())).isNull();
         var reads = new AtomicInteger();
-        String expectedId = returning.getSessionId() + ":" + offline.getUniqueId();
+        String expectedId = returning.getSessionId() + "_" + offline.getUniqueId();
         DataOperator<PendingStakeReturn> unreliable = mock(DataOperator.class, delegatesTo(operator));
         doAnswer(invocation -> {
             if (reads.incrementAndGet() == 2) {

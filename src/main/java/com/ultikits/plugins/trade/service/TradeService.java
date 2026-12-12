@@ -195,8 +195,8 @@ public class TradeService {
             for (UUID id : managedWindows.keySet()) {
                 TradeSession session = activeSessions.get(id);
                 if (session != null) {
-                    returned.add(id + ":" + session.getPlayer1());
-                    returned.add(id + ":" + session.getPlayer2());
+                    returned.add(id + "_" + session.getPlayer1());
+                    returned.add(id + "_" + session.getPlayer2());
                 }
             }
             returned.removeAll(undeliveredOnUnload);
@@ -954,7 +954,7 @@ public class TradeService {
         // Snapshot and serialize Bukkit objects here. Only the detached YAML goes to the writer.
         try {
             var items = trade.snapshotStake(owner);
-            trade.trackStakeSave(journal.save(trade.getSessionId() + ":" + owner, owner,
+            trade.trackStakeSave(journal.save(trade.getSessionId() + "_" + owner, owner,
                     serializeStacks(items), items.size()));
         } catch (RuntimeException failure) {
             trade.trackStakeSave(CompletableFuture.failedFuture(failure));
@@ -1629,11 +1629,11 @@ public class TradeService {
         }
 
         String key() {
-            return session.getSessionId() + ":" + owner;
+            return session.getSessionId() + "_" + owner;
         }
 
         String id() {
-            return paid ? session.getSessionId() + ":" + recipient : key();
+            return paid ? session.getSessionId() + "_" + recipient : key();
         }
 
         List<ItemStack> remaining() {

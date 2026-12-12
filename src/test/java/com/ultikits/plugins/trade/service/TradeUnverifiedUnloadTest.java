@@ -229,7 +229,7 @@ class TradeUnverifiedUnloadTest {
                            SlotContainer container, Logger logger, PluginManager manager, UltiToolsPlugin module,
                            DataOperator<PendingStakeReturn> storage) {
         String sourceId() {
-            return trade.getSessionId() + ":" + owner.getUniqueId();
+            return trade.getSessionId() + "_" + owner.getUniqueId();
         }
     }
 
@@ -292,7 +292,7 @@ class TradeUnverifiedUnloadTest {
 
     static List<ItemStack> heldItems(TradeService service, TradeSession trade, UUID owner) throws Exception {
         Map<String, ?> inTransit = UltiTradeTestHelper.getField(service, "stakeTransfers");
-        return UltiTradeTestHelper.getField(inTransit.get(trade.getSessionId() + ":" + owner), "taken");
+        return UltiTradeTestHelper.getField(inTransit.get(trade.getSessionId() + "_" + owner), "taken");
     }
 
     private List<String> unregister(Fixture fixture) throws Exception {

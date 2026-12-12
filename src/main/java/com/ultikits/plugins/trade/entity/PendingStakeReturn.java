@@ -10,7 +10,7 @@ import lombok.NoArgsConstructor;
 
 /**
  * Active escrow snapshots and items kept for delivery when a trade ends.
- * Active IDs use the prefix {@code stake:} before the session and owner. On crash recovery the
+ * Active IDs use the prefix {@code stake_} before the session and owner. On crash recovery the
  * ID stays unchanged so operators can distinguish automatic returns from held hand-overs.
  * <p>
  * A cancelled trade first saves each offline side's stake for its original owner. Only if saving
