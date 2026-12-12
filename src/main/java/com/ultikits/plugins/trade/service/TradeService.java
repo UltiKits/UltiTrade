@@ -1729,6 +1729,10 @@ public class TradeService {
                         deliverStake(transfer, recipient);
                         finishTransfer(transfer);
                     } else if (checkStorage && !transfer.waitForBuyer) {
+                        if (!lastAttempt && !transfer.session.stakesSaved() && !transfer.session.stakeSaveFailed()) {
+                            transfer.take();
+                            continue;
+                        }
                         ReturnOutcome outcome = finishStoredReturn(transfer, recipient);
                         if (outcome == ReturnOutcome.UNRESOLVED && !lastAttempt) {
                             returnBackoff = returnBackoff == 0 ? 20 : Math.min(320, returnBackoff * 2);
@@ -1910,7 +1914,8 @@ public class TradeService {
                     // Convert escrow in the same transaction. Write first to avoid a SQLite
                     // read-lock upgrade racing the background writer. A failed insert rolls back both.
                     if (journal != null && transfer.session.hasBoundStake(transfer.owner)) {
-                        pendingReturns.delById(StakeJournal.stakeId(transfer.key()));
+                        pendingReturns.del(WhereCondition.builder().column("id")
+                                .value(StakeJournal.stakeId(transfer.key())).build());
                     }
                     PendingStakeReturn existing = pendingReturns.getById(expected.getId());
                     transfer.mayHavePersisted = true;
@@ -1921,6 +1926,10 @@ public class TradeService {
                 });
             } catch (Exception failure) {
                 logQuietly(() -> plugin.getLogger().warn(failure, "Pending return write failed: " + expected.getId()));
+                if (StakeJournal.busy(failure)) {
+                    transfer.mayHavePersisted = false;
+                    return ReturnOutcome.UNRESOLVED;
+                }
             }
             PendingStakeReturn stored = pendingReturns.getById(expected.getId());
             if (stored != null) {

@@ -205,6 +205,7 @@ class TradeManagedUnloadTest {
         var returning = trades.getSession(offline.getUniqueId());
         offer(server, offline, held);
         time.advanceTicks(3);
+        UltiTradeTestHelper.<StakeJournal>getField(trades, "journal").pending().join();
         server.getPlayerList().disconnectPlayer(offline);
         assertThat(server.getPlayer(offline.getUniqueId())).isNull();
         var reads = new AtomicInteger();

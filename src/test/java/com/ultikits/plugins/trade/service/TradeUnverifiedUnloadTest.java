@@ -60,6 +60,31 @@ class TradeUnverifiedUnloadTest {
     private static final AtomicInteger nextPlayer = new AtomicInteger();
 
     @Test
+    @SuppressWarnings("unchecked")
+    void busyConversionRetriesWithoutRedirectingTheOwnersOffer(ServerMock server) throws Exception {
+        var fixture = openTrade(server);
+        DataOperator<PendingStakeReturn> busy = mock(DataOperator.class, delegatesTo(fixture.storage()));
+        var attempts = new AtomicInteger();
+        doAnswer(invocation -> {
+            if (attempts.incrementAndGet() == 1) {
+                throw new IllegalStateException(new java.sql.SQLException("[SQLITE_BUSY] database is locked"));
+            }
+            fixture.storage().insert(invocation.getArgument(0));
+            return null;
+        }).when(busy).insert(any(PendingStakeReturn.class));
+        UltiTradeTestHelper.setField(trades, "pendingReturns", busy);
+        disconnectAndCancel(server, fixture);
+        fixture.time().advanceTicks(40);
+        trades.cleanupExpiredTradeWindows();
+        assertThat(countStake(fixture.partner())).isZero();
+        assertThat(fixture.partner().getWorld().getEntitiesByClass(Item.class)).isEmpty();
+        assertThat(fixture.storage().getById(fixture.sourceId())).isNotNull()
+                .extracting(PendingStakeReturn::getOwnerUuid).isEqualTo(fixture.owner().getUniqueId().toString());
+        assertThat(attempts.get()).isEqualTo(2);
+        unregister(fixture);
+    }
+
+    @Test
     void unregisterDoesNotReturnAnUnverifiedStakeToAnOwnerWhoHasRejoined(ServerMock server) throws Exception {
         var fixture = openTrade(server);
         var fault = new StoreFault(fixture, true);
@@ -255,6 +280,7 @@ class TradeUnverifiedUnloadTest {
         server.getPluginManager().callEvent(new InventoryClickEvent(view, InventoryType.SlotType.CONTAINER,
                 TradeGUI.YOUR_SLOTS[0], ClickType.LEFT, InventoryAction.PLACE_ALL));
         time.advanceTicks(3);
+        UltiTradeTestHelper.<StakeJournal>getField(trades, "journal").pending().join();
         assertThat(trade.snapshotStake(owner.getUniqueId())).containsExactly(stack);
         Map<UUID, TradeSession.StakeSource> sources = UltiTradeTestHelper.getField(trade, "stakes");
         SlotContainer container = UltiTradeTestHelper.getField(sources.get(owner.getUniqueId()), "container");
@@ -317,7 +343,6 @@ class TradeUnverifiedUnloadTest {
         try {
             fixture.manager().unregister(fixture.module());
             fixture.time().advanceTicks(25);
-            UltiTradeTestHelper.<StakeJournal>getField(trades, "journal").pending().join();
         } finally {
             fixture.logger().removeHandler(handler);
         }

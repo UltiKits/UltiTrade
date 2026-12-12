@@ -144,7 +144,7 @@ final class StakeJournal {
         return tail;
     }
 
-    private static boolean busy(Throwable failure) {
+    static boolean busy(Throwable failure) {
         for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
             if (cause instanceof java.sql.SQLException && String.valueOf(cause.getMessage()).contains("[SQLITE_BUSY]")) {
                 return true;
