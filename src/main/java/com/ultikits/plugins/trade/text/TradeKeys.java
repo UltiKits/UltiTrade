@@ -57,6 +57,8 @@ public final class TradeKeys {
             Map.entry("input_money_prompt", "trade.input.money_prompt"),
             Map.entry("input_exp_prompt", "trade.input.exp_prompt"),
             Map.entry("input_cancel", "trade.input.cancel"),
+            Map.entry("input_unsupported", "trade.input.unsupported"),
+            Map.entry("input_timed_out", "trade.input.timed_out"),
             Map.entry("input_cancelled", "trade.input.cancelled"),
             Map.entry("input_offer_changed", "trade.input.offer_changed"),
             Map.entry("help_header", "trade.command.help.header"),

@@ -1024,7 +1024,7 @@ public class TradeService {
             return;
         }
         var windows = managedWindows.get(trade.getSessionId());
-        String current = money ? Double.toString(trade.getPlayerMoney(playerId)) : Integer.toString(trade.getPlayerExp(playerId));
+        String current = money ? exactAmount(trade.getPlayerMoney(playerId)) : Integer.toString(trade.getPlayerExp(playerId));
         var prompt = tradeText.text(money ? "input_money_prompt" : "input_exp_prompt");
         var input = TextInput.builder("amount", prompt).initial(current).maxLength(256).build();
         var form = Form.builder(prompt).input(input);
@@ -1057,8 +1057,12 @@ public class TradeService {
                         } else {
                             tradeText.send(player, "input_offer_changed");
                         }
-                    } else if (result instanceof UiResult.Closed<?> closed && closed.reason() == CloseReason.PLAYER) {
-                        tradeText.send(player, "input_cancelled");
+                    } else if (result instanceof UiResult.Closed<?> closed) {
+                        switch (closed.reason()) {
+                            case PLAYER -> tradeText.send(player, "input_cancelled");
+                            case UNSUPPORTED -> tradeText.send(player, "input_unsupported");
+                            case TIMED_OUT -> tradeText.send(player, "input_timed_out");
+                        }
                     }
                 } finally {
                     repaintOpenTradeWindows(trade);
@@ -1077,7 +1081,7 @@ public class TradeService {
 
     private void applyTradeAmount(TradeSession trade, Player player, boolean money, String input) {
         try {
-            double value = Double.parseDouble(input);
+            double value = Double.parseDouble(input) + 0.0; // Normalize negative zero before comparison and display.
             if (!Double.isFinite(value)) {
                 tradeText.send(player, "invalid_amount");
             } else if (value < 0) {

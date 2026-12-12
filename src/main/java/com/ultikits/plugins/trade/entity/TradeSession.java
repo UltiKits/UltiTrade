@@ -27,6 +27,8 @@ public class TradeSession {
     private final UUID sessionId;
     private final UUID player1;
     private final UUID player2;
+    private final String player1Name;
+    private final String player2Name;
     private final long startTime;
 
     // The lifetime promised when this session opened. Reloads and offer changes cannot reset it.
@@ -80,6 +82,8 @@ public class TradeSession {
         this.sessionId = UUID.randomUUID();
         this.player1 = p1.getUniqueId();
         this.player2 = p2.getUniqueId();
+        this.player1Name = p1.getName();
+        this.player2Name = p2.getName();
         this.startTime = System.currentTimeMillis();
         this.windowTimeoutSeconds = Math.max(0, windowTimeoutSeconds);
         this.nanoTime = nanoTime;
@@ -115,6 +119,11 @@ public class TradeSession {
         return sessionId;
     }
     
+    /** Names at trade start remain available after a disconnect. */
+    public String getPlayerName(UUID player) {
+        return player1.equals(player) ? player1Name : player2Name;
+    }
+
     public UUID getPlayer1() {
         return player1;
     }
@@ -348,7 +357,7 @@ public class TradeSession {
     }
 
     public OfferConfirmation offerConfirmation() {
-        return new OfferConfirmation(sessionId, revision, termsRevision, confirmationSecondsRemaining() == 0);
+        return new OfferConfirmation(sessionId, revision, termsRevision, confirmationSecondsRemaining());
     }
 
     public boolean matchesOffer(OfferConfirmation control) {
@@ -356,7 +365,7 @@ public class TradeSession {
     }
 
     public boolean acceptsConfirmation(OfferConfirmation control) {
-        return state == TradeState.TRADING && control.enabled && matchesOffer(control) && confirmationSecondsRemaining() == 0;
+        return state == TradeState.TRADING && control.secondsRemaining == 0 && matchesOffer(control) && confirmationSecondsRemaining() == 0;
     }
 
     public int confirmationSecondsRemaining() {
@@ -371,13 +380,17 @@ public class TradeSession {
         private final UUID sessionId;
         private final int offer;
         private final int terms;
-        private final boolean enabled;
+        private final int secondsRemaining;
 
-        private OfferConfirmation(UUID sessionId, int offer, int terms, boolean enabled) {
+        private OfferConfirmation(UUID sessionId, int offer, int terms, int secondsRemaining) {
             this.sessionId = sessionId;
             this.offer = offer;
             this.terms = terms;
-            this.enabled = enabled;
+            this.secondsRemaining = secondsRemaining;
+        }
+
+        public int secondsRemaining() {
+            return secondsRemaining;
         }
     }
 
