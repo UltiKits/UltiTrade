@@ -118,7 +118,7 @@ class TradeMoneySettlementTest {
             if ("throw".equals(fault)) {
                 throw new IllegalStateException("simulated economy storage error");
             }
-            if ("refuse".equals(fault) || balances.get(id) < amount) {
+            if (amount == 0 || "refuse".equals(fault) || balances.get(id) < amount) {
                 return new EconomyResponse(0, balances.get(id), EconomyResponse.ResponseType.FAILURE, "insufficient funds");
             }
             balances.put(id, balances.get(id) - amount);
@@ -141,7 +141,7 @@ class TradeMoneySettlementTest {
             if ("throw".equals(fault)) {
                 throw new IllegalStateException("simulated economy storage error");
             }
-            if ("refuse".equals(fault)) {
+            if (amount == 0 || "refuse".equals(fault)) {
                 return new EconomyResponse(0, balances.get(id), EconomyResponse.ResponseType.FAILURE, "refused");
             }
             balances.put(id, balances.get(id) + amount);
@@ -206,6 +206,26 @@ class TradeMoneySettlementTest {
         }
         assertThat(message).as("the last line " + player.getName() + " read")
                 .contains("Trade cancelled").contains("balance changed").contains("nothing was transferred");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"1.0, 0", "0.5, 5"})
+    void settlesWithoutZeroTransfers(double taxRate, double net) throws Exception {
+        TradeConfig config = UltiTradeTestHelper.getField(service, "config");
+        lenient().when(config.getTradeTax()).thenReturn(taxRate);
+        TradeSession session = openTrade();
+        session.setMoney(alice.getUniqueId(), 10.0);
+        session.setMoney(bob.getUniqueId(), 0.0);
+
+        service.completeTrade(session);
+
+        assertThat(session.getState()).isEqualTo(TradeSession.TradeState.COMPLETED);
+        assertThat(balance(alice)).isEqualTo(990.0);
+        assertThat(balance(bob)).isEqualTo(1000.0 + net);
+        assertThat(count(alice, Material.DIAMOND)).isEqualTo(10);
+        assertThat(count(bob, Material.EMERALD)).isEqualTo(4);
+        verify(economy, never()).depositPlayer(any(OfflinePlayer.class), eq(0.0));
+        verify(economy, never()).withdrawPlayer(any(OfflinePlayer.class), eq(0.0));
     }
 
     @Test

@@ -1320,7 +1320,7 @@ public class TradeService {
         Player[] payers = {player1, player2};
         Player[] payees = {player2, player1};
         double[] amounts = {money1, money2};
-        double[] taxes = {tax1, tax2};
+        double[] netAmounts = {money1 - tax1, money2 - tax2};
         boolean[] withdrawn = new boolean[2];
         for (int i = 0; i < 2; i++) {
             if (amounts[i] <= 0) {
@@ -1337,18 +1337,18 @@ public class TradeService {
         }
         boolean[] deposited = new boolean[2];
         for (int i = 0; i < 2; i++) {
-            if (amounts[i] <= 0) {
+            if (amounts[i] <= 0 || netAmounts[i] == 0) {
                 continue;
             }
-            if (moved(economy, payees[i], amounts[i] - taxes[i], false) != Moved.YES) {
+            if (moved(economy, payees[i], netAmounts[i], false) != Moved.YES) {
                 boolean restored = true;
                 for (int j = 0; j < 2; j++) {
                     if (!deposited[j]) {
                         continue;
                     }
-                    Moved takenBack = moved(economy, payees[j], amounts[j] - taxes[j], true);
+                    Moved takenBack = moved(economy, payees[j], netAmounts[j], true);
                     if (takenBack == Moved.REFUSED) {
-                        logLostMoney("log_trade_money_takeback_failed", economy, payees[j], payers[j], amounts[j] - taxes[j]);
+                        logLostMoney("log_trade_money_takeback_failed", economy, payees[j], payers[j], netAmounts[j]);
                     }
                     // UNKNOWN: moved() already logged the outcome-unknown line; a second, certain "take it back by hand"
                     // line would have an operator take it twice if the call went through (gate-1 F6 of PR #66).
