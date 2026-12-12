@@ -41,6 +41,7 @@ import org.bukkit.boss.BarStyle;
 import org.bukkit.boss.BossBar;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
+import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.inventory.InventoryCloseEvent;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.inventory.Inventory;
@@ -1453,12 +1454,26 @@ public class TradeService {
      * Cancel a trade.
      */
     public void cancelTrade(TradeSession session, Text reason) {
+        cancelTrade(session, reason, null);
+    }
+
+    private void cancelTrade(TradeSession session, Text reason, PlayerDeathEvent death) {
         if (session.getState() != TradeSession.TradeState.TRADING) {
             return;
         }
         session.setState(TradeSession.TradeState.CANCELLING);
-        startTransfers(session);
+        var transfers = startTransfers(session);
         session.freezeStakes();
+        if (death != null && !death.getKeepInventory()) {
+            // Consume this transfer before normal returns or a deferred window close can refund it.
+            for (StakeTransfer transfer : transfers) {
+                if (transfer.owner.equals(death.getEntity().getUniqueId())) {
+                    transfer.take();
+                    death.getDrops().addAll(transfer.taken);
+                    finishTransfer(transfer);
+                }
+            }
+        }
         finishCancellation(session, reason);
     }
 
@@ -1510,9 +1525,17 @@ public class TradeService {
      * Cancel trade by player.
      */
     public void cancelTrade(Player player) {
+        cancelTradeByPlayer(player, null);
+    }
+
+    public void cancelTradeOnDeath(PlayerDeathEvent event) {
+        cancelTradeByPlayer(event.getEntity(), event);
+    }
+
+    private void cancelTradeByPlayer(Player player, PlayerDeathEvent death) {
         TradeSession session = getSession(player.getUniqueId());
         if (session != null) {
-            cancelTrade(session, tradeText.text("cancel_reason_player_cancelled", arg("player", player.getName())));
+            cancelTrade(session, tradeText.text("cancel_reason_player_cancelled", arg("player", player.getName())), death);
         }
     }
     

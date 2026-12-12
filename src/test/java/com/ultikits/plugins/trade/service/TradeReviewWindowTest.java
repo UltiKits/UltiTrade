@@ -17,10 +17,12 @@ import net.milkbowl.vault.economy.EconomyResponse;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.OfflinePlayer;
+import org.bukkit.damage.DamageSource;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
+import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.inventory.ClickType;
 import org.bukkit.event.inventory.InventoryAction;
 import org.bukkit.event.inventory.InventoryClickEvent;
@@ -82,6 +84,38 @@ class TradeReviewWindowTest {
         assertThat(bar.getProgress()).isEqualTo(1.0);
         time.advanceTicks(1);
         assertThat(bar.getProgress()).isEqualTo((config.getRequestTimeout() - 1.0) / config.getRequestTimeout());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void deathRespectsInventoryPolicyAfterDeferredCloseAndRespawn(boolean keepInventory, ServerMock server)
+            throws Exception {
+        Fixture fixture = startTrade(server);
+        var owner = fixture.first();
+        var partner = fixture.second();
+        var ordinary = new ItemStack(Material.GOLD_INGOT);
+        var drops = new ArrayList<ItemStack>();
+        if (!keepInventory) {
+            drops.add(ordinary);
+        }
+        var death = new PlayerDeathEvent(owner, mock(DamageSource.class), drops, 0, Component.empty(), false);
+        death.setKeepInventory(keepInventory);
+
+        server.getPluginManager().callEvent(death);
+        owner.closeInventory(InventoryCloseEvent.Reason.DEATH);
+        if (!keepInventory) {
+            owner.getInventory().clear();
+        }
+        fixture.time().advanceTicks(5);
+        owner.respawn();
+        fixture.time().advanceTicks(5);
+
+        assertThat(drops).containsExactlyElementsOf(keepInventory ? List.of() : List.of(ordinary, DIAMONDS));
+        assertThat(Arrays.stream(owner.getInventory().getContents()).filter(Objects::nonNull))
+                .containsExactlyElementsOf(keepInventory ? List.of(DIAMONDS) : List.of());
+        assertThat(Arrays.stream(partner.getInventory().getContents()).filter(Objects::nonNull))
+                .containsExactly(EMERALDS);
+        assertThat(fixture.trade().getState()).isEqualTo(TradeSession.TradeState.CANCELLED);
     }
 
     @ParameterizedTest
