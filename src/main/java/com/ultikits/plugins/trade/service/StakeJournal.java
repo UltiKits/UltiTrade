@@ -9,6 +9,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.UUID;
@@ -129,7 +130,7 @@ final class StakeJournal {
         failedRetirements.removeAll(keys);
         // Commit the reconciliation evidence separately. A rollback of the delete must
         // never turn a delivered stack back into an automatic return.
-        enqueue(token -> keys.forEach(id -> hold(id, token, claim)));
+        enqueue(token -> keys.forEach(id -> hold(id, token, claim, null)));
         tail = tail.thenRunAsync(() -> transaction(() -> keys.forEach(id -> store.delById(stakeId(id)))),
                 Thread::startVirtualThread).whenComplete((ignored, failure) -> {
             if (failure == null) {
@@ -141,10 +142,20 @@ final class StakeJournal {
         return tail;
     }
 
-    private void hold(String id, String token, String claim) {
+    CompletableFuture<Void> prepareSettlement(Map<String, UUID> buyers, String claim) {
+        return enqueue(token -> buyers.forEach((id, buyer) -> hold(id, token, claim, buyer)));
+    }
+
+    private void hold(String id, String token, String claim, UUID buyer) {
         var row = store.getById(stakeId(id));
-        if (row == null || TradeService.isClaimMarker(row.getDeliveryToken())) {
+        if (buyer == null && (row == null || TradeService.isClaimMarker(row.getDeliveryToken()))) {
             return;
+        }
+        if (row == null || !token.equals(row.getDeliveryToken())) {
+            throw new IllegalStateException("Missing active stake " + id);
+        }
+        if (buyer != null) {
+            row.setOwnerUuid(buyer.toString());
         }
         row.setAfterDelivery(row.getItems());
         row.setItems("");

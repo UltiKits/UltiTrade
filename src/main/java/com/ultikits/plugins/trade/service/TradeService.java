@@ -115,6 +115,7 @@ public class TradeService {
     // (UltiKits/UltiTrade#32). Null until init() has run, which the save path treats as a failed save.
     private DataOperator<PendingStakeReturn> pendingReturns;
     private StakeJournal journal;
+    private final Map<CompletableFuture<Void>, Runnable> settlements = new LinkedHashMap<>();
     private CompletableFuture<Void> recovery;
     private int recoveryRetryTicks;
     private final Set<String> undeliveredOnUnload = new HashSet<>();
@@ -189,6 +190,7 @@ public class TradeService {
      */
     public void shutdown() {
         shuttingDown = true;
+        settlements.clear();
         // The framework has already returned managed containers. Submit a single cleanup
         // transaction before writing cancellation logs, while the store is still available.
         if (journal != null) {
@@ -1165,6 +1167,11 @@ public class TradeService {
 
     @Scheduled(period = 1, async = false)
     public void refreshConfirmationCountdowns() {
+        for (var write : List.copyOf(settlements.keySet())) {
+            if (write.isDone()) {
+                settlements.remove(write).run();
+            }
+        }
         if (recoveryRetryTicks > 0 && --recoveryRetryTicks == 0) {
             recovery = journal.retryRecovery(Set.copyOf(activeSessions.keySet()));
         }
@@ -1228,16 +1235,44 @@ public class TradeService {
         List<StakeTransfer> transfers = startTransfers(session);
         try {
             session.freezeStakes();
+            // A payment can disconnect its recipient. Park the exact offers for review
+            // before calling the economy, then resume on the server thread next tick.
+            if (journal != null) {
+                Map<String, UUID> buyers = new LinkedHashMap<>();
+                for (var transfer : transfers) {
+                    if (session.hasBoundStake(transfer.owner) && !transfer.remaining().isEmpty()) {
+                        buyers.put(transfer.key(), session.getOtherPlayer(transfer.owner));
+                    }
+                }
+                if (!buyers.isEmpty()) {
+                    var write = journal.prepareSettlement(buyers, newClaimMarker());
+                    settlements.put(write, () -> finishSettlement(session, transfers, write));
+                    return;
+                }
+            }
             settleTrade(session, transfers);
         } catch (RuntimeException failure) {
-            logQuietly(() -> plugin.getLogger().error(failure, "Trade settlement failed: " + session.getSessionId()));
-            if (session.getState() == TradeSession.TradeState.SETTLING) {
-                if (transfers.get(0).paid) {
-                    processReturns(session.getSessionId(), false);
-                    finishTrade(session, TradeSession.TradeState.COMPLETED);
-                } else {
-                    cancelSettlement(session, null);
-                }
+            settlementFailed(session, transfers, failure);
+        }
+    }
+
+    private void finishSettlement(TradeSession session, List<StakeTransfer> transfers, CompletableFuture<Void> write) {
+        try {
+            write.join();
+            settleTrade(session, transfers);
+        } catch (RuntimeException failure) {
+            settlementFailed(session, transfers, failure);
+        }
+    }
+
+    private void settlementFailed(TradeSession session, List<StakeTransfer> transfers, RuntimeException failure) {
+        logQuietly(() -> plugin.getLogger().error(failure, "Trade settlement failed: " + session.getSessionId()));
+        if (session.getState() == TradeSession.TradeState.SETTLING) {
+            if (transfers.get(0).paid) {
+                processReturns(session.getSessionId(), false);
+                finishTrade(session, TradeSession.TradeState.COMPLETED);
+            } else {
+                cancelSettlement(session, null);
             }
         }
     }
@@ -2199,7 +2234,7 @@ public class TradeService {
             return held;
         }
         for (PendingStakeReturn entry : pendingReturns.getAll()) {
-            if (isClaimMarker(entry.getDeliveryToken())) {
+            if (isClaimMarker(entry.getDeliveryToken()) && !isOutstandingReturn(entry.getId())) {
                 held.add(describeHeld(entry));
             } else if (StakeJournal.recovered(entry)) {
                 recovered.accept(entry);
@@ -2745,7 +2780,8 @@ public class TradeService {
     }
 
     private boolean isOutstandingReturn(String id) {
-        return stakeTransfers.values().stream().anyMatch(transfer -> transfer.id().equals(id));
+        return stakeTransfers.values().stream().anyMatch(transfer -> transfer.id().equals(id)
+                || StakeJournal.stakeId(transfer.key()).equals(id));
     }
 
     private boolean cancelIfWindowExpired(TradeSession session, long nowNanos) {
