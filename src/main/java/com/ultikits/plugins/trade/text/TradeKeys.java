@@ -107,6 +107,7 @@ public final class TradeKeys {
             Map.entry("cancel_reason_exp_unreadable", "trade.cancel.reason_exp_unreadable"),
             Map.entry("cancel_reason_player_cancelled", "trade.cancel.reason_player_cancelled"),
             Map.entry("cancel_reason_reload_window_failed", "trade.cancel.reason_reload_window_failed"),
+            Map.entry("cancel_reason_stake_save", "trade.cancel.reason_stake_save"),
             Map.entry("cancel_reason_window_refused", "trade.cancel.reason_window_refused"),
             Map.entry("gui_title", "trade.gui.title"),
             Map.entry("gui_money_click", "trade.gui.money_click"),

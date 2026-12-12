@@ -1167,8 +1167,8 @@ public class TradeService {
         }
         for (TradeSession trade : activeSessions.values()) {
             if (trade.stakeSaveFailed()) {
-                plugin.getLogger().error("Could not save active trade stakes: " + trade.getSessionId());
-                cancelTrade(trade, tradeText.text("cancel_reason_window_refused"));
+                plugin.getLogger().error(trade.stakeSaveFailure(), "Could not save active trade stakes: " + trade.getSessionId());
+                cancelTrade(trade, tradeText.text("cancel_reason_stake_save"));
             }
         }
         for (var windows : managedWindows.values()) {

@@ -82,6 +82,7 @@ class TradeManagedUnloadTest {
         var module = loadModule(manager);
         var trades = module.getContext().getBean(TradeService.class);
         var owner = server.addPlayer("SavingOwner");
+        owner.setLocale(java.util.Locale.US);
         var partner = server.addPlayer("WaitingTrader");
         var time = new TestTime(server);
         trades.startTrade(owner, partner);
@@ -102,6 +103,11 @@ class TradeManagedUnloadTest {
         assertThat(session.getState()).isEqualTo(TradeSession.TradeState.CANCELLED);
         assertThat(inventoryItems(owner)).containsExactly(stack);
         assertThat(inventoryItems(partner)).isEmpty();
+        var messages = new ArrayList<String>();
+        for (Component message; (message = owner.nextComponentMessage()) != null;) {
+            messages.add(net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(message));
+        }
+        assertThat(messages).anyMatch(line -> line.contains("offered items could not be saved"));
         assertThat(module.getDataOperator(PendingStakeReturn.class).getAll())
                 .filteredOn(row -> row.getOwnerUuid().equals(owner.getUniqueId().toString())).isEmpty();
     }

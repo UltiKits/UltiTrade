@@ -371,6 +371,10 @@ public class TradeSession {
         return stakeSave.isDone() && !stakeSave.isCompletedExceptionally();
     }
 
+    public Throwable stakeSaveFailure() {
+        return stakeSave.exceptionNow();
+    }
+
     public boolean stakeSaveFailed() {
         return stakeSave.isCompletedExceptionally();
     }
