@@ -134,6 +134,11 @@ class TradeReviewWindowTest {
         death.setKeepInventory(keepInventory);
 
         server.getPluginManager().callEvent(death);
+        assertThat(fixture.trade().getState()).isEqualTo(TradeSession.TradeState.CANCELLED);
+        assertThat(trades.isTrading(owner.getUniqueId())).isFalse();
+        assertThat(trades.isTrading(partner.getUniqueId())).isFalse();
+        assertDeathStakes(fixture, drops, ordinary, keepInventory);
+
         owner.closeInventory(InventoryCloseEvent.Reason.DEATH);
         if (!keepInventory) {
             owner.getInventory().clear();
@@ -142,12 +147,19 @@ class TradeReviewWindowTest {
         owner.respawn();
         fixture.time().advanceTicks(5);
 
+        assertDeathStakes(fixture, drops, ordinary, keepInventory);
+        assertThat(fixture.trade().getState()).isEqualTo(TradeSession.TradeState.CANCELLED);
+    }
+
+    private static void assertDeathStakes(Fixture fixture, List<ItemStack> drops, ItemStack ordinary,
+                                          boolean keepInventory) {
+        var owner = fixture.first();
+        var partner = fixture.second();
         assertThat(drops).containsExactlyElementsOf(keepInventory ? List.of() : List.of(ordinary, DIAMONDS));
         assertThat(Arrays.stream(owner.getInventory().getContents()).filter(Objects::nonNull))
                 .containsExactlyElementsOf(keepInventory ? List.of(DIAMONDS) : List.of());
         assertThat(Arrays.stream(partner.getInventory().getContents()).filter(Objects::nonNull))
                 .containsExactly(EMERALDS);
-        assertThat(fixture.trade().getState()).isEqualTo(TradeSession.TradeState.CANCELLED);
     }
 
     @ParameterizedTest
