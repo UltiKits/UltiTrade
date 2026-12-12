@@ -91,6 +91,23 @@ class TradePendingReturnClaimStateTest {
     }
 
     @Test
+    void recoveredRemainderStaysOnTheAutomaticList() throws Exception {
+        var journal = new StakeJournal(table, dir.resolve("server"), Set.of());
+        journal.save(UUID.randomUUID() + ":" + awayId, awayId, TradeService.serializeStacks(
+                List.of(new ItemStack(Material.DIAMOND, 8))), 1).join();
+        new StakeJournal(table, dir.resolve("server"), Set.of()).pending().join();
+        var player = joining();
+        fillAllBut(player, 0);
+        player.getInventory().setItem(0, new ItemStack(Material.DIAMOND, 61));
+        var service = server();
+        service.deliverPendingReturns(player);
+        List<PendingStakeReturn> automatic = new ArrayList<>();
+        service.heldClaims(automatic::add);
+        assertThat(automatic).singleElement().satisfies(row -> assertThat(TradeService.deserializeStacks(
+                row.getItems())).containsExactly(new ItemStack(Material.DIAMOND, 5)));
+    }
+
+    @Test
     void onlyTheOriginRecoversTheLatestOrphanedOfferOnce() throws Exception {
         var identity = dir.resolve("origin");
         var session = UUID.randomUUID();

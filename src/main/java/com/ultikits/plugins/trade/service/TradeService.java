@@ -2459,6 +2459,9 @@ public class TradeService {
                 }
                 if (!remaining.isEmpty()) {
                     PendingStakeReturn rest = new PendingStakeReturn();
+                    if (StakeJournal.recovered(entry)) {
+                        rest.setId(StakeJournal.stakeId(UUID.randomUUID().toString()));
+                    }
                     rest.setOwnerUuid(entry.getOwnerUuid());
                     rest.setItems(serializeStacks(remaining));
                     rest.setStackCount(remaining.size());
