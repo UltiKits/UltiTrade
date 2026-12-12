@@ -581,6 +581,24 @@ class TradeReviewWindowTest {
         });
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void deathCloseDuringDispatchKeepsItsReason(boolean reviewing, ServerMock server) throws Exception {
+        Fixture fixture = startTrade(server);
+        if (reviewing) {
+            trades.confirmTrade(fixture.first());
+            fixture.time().advanceTicks(5);
+            assertThat(reviewMarker(fixture.first().getOpenInventory().getTopInventory())).isNotBlank();
+        }
+        Listener listener = new Listener() {
+            @EventHandler(priority = EventPriority.HIGHEST)
+            public void closeOnDeath(PlayerDeathEvent event) {
+                event.getEntity().closeInventory(InventoryCloseEvent.Reason.DEATH);
+            }
+        };
+        assertDeathDispatch(server, fixture, listener);
+    }
+
     @Test
     void deathDuringCancellationNamesTheOwner(ServerMock server) throws Exception {
         Fixture fixture = startTrade(server);
@@ -590,11 +608,18 @@ class TradeReviewWindowTest {
                 trades.cancelTrade(event.getEntity());
             }
         };
+        assertDeathDispatch(server, fixture, listener);
+    }
+
+    private void assertDeathDispatch(ServerMock server, Fixture fixture, Listener listener) throws Exception {
         server.getPluginManager().registerEvents(listener, server.getPluginManager().getPlugin("UltiTools"));
         try {
             var death = new PlayerDeathEvent(fixture.first(), mock(DamageSource.class),
                     new ArrayList<>(), 0, Component.empty(), false);
-            assertDeathReason(fixture, () -> server.getPluginManager().callEvent(death));
+            assertDeathReason(fixture, () -> {
+                server.getPluginManager().callEvent(death);
+                fixture.time().advanceTicks(5);
+            });
         } finally {
             HandlerList.unregisterAll(listener);
         }

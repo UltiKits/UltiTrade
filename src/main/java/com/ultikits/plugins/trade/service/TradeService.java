@@ -41,6 +41,7 @@ import org.bukkit.boss.BarStyle;
 import org.bukkit.boss.BossBar;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
+import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.inventory.InventoryCloseEvent;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.inventory.Inventory;
@@ -84,7 +85,8 @@ public class TradeService {
 
     private static final class ManagedWindows {
         final TradeEscrow escrow;
-        Text deathReason;
+        PlayerDeathEvent activeDeath;
+        Text deathCloseReason;
         final Map<UUID, Text> titles;
         final Map<UUID, TradeMainWindow> main = new HashMap<>();
         final Map<UUID, UiSession<FormResponse>> forms = new HashMap<>();
@@ -804,11 +806,21 @@ public class TradeService {
         }
     }
 
-    public void setDeathReason(Player player, boolean dying) {
-        var trade = getSession(player.getUniqueId());
-        var windows = trade == null ? null : managedWindows.get(trade.getSessionId());
+    public void observeDeath(Player player, PlayerDeathEvent event) {
+        var windows = managedWindows.get(playerSessionMap.get(player.getUniqueId()));
         if (windows != null) {
-            windows.deathReason = dying ? tradeText.text("cancel_reason_player_died", arg("player", player.getName())) : null;
+            windows.activeDeath = event;
+        }
+    }
+
+    private Text deathReason(Player player) {
+        return tradeText.text("cancel_reason_player_died", arg("player", player.getName()));
+    }
+
+    public void setDeathReason(Player player, boolean dying) {
+        var windows = managedWindows.get(playerSessionMap.get(player.getUniqueId()));
+        if (windows != null) {
+            windows.deathCloseReason = dying ? deathReason(player) : null;
         }
     }
 
@@ -1483,8 +1495,10 @@ public class TradeService {
 
     private void finishCancellation(TradeSession session, Text reason) {
         var windows = managedWindows.get(session.getSessionId());
-        if (windows != null && windows.deathReason != null) {
-            reason = windows.deathReason;
+        if (windows != null && windows.deathCloseReason != null) {
+            reason = windows.deathCloseReason;
+        } else if (windows != null && windows.activeDeath != null && !windows.activeDeath.isCancelled()) {
+            reason = deathReason(windows.activeDeath.getEntity());
         }
         if (!shuttingDown) {
             processReturns(session.getSessionId(), false);
