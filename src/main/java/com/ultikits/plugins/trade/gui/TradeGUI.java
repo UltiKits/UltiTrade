@@ -103,8 +103,12 @@ public final class TradeGUI {
                 yourLore.toArray(new String[0]));
             slots[YOUR_MONEY_SLOT] = yourMoneyItem;
             
+            double theirTax = theirMoney * taxRate;
             ItemStack theirMoneyItem = createItem(Material.GOLD_NUGGET,
-                legacy("gui_their_money") + ": " + white(String.format("%.2f", theirMoney)));
+                legacy("gui_their_money") + ": " + white(String.format("%.2f", theirMoney)),
+                taxRate > 0 && theirMoney > 0
+                    ? incomingTaxLore(String.format("%.2f", theirTax), String.format("%.2f", theirMoney - theirTax))
+                    : new String[0]);
             slots[THEIR_MONEY_SLOT] = theirMoneyItem;
         } else {
             ItemStack disabled = createItem(Material.BARRIER, legacy("gui_money_disabled"));
@@ -146,8 +150,12 @@ public final class TradeGUI {
                 yourLore.toArray(new String[0]));
             slots[YOUR_EXP_SLOT] = yourExpItem;
             
+            int theirTax = TradeService.experienceTax(theirExp, taxRate);
             ItemStack theirExpItem = createItem(Material.EXPERIENCE_BOTTLE,
-                legacy("gui_their_exp") + ": " + white(theirExp));
+                legacy("gui_their_exp") + ": " + white(theirExp),
+                taxRate > 0 && theirExp > 0
+                    ? incomingTaxLore(String.valueOf(theirTax), String.valueOf(theirExp - theirTax))
+                    : new String[0]);
             slots[THEIR_EXP_SLOT] = theirExpItem;
         } else {
             ItemStack disabled = createItem(Material.BARRIER, legacy("gui_exp_disabled"));
@@ -199,6 +207,13 @@ public final class TradeGUI {
     private void updateCancelButton() {
         ItemStack cancelBtn = createItem(Material.BARRIER, legacy("gui_cancel"));
         slots[CANCEL_SLOT] = cancelBtn;
+    }
+
+    private String[] incomingTaxLore(String tax, String received) {
+        return new String[] {
+            legacy("gui_tax", arg("amount", tax)),
+            legacy("confirm_you_receive_amount", arg("amount", received))
+        };
     }
 
     private String legacy(String key, Arg... args) {

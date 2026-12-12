@@ -6,6 +6,7 @@ import com.ultikits.plugins.trade.entity.TradeSession;
 import com.ultikits.plugins.trade.service.TradeService;
 
 import org.bukkit.Bukkit;
+import org.bukkit.ChatColor;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
@@ -131,6 +132,35 @@ class TradeGUITest {
             session.setConfirmed(uuid2, true);
 
             gui.updateControls();
+        }
+
+        @Test
+        void incomingMoneyShowsZeroReceivedAtFullTax() {
+            doCallRealMethod().when(Bukkit.getServer()).getItemFactory();
+            com.ultikits.plugins.trade.i18n.TradeSeams.speak(tradeService, "en");
+            when(config.getTradeTax()).thenReturn(1.0);
+            session.setMoney(uuid2, 10.0);
+
+            gui.updateControls();
+
+            assertThat(gui.item(TradeGUI.THEIR_MONEY_SLOT).getItemMeta().getLore())
+                    .extracting(ChatColor::stripColor)
+                    .contains("Tax: 10.00", "You receive: 0.00");
+        }
+
+        @Test
+        void incomingExperienceUsesThePartnersOfferAndFloorsTax() {
+            doCallRealMethod().when(Bukkit.getServer()).getItemFactory();
+            com.ultikits.plugins.trade.i18n.TradeSeams.speak(tradeService, "en");
+            when(config.getExpTaxRate()).thenReturn(0.29);
+            session.setExp(uuid1, 100);
+            session.setExp(uuid2, 50);
+
+            gui.updateControls();
+
+            assertThat(gui.item(TradeGUI.THEIR_EXP_SLOT).getItemMeta().getLore())
+                    .extracting(ChatColor::stripColor)
+                    .contains("Tax: 14", "You receive: 36");
         }
 
         @Test
