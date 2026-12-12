@@ -6,6 +6,7 @@ import com.ultikits.plugins.trade.entity.TradeSession;
 import com.ultikits.plugins.trade.service.TradeService;
 
 import org.bukkit.Bukkit;
+import org.bukkit.ChatColor;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
@@ -53,6 +54,24 @@ class TradeConfirmPageTest {
         UltiTradeTestHelper.tearDown();
     }
 
+
+    @Test
+    void reviewUsesSettlementNetForBothPlayers() {
+        doCallRealMethod().when(Bukkit.getServer()).getItemFactory();
+        com.ultikits.plugins.trade.i18n.TradeSeams.speak(tradeService, "en");
+        when(config.getTradeTax()).thenReturn(0.10);
+        session.setMoney(uuid1, 10001.55);
+
+        var sender = new TradeConfirmPage(tradeService, session, player1);
+        var receiver = new TradeConfirmPage(tradeService, session, player2);
+
+        assertThat(receiver.item(TradeConfirmPage.THEIR_MONEY_SLOT).getItemMeta().getLore())
+                .extracting(ChatColor::stripColor).contains("You receive: 9001.39");
+        assertThat(receiver.item(TradeConfirmPage.INFO_SLOT).getItemMeta().getLore())
+                .extracting(ChatColor::stripColor).contains("  Money: 9001.39");
+        assertThat(sender.item(TradeConfirmPage.YOUR_MONEY_SLOT).getItemMeta().getLore())
+                .extracting(ChatColor::stripColor).contains("They receive after tax: 9001.39");
+    }
 
     @Test
     void countDoesNotOverwriteEitherSidesThirdPreview() {
