@@ -135,6 +135,16 @@ class TradeAmountFormTest {
     }
 
     @Test
+    void tinyMoneyCanBeReopenedAndCleared() {
+        open(TradeGUI.YOUR_MONEY_SLOT, "0.0").submit("1e-300");
+        time.advanceTicks(5);
+        assertThat(trade.getPlayerMoney(first.getUniqueId())).isEqualTo(1e-300);
+        open(TradeGUI.YOUR_MONEY_SLOT, "1.0E-300").submit("0");
+        time.advanceTicks(5);
+        assertThat(trade.getPlayerMoney(first.getUniqueId())).isZero();
+    }
+
+    @Test
     void largeMoneyPrefillsInPlainDecimal() {
         trade.setMoney(first.getUniqueId(), 10_000_000);
         time.advanceTicks(5);

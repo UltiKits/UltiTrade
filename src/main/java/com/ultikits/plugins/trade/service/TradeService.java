@@ -1024,9 +1024,9 @@ public class TradeService {
             return;
         }
         var windows = managedWindows.get(trade.getSessionId());
-        String current = money ? exactAmount(trade.getPlayerMoney(playerId)) : Integer.toString(trade.getPlayerExp(playerId));
+        String current = money ? moneyInputValue(trade.getPlayerMoney(playerId)) : Integer.toString(trade.getPlayerExp(playerId));
         var prompt = tradeText.text(money ? "input_money_prompt" : "input_exp_prompt");
-        var input = TextInput.builder("amount", prompt).initial(current).maxLength(256).build();
+        var input = TextInput.builder("amount", prompt).initial(current).maxLength(TextInput.MAX_LENGTH).build();
         var form = Form.builder(prompt).input(input);
         if (!money) {
             form.addBody(tradeText.text("input_exp_current", arg("amount", getTotalExperience(player))));
@@ -1077,6 +1077,11 @@ public class TradeService {
             logQuietly(() -> plugin.getLogger().error(failure, "Could not open trade amount form"));
             reopenTradeWindow(trade, player);
         }
+    }
+
+    private static String moneyInputValue(double amount) {
+        String plain = exactAmount(amount);
+        return plain.length() <= TextInput.MAX_LENGTH ? plain : Double.toString(amount);
     }
 
     private void applyTradeAmount(TradeSession trade, Player player, boolean money, String input) {
