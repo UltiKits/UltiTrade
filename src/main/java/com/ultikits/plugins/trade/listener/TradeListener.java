@@ -110,6 +110,11 @@ public class TradeListener implements Listener {
         tradeService.cancelTradeOnDeath(event);
     }
 
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onDeathOutcome(PlayerDeathEvent event) {
+        tradeService.finishDeathTransfer(event);
+    }
+
     @EventHandler
     public void onPlayerQuit(PlayerQuitEvent event) {
         Player player = event.getPlayer();

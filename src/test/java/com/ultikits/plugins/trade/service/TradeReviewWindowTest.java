@@ -86,6 +86,38 @@ class TradeReviewWindowTest {
         assertThat(bar.getProgress()).isEqualTo((config.getRequestTimeout() - 1.0) / config.getRequestTimeout());
     }
 
+    @Test
+    void deathCancelledLaterReturnsBothStakesOnce(ServerMock server) throws Exception {
+        Fixture fixture = startTrade(server);
+        var owner = fixture.first();
+        var partner = fixture.second();
+        var death = new PlayerDeathEvent(owner, mock(DamageSource.class), new ArrayList<>(), 0, Component.empty(), false);
+        death.setKeepInventory(false);
+        Listener guard = new Listener() {
+            @EventHandler(priority = EventPriority.HIGHEST)
+            public void preventDeath(PlayerDeathEvent event) {
+                if (event == death) {
+                    assertThat(event.getDrops()).containsExactly(DIAMONDS);
+                    event.getDrops().getFirst().setAmount(1);
+                    event.setCancelled(true);
+                }
+            }
+        };
+        server.getPluginManager().registerEvents(guard, server.getPluginManager().getPlugin("UltiTools"));
+        try {
+            server.getPluginManager().callEvent(death);
+            assertThat(death.isCancelled()).isTrue();
+            assertThat(fixture.trade().getState()).isEqualTo(TradeSession.TradeState.CANCELLED);
+            fixture.time().advanceTicks(10);
+            assertThat(Arrays.stream(owner.getInventory().getContents()).filter(Objects::nonNull))
+                    .containsExactly(DIAMONDS);
+            assertThat(Arrays.stream(partner.getInventory().getContents()).filter(Objects::nonNull))
+                    .containsExactly(EMERALDS);
+        } finally {
+            HandlerList.unregisterAll(guard);
+        }
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void deathRespectsInventoryPolicyAfterDeferredCloseAndRespawn(boolean keepInventory, ServerMock server)

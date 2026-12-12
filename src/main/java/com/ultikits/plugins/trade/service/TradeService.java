@@ -116,6 +116,7 @@ public class TradeService {
     private DataOperator<PendingStakeReturn> pendingReturns;
     private boolean localPendingStore;
     private final Map<String, StakeTransfer> stakeTransfers = new LinkedHashMap<>();
+    private final Map<PlayerDeathEvent, StakeTransfer> deathTransfers = new IdentityHashMap<>();
     private int nextReturnCheck;
     private int returnBackoff;
     private boolean processingReturns;
@@ -1465,11 +1466,12 @@ public class TradeService {
         var transfers = startTransfers(session);
         session.freezeStakes();
         if (death != null && !death.getKeepInventory()) {
-            // Consume this transfer before normal returns or a deferred window close can refund it.
             for (StakeTransfer transfer : transfers) {
                 if (transfer.owner.equals(death.getEntity().getUniqueId())) {
                     transfer.take();
-                    death.getDrops().addAll(transfer.taken);
+                    // Later listeners can edit the drops and still cancel the death.
+                    transfer.taken.forEach(item -> death.getDrops().add(item.clone()));
+                    deathTransfers.put(death, transfer);
                     finishTransfer(transfer);
                 }
             }
@@ -1530,6 +1532,14 @@ public class TradeService {
 
     public void cancelTradeOnDeath(PlayerDeathEvent event) {
         cancelTradeByPlayer(event.getEntity(), event);
+    }
+
+    public void finishDeathTransfer(PlayerDeathEvent event) {
+        StakeTransfer transfer = deathTransfers.remove(event);
+        if (transfer != null && event.isCancelled()) {
+            stakeTransfers.put(transfer.key(), transfer);
+            processReturns(transfer.session.getSessionId(), transfer.owner, false);
+        }
     }
 
     private void cancelTradeByPlayer(Player player, PlayerDeathEvent death) {
