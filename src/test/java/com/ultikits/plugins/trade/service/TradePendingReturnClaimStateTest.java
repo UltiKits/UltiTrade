@@ -91,6 +91,29 @@ class TradePendingReturnClaimStateTest {
     }
 
     @Test
+    void recoveryRetriesOneFailedRowAndStillReleasesTheOther() throws Exception {
+        var identity = dir.resolve("origin");
+        var journal = new StakeJournal(table, identity, Set.of());
+        journal.save(UUID.randomUUID() + ":" + awayId, awayId, "first", 1).join();
+        journal.save(UUID.randomUUID() + ":" + awayId, awayId, "second", 1).join();
+        var flaky = around(table, "updateIf", () -> {
+            throw new IllegalStateException("transient outage");
+        }, NOTHING);
+        var recovery = new StakeJournal(flaky, identity, Set.of());
+        var service = serverWith(flaky);
+        UltiTradeTestHelper.setField(service, "journal", recovery);
+        UltiTradeTestHelper.setField(service, "recovery", recovery.pending());
+        recovery.pending().handle((ignored, failure) -> null).join();
+        assertThat(rows()).filteredOn(StakeJournal::recovered).hasSize(1);
+        for (int tick = 0; tick <= 100; tick++) {
+            service.refreshConfirmationCountdowns();
+        }
+        recovery.pending().get(5, java.util.concurrent.TimeUnit.SECONDS);
+        service.refreshConfirmationCountdowns();
+        assertThat(rows()).hasSize(2).allMatch(StakeJournal::recovered);
+    }
+
+    @Test
     void newKeysArePortableAndExistingKeysStillRecover() throws Exception {
         var identity = dir.resolve("origin");
         var journal = new StakeJournal(table, identity, Set.of());

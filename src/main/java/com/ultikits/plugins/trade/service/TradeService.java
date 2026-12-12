@@ -116,6 +116,7 @@ public class TradeService {
     private DataOperator<PendingStakeReturn> pendingReturns;
     private StakeJournal journal;
     private CompletableFuture<Void> recovery;
+    private int recoveryRetryTicks;
     private final Set<String> undeliveredOnUnload = new HashSet<>();
     private final Set<UUID> earlyJoins = new HashSet<>();
     private boolean localPendingStore;
@@ -1152,10 +1153,15 @@ public class TradeService {
 
     @Scheduled(period = 1, async = false)
     public void refreshConfirmationCountdowns() {
+        if (recoveryRetryTicks > 0 && --recoveryRetryTicks == 0) {
+            recovery = journal.retryRecovery(Set.copyOf(activeSessions.keySet()));
+        }
         if (recovery != null && recovery.isDone()) {
             if (recovery.isCompletedExceptionally()) {
-                plugin.getLogger().error("Could not recover active trade stakes: " + recovery.exceptionNow());
+                plugin.getLogger().error(recovery.exceptionNow(), "Stake recovery incomplete. Retrying in five seconds.");
+                recoveryRetryTicks = 100;
             }
+            earlyJoins.addAll(journal.recoveredOwners());
             recovery = null;
             for (UUID id : earlyJoins) {
                 Player player = Bukkit.getPlayer(id);

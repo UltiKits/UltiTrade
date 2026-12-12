@@ -24,6 +24,7 @@ final class StakeJournal {
     private final CompletableFuture<String> marker;
     private final Set<String> edited = new HashSet<>();
     private CompletableFuture<Void> tail;
+    private final Set<UUID> recoveredOwners = new HashSet<>();
 
     StakeJournal(DataOperator<PendingStakeReturn> store, Path identity, Set<UUID> live) {
         this.store = store;
@@ -38,19 +39,47 @@ final class StakeJournal {
                 throw new CompletionException(failure);
             }
         }, Thread::startVirtualThread);
-        tail = marker.thenAcceptAsync(token -> {
-            var local = WhereCondition.builder().column("delivery_token").value(token).build();
-            for (var row : store.getAll(local)) {
-                if (!token.equals(row.getDeliveryToken()) || !stakeKey(row.getId())) {
-                    continue;
-                }
+        tail = marker.thenAcceptAsync(token -> recover(token, live), Thread::startVirtualThread);
+    }
+
+    CompletableFuture<Void> retryRecovery(Set<UUID> live) {
+        tail = tail.handleAsync((ignored, failure) -> {
+            recover(marker.join(), live);
+            return null;
+        }, Thread::startVirtualThread);
+        return tail;
+    }
+
+    // The server thread drains this set only after the recovery future completes.
+    Set<UUID> recoveredOwners() {
+        var owners = Set.copyOf(recoveredOwners);
+        recoveredOwners.clear();
+        return owners;
+    }
+
+    private void recover(String token, Set<UUID> live) {
+        var local = WhereCondition.builder().column("delivery_token").value(token).build();
+        RuntimeException failed = null;
+        for (var row : store.getAll(local)) {
+            if (!token.equals(row.getDeliveryToken()) || !stakeKey(row.getId())) {
+                continue;
+            }
+            try {
                 UUID session = UUID.fromString(row.getId().substring(KEY_PREFIX.length()).split("[_:]", 2)[0]);
                 if (!live.contains(session)) {
+                    recoveredOwners.add(UUID.fromString(row.getOwnerUuid()));
                     row.setDeliveryToken(null);
-                    store.updateIf(row, local);
+                    if (!store.updateIf(row, local) && active(store.getById(row.getId()))) {
+                        throw new IllegalStateException("Could not release stake " + row.getId());
+                    }
                 }
+            } catch (RuntimeException failure) {
+                failed = failure;
             }
-        }, Thread::startVirtualThread);
+        }
+        if (failed != null) {
+            throw failed;
+        }
     }
 
     static boolean active(PendingStakeReturn row) {
