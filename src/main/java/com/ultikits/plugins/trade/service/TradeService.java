@@ -85,6 +85,8 @@ public class TradeService {
 
     private static final class ManagedWindows {
         final TradeEscrow escrow;
+        PlayerDeathEvent activeDeath;
+        Text deathCloseReason;
         final Map<UUID, Text> titles;
         final Map<UUID, TradeMainWindow> main = new HashMap<>();
         final Map<UUID, UiSession<FormResponse>> forms = new HashMap<>();
@@ -805,7 +807,30 @@ public class TradeService {
         }
     }
 
+    public void observeDeath(Player player, PlayerDeathEvent event) {
+        var windows = managedWindows.get(playerSessionMap.get(player.getUniqueId()));
+        if (windows != null) {
+            windows.activeDeath = event;
+        }
+    }
+
+    private Text deathReason(Player player) {
+        return tradeText.text("cancel_reason_player_died", arg("player", player.getName()));
+    }
+
+    public void setDeathReason(Player player, boolean dying) {
+        var windows = managedWindows.get(playerSessionMap.get(player.getUniqueId()));
+        if (windows != null) {
+            windows.deathCloseReason = dying ? deathReason(player) : null;
+        }
+    }
+
     public void observeReviewClose(InventoryCloseEvent event) {
+        // Keep the cause until the deferred main or review result cancels this trade.
+        if (event.getReason() == InventoryCloseEvent.Reason.DEATH && event.getPlayer() instanceof Player player
+                && isManagedTradeWindow(player, event.getInventory())) {
+            setDeathReason(player, true);
+        }
         var review = reviewWindows.get(event.getPlayer().getUniqueId());
         if (review != null) {
             review.observeClose(event);
@@ -1485,6 +1510,12 @@ public class TradeService {
     }
 
     private void finishCancellation(TradeSession session, Text reason) {
+        var windows = managedWindows.get(session.getSessionId());
+        if (windows != null && windows.deathCloseReason != null) {
+            reason = windows.deathCloseReason;
+        } else if (windows != null && windows.activeDeath != null && !windows.activeDeath.isCancelled()) {
+            reason = deathReason(windows.activeDeath.getEntity());
+        }
         if (!shuttingDown) {
             processReturns(session.getSessionId(), false);
         }
