@@ -25,7 +25,14 @@ import java.util.stream.Collectors;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class UltiTradeLanguageCatalogueTest {
-    private static final List<String> NEW_KEYS = List.of("trade.gui.confirm_countdown", "trade.input.offer_changed");
+    private static final List<String> NEW_KEYS = List.of("trade.gui.confirm_countdown", "trade.input.offer_changed",
+            "trade.cancel.reason_player_died");
+
+    @Test
+    void deathNamesThePlayerInBothLanguages() {
+        assertThat(CatalogueText.entries("en")).containsEntry("cancel_reason_player_died", "{PLAYER} died");
+        assertThat(CatalogueText.entries("zh")).containsEntry("cancel_reason_player_died", "{PLAYER} 死亡了");
+    }
 
     @Test
     void bothCataloguesContainExactlyTheRegisteredKeys() {

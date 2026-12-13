@@ -41,6 +41,7 @@ import org.bukkit.boss.BarStyle;
 import org.bukkit.boss.BossBar;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
+import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.inventory.InventoryCloseEvent;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.inventory.Inventory;
@@ -84,6 +85,8 @@ public class TradeService {
 
     private static final class ManagedWindows {
         final TradeEscrow escrow;
+        PlayerDeathEvent activeDeath;
+        Text deathCloseReason;
         final Map<UUID, Text> titles;
         final Map<UUID, TradeMainWindow> main = new HashMap<>();
         final Map<UUID, UiSession<FormResponse>> forms = new HashMap<>();
@@ -115,6 +118,7 @@ public class TradeService {
     private DataOperator<PendingStakeReturn> pendingReturns;
     private boolean localPendingStore;
     private final Map<String, StakeTransfer> stakeTransfers = new LinkedHashMap<>();
+    private final Map<PlayerDeathEvent, StakeTransfer> deathTransfers = new IdentityHashMap<>();
     private int nextReturnCheck;
     private int returnBackoff;
     private boolean processingReturns;
@@ -803,7 +807,30 @@ public class TradeService {
         }
     }
 
+    public void observeDeath(Player player, PlayerDeathEvent event) {
+        var windows = managedWindows.get(playerSessionMap.get(player.getUniqueId()));
+        if (windows != null) {
+            windows.activeDeath = event;
+        }
+    }
+
+    private Text deathReason(Player player) {
+        return tradeText.text("cancel_reason_player_died", arg("player", player.getName()));
+    }
+
+    public void setDeathReason(Player player, boolean dying) {
+        var windows = managedWindows.get(playerSessionMap.get(player.getUniqueId()));
+        if (windows != null) {
+            windows.deathCloseReason = dying ? deathReason(player) : null;
+        }
+    }
+
     public void observeReviewClose(InventoryCloseEvent event) {
+        // Keep the cause until the deferred main or review result cancels this trade.
+        if (event.getReason() == InventoryCloseEvent.Reason.DEATH && event.getPlayer() instanceof Player player
+                && isManagedTradeWindow(player, event.getInventory())) {
+            setDeathReason(player, true);
+        }
         var review = reviewWindows.get(event.getPlayer().getUniqueId());
         if (review != null) {
             review.observeClose(event);
@@ -1208,8 +1235,6 @@ public class TradeService {
         // Every check runs before anything moves: a trade cancelled by a check leaves every balance,
         // every experience level and every item where it was (UltiKits/UltiTrade#58).
         double taxRate = config.getTradeTax();
-        double moneyTax1 = money1 * taxRate;
-        double moneyTax2 = money2 * taxRate;
         if (moneyAvailable) {
             if (money1 > 0 && currentEconomy.getBalance(player1) < money1) {
                 cancelSettlement(session, tradeText.text("cancel_reason_insufficient_money", arg("player", player1.getName())));
@@ -1245,11 +1270,11 @@ public class TradeService {
         // UltiKits/UltiTrade#58). A balance can still change between the check above and the withdrawal
         // (another server sharing the economy's database, an asynchronous plugin), so the economy's own
         // answer decides.
-        if (moneyAvailable && !settleMoney(session, currentEconomy, player1, player2, money1, money2, moneyTax1, moneyTax2)) {
+        if (moneyAvailable && !settleMoney(session, currentEconomy, player1, player2, money1, money2, taxRate)) {
             return;
         }
         if (moneyAvailable) {
-            moneyTax = moneyTax1 + moneyTax2;
+            moneyTax = money1 * taxRate + money2 * taxRate;
         }
         for (StakeTransfer transfer : transfers) {
             transfer.paid = true;
@@ -1316,11 +1341,11 @@ public class TradeService {
      * Vault type: the class must stay loadable without Vault (UltiKits/UltiTrade#49).
      */
     private boolean settleMoney(TradeSession session, Object economy, Player player1, Player player2,
-                                double money1, double money2, double tax1, double tax2) {
+                                double money1, double money2, double taxRate) {
         Player[] payers = {player1, player2};
         Player[] payees = {player2, player1};
         double[] amounts = {money1, money2};
-        double[] taxes = {tax1, tax2};
+        double[] netAmounts = {netMoney(money1, taxRate), netMoney(money2, taxRate)};
         boolean[] withdrawn = new boolean[2];
         for (int i = 0; i < 2; i++) {
             if (amounts[i] <= 0) {
@@ -1337,18 +1362,18 @@ public class TradeService {
         }
         boolean[] deposited = new boolean[2];
         for (int i = 0; i < 2; i++) {
-            if (amounts[i] <= 0) {
+            if (amounts[i] <= 0 || netAmounts[i] == 0) {
                 continue;
             }
-            if (moved(economy, payees[i], amounts[i] - taxes[i], false) != Moved.YES) {
+            if (moved(economy, payees[i], netAmounts[i], false) != Moved.YES) {
                 boolean restored = true;
                 for (int j = 0; j < 2; j++) {
                     if (!deposited[j]) {
                         continue;
                     }
-                    Moved takenBack = moved(economy, payees[j], amounts[j] - taxes[j], true);
+                    Moved takenBack = moved(economy, payees[j], netAmounts[j], true);
                     if (takenBack == Moved.REFUSED) {
-                        logLostMoney("log_trade_money_takeback_failed", economy, payees[j], payers[j], amounts[j] - taxes[j]);
+                        logLostMoney("log_trade_money_takeback_failed", economy, payees[j], payers[j], netAmounts[j]);
                     }
                     // UNKNOWN: moved() already logged the outcome-unknown line; a second, certain "take it back by hand"
                     // line would have an operator take it twice if the call went through (gate-1 F6 of PR #66).
@@ -1453,12 +1478,27 @@ public class TradeService {
      * Cancel a trade.
      */
     public void cancelTrade(TradeSession session, Text reason) {
+        cancelTrade(session, reason, null);
+    }
+
+    private void cancelTrade(TradeSession session, Text reason, PlayerDeathEvent death) {
         if (session.getState() != TradeSession.TradeState.TRADING) {
             return;
         }
         session.setState(TradeSession.TradeState.CANCELLING);
-        startTransfers(session);
+        var transfers = startTransfers(session);
         session.freezeStakes();
+        if (death != null && !death.getKeepInventory()) {
+            for (StakeTransfer transfer : transfers) {
+                if (transfer.owner.equals(death.getEntity().getUniqueId())) {
+                    transfer.take();
+                    // Later listeners can edit the drops and still cancel the death.
+                    transfer.taken.forEach(item -> death.getDrops().add(item.clone()));
+                    deathTransfers.put(death, transfer);
+                    finishTransfer(transfer);
+                }
+            }
+        }
         finishCancellation(session, reason);
     }
 
@@ -1468,6 +1508,12 @@ public class TradeService {
     }
 
     private void finishCancellation(TradeSession session, Text reason) {
+        var windows = managedWindows.get(session.getSessionId());
+        if (windows != null && windows.deathCloseReason != null) {
+            reason = windows.deathCloseReason;
+        } else if (windows != null && windows.activeDeath != null && !windows.activeDeath.isCancelled()) {
+            reason = deathReason(windows.activeDeath.getEntity());
+        }
         if (!shuttingDown) {
             processReturns(session.getSessionId(), false);
         }
@@ -1510,9 +1556,25 @@ public class TradeService {
      * Cancel trade by player.
      */
     public void cancelTrade(Player player) {
+        cancelTradeByPlayer(player, null);
+    }
+
+    public void cancelTradeOnDeath(PlayerDeathEvent event) {
+        cancelTradeByPlayer(event.getEntity(), event);
+    }
+
+    public void finishDeathTransfer(PlayerDeathEvent event) {
+        StakeTransfer transfer = deathTransfers.remove(event);
+        if (transfer != null && event.isCancelled()) {
+            stakeTransfers.put(transfer.key(), transfer);
+            processReturns(transfer.session.getSessionId(), transfer.owner, false);
+        }
+    }
+
+    private void cancelTradeByPlayer(Player player, PlayerDeathEvent death) {
         TradeSession session = getSession(player.getUniqueId());
         if (session != null) {
-            cancelTrade(session, tradeText.text("cancel_reason_player_cancelled", arg("player", player.getName())));
+            cancelTrade(session, tradeText.text("cancel_reason_player_cancelled", arg("player", player.getName())), death);
         }
     }
     
@@ -2703,6 +2765,11 @@ public class TradeService {
         // value (0.29, not 0.28999999999999998), so the product is the decimal the operator wrote times the offer.
         return BigDecimal.valueOf(rate).multiply(BigDecimal.valueOf(offered))
                 .setScale(0, RoundingMode.FLOOR).intValue();
+    }
+
+    /** Subtract the tax before formatting. Multiplying by (1 - rate) can change the displayed cent. */
+    public static double netMoney(double offered, double rate) {
+        return offered - offered * rate;
     }
 
     /**
