@@ -77,6 +77,8 @@ public final class TradeConfirmPage {
         int yourExp = session.getPlayerExp(viewerUuid);
         int theirExp = session.getOtherPlayerExp(viewerUuid);
         double taxRate = tradeService.getConfig().getTradeTax();
+        double youReceive = TradeService.netMoney(theirMoney, taxRate);
+        double theyReceive = TradeService.netMoney(yourMoney, taxRate);
         double expTaxRate = tradeService.getConfig().getExpTaxRate();
         
         double threshold = tradeService.getConfig().getConfirmThreshold();
@@ -98,7 +100,7 @@ public final class TradeConfirmPage {
         infoLore.add(legacy("confirm_items_line", arg("count", String.valueOf(session.getPlayerItems(viewerUuid).size()))));
         infoLore.add("");
         infoLore.add(legacy("confirm_you_receive"));
-        infoLore.add(legacy("confirm_money_line", arg("amount", formatMoney(theirMoney * (1 - taxRate)))));
+        infoLore.add(legacy("confirm_money_line", arg("amount", formatMoney(youReceive))));
         infoLore.add(legacy("confirm_exp_line", arg("amount", String.valueOf(theirExp - TradeService.experienceTax(theirExp, expTaxRate)))));
         infoLore.add(legacy("confirm_items_line", arg("count", String.valueOf(session.getOtherPlayerItems(viewerUuid).size()))));
         infoLore.add("");
@@ -119,7 +121,7 @@ public final class TradeConfirmPage {
             legacy("confirm_your_money"),
             Arrays.asList(
                 legacy("confirm_amount", arg("amount", formatMoney(yourMoney))),
-                taxRate > 0 ? legacy("confirm_other_receives_after_tax", arg("amount", formatMoney(yourMoney * (1 - taxRate)))) : ""
+                taxRate > 0 ? legacy("confirm_other_receives_after_tax", arg("amount", formatMoney(theyReceive))) : ""
             ));
         slots[YOUR_MONEY_SLOT] = yourMoneyItem;
         
@@ -127,7 +129,7 @@ public final class TradeConfirmPage {
             legacy("confirm_their_money"),
             Arrays.asList(
                 legacy("confirm_amount", arg("amount", formatMoney(theirMoney))),
-                taxRate > 0 ? legacy("confirm_you_receive_amount", arg("amount", formatMoney(theirMoney * (1 - taxRate)))) : ""
+                taxRate > 0 ? legacy("confirm_you_receive_amount", arg("amount", formatMoney(youReceive))) : ""
             ));
         slots[THEIR_MONEY_SLOT] = theirMoneyItem;
         

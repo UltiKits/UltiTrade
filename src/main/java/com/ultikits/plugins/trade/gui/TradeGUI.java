@@ -88,7 +88,7 @@ public final class TradeGUI {
             // Calculate tax
             double taxRate = tradeService.getConfig().getTradeTax();
             double yourTax = yourMoney * taxRate;
-            double theirReceive = yourMoney - yourTax;
+            double theirReceive = TradeService.netMoney(yourMoney, taxRate);
             
             List<String> yourLore = new ArrayList<>();
             yourLore.add(legacy("gui_money_click"));
