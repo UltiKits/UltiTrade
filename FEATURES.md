@@ -273,6 +273,9 @@ fails, no real owner location is available and the initiator is offline too; the
 `gui`/`command`/`event` row; each is folded into the persistence guarantees below, which is what an
 operator actually observes.
 
+For `ultitrade.persistence.trade-log`, JSON Unicode escapes preserve emoji in item names and lore
+on MySQL utf8mb3. Only completed trades increase both players’ trade counts.
+
 | ID | Feature | Kind | How to reach | Permission | Target | Tier | Manual | Source |
 |---|---|---|---|---|---|---|---|---|
 | ultitrade.persistence.log-retention | A `trade_logs` row older than `log-retention-days` is deleted by a background task; this task itself is scheduled manually via `Bukkit.getScheduler().runTaskTimerAsynchronously` at `cleanup-interval-hours`, NOT via the framework's `@Scheduled` annotation — the reconciliation table's `@Scheduled` line therefore reads 2 sites against 3 `scheduled`-Kind rows in this document (see this row, `ultitrade.request.timeout-cleanup` and `ultitrade.session.window-timeout`), with this row as the stated reason | scheduled | runs automatically every `cleanup-interval-hours` hours (default 24) while `enable-trade-log` is true | n/a | n/a | internal | detailed | TradeLogService#cleanupOldLogs, TradeLogService#init |
