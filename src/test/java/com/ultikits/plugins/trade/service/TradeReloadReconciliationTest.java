@@ -687,7 +687,8 @@ class TradeReloadReconciliationTest {
             reload("enable-trade-log: true\ncleanup-interval-hours: 24\n");
 
             Duration day = Duration.ofHours(24);
-            verify(scheduler, times(2)).runRepeating(eq(day), eq(day), any());
+            verify(scheduler).runRepeating(eq(Duration.ofSeconds(1)), eq(day), any());
+            verify(scheduler).runRepeating(eq(day), eq(day), any());
             assertThat((TaskHandle) UltiTradeTestHelper.getField(logService, "cleanupTask")).isSameAs(second);
         }
 
