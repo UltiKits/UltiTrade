@@ -242,11 +242,8 @@ public class TradeService {
         // onUnregister is the last synchronous hook before the framework closes storage.
         if (journal != null) {
             try {
-                journal.pending().get(5, java.util.concurrent.TimeUnit.SECONDS);
-            } catch (InterruptedException interrupted) {
-                Thread.currentThread().interrupt();
-                plugin.getLogger().error(interrupted, "Interrupted while closing the stake journal");
-            } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException failure) {
+                journal.pending().join();
+            } catch (java.util.concurrent.CompletionException failure) {
                 plugin.getLogger().error(failure, "Stake cleanup incomplete at shutdown. Check returns before restart.");
             }
         }

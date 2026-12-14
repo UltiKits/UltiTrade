@@ -100,29 +100,40 @@ class TradeManagedUnloadTest {
         var trades = module.getContext().getBean(TradeService.class);
         var store = module.getDataOperator(PendingStakeReturn.class);
         var closed = new java.util.concurrent.atomic.AtomicBoolean();
-        DataOperator<PendingStakeReturn> delayed = mock(DataOperator.class, delegatesTo(store));
-        doAnswer(invocation -> {
-            Thread.sleep(300);
+        var stopping = new java.util.concurrent.atomic.AtomicBoolean();
+        var delegate = delegatesTo(store);
+        DataOperator<PendingStakeReturn> delayed = mock(DataOperator.class, invocation -> {
+            if (stopping.get() && List.of("transaction", "updateIf", "delById").contains(invocation.getMethod().getName())) {
+                Thread.sleep(1000);
+            }
             if (closed.get()) {
                 throw new IllegalStateException("pool closed");
             }
-            store.delById(invocation.getArgument(0));
-            return null;
-        }).when(delayed).delById(any());
+            return delegate.answer(invocation);
+        });
         var journal = new StakeJournal(delayed, dir.resolve("server"), java.util.Set.of());
         UltiTradeTestHelper.setField(trades, "journal", journal);
         var owner = server.addPlayer("ClosingOwner");
         var other = server.addPlayer("ClosingPartner");
         trades.startTrade(owner, other);
         new TestTime(server).advanceTicks(5);
-        var stack = new ItemStack(Material.DIAMOND, 3);
-        offer(server, owner, stack);
+        var emeralds = new ItemStack(Material.EMERALD, 3);
+        var diamonds = new ItemStack(Material.DIAMOND, 5);
+        offer(server, owner, emeralds);
+        offer(server, other, diamonds);
         journal.pending().join();
+        var owners = List.of(owner.getUniqueId().toString(), other.getUniqueId().toString());
+        assertThat(store.getAll()).filteredOn(row -> owners.contains(row.getOwnerUuid()))
+                .hasSize(2).allMatch(StakeJournal::active);
+
+        // Two transactions, two updates and two deletes exceed the old five-second deadline.
+        stopping.set(true);
         manager.unregister(module);
         closed.set(true);
         assertThat(journal.pending()).isCompleted();
-        assertThat(store.getAll()).noneMatch(row -> row.getOwnerUuid().equals(owner.getUniqueId().toString()));
-        assertThat(inventoryItems(owner)).containsExactly(stack);
+        assertThat(store.getAll()).noneMatch(row -> owners.contains(row.getOwnerUuid()));
+        assertThat(inventoryItems(owner)).containsExactly(emeralds);
+        assertThat(inventoryItems(other)).containsExactly(diamonds);
     }
 
     @Test
