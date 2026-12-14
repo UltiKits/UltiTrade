@@ -11,6 +11,7 @@ import com.ultikits.plugins.trade.i18n.CatalogueText;
 import com.ultikits.plugins.trade.testsupport.SharedSqliteDatabase;
 import com.ultikits.ultitools.entities.WhereCondition;
 import com.ultikits.ultitools.interfaces.DataOperator;
+import com.ultikits.ultitools.interfaces.impl.data.json.SimpleJsonDataOperator;
 import com.ultikits.ultitools.interfaces.impl.logger.PluginLogger;
 
 import net.milkbowl.vault.economy.Economy;
@@ -26,6 +27,7 @@ import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.ServerMock;
 import org.mockbukkit.mockbukkit.entity.PlayerMock;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -131,6 +133,41 @@ class TradePendingReturnClaimStateTest {
         recovery.pending().get(5, java.util.concurrent.TimeUnit.SECONDS);
         service.refreshConfirmationCountdowns();
         assertThat(rows()).hasSize(2).allMatch(StakeJournal::recovered);
+    }
+
+    @Test
+    void windowsSafeJsonFilesRecoverNamedOfferAndOfflineReturnOnce() throws Exception {
+        var directory = Files.createDirectory(dir.resolve("returns"));
+        var identity = dir.resolve("server-id");
+        var store = new SimpleJsonDataOperator<>(directory.toString(), PendingStakeReturn.class);
+        table = store;
+        var journal = new StakeJournal(store, identity, Set.of());
+        var key = UUID.randomUUID() + "_" + awayId;
+        var named = new ItemStack(Material.GOLD_INGOT, 3);
+        named.editMeta(meta -> meta.displayName(net.kyori.adventure.text.Component.text("Saved offer")));
+        journal.save(key, awayId, TradeService.serializeStacks(List.of(named)), 1).join();
+        stakeIsPending(serverWith(store));
+        store.flush();
+
+        var ids = rows().stream().map(PendingStakeReturn::getId).toList();
+        assertThat(ids).hasSize(2).contains(StakeJournal.stakeId(key)).doesNotHaveDuplicates();
+        // UUID pairs with an optional stake prefix also exclude reserved Windows device names.
+        assertThat(ids).allMatch(id -> id.matches("(stake_)?[0-9a-f-]{36}_[0-9a-f-]{36}"));
+        try (var files = Files.list(directory)) {
+            assertThat(files.map(path -> path.getFileName().toString()).toList())
+                    .containsExactlyInAnyOrderElementsOf(ids.stream().map(id -> id + ".json").toList());
+        }
+
+        for (int restart = 0; restart < 2; restart++) {
+            var reopened = new SimpleJsonDataOperator<>(directory.toString(), PendingStakeReturn.class);
+            new StakeJournal(reopened, identity, Set.of()).pending().join();
+            var service = serverWith(reopened);
+            service.deliverPendingReturns(joining());
+            assertThat(savedFile).filteredOn(java.util.Objects::nonNull).containsExactlyInAnyOrder(
+                    named, new ItemStack(Material.DIAMOND, 10), new ItemStack(Material.EMERALD, 1));
+            assertThat(reopened.getAll()).isEmpty();
+            reopened.flush();
+        }
     }
 
     @Test
