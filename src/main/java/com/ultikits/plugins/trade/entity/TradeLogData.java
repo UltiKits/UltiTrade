@@ -9,6 +9,8 @@ import lombok.NoArgsConstructor;
 
 import org.bukkit.inventory.ItemStack;
 
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 import java.util.Collection;
 import java.util.UUID;
 
@@ -167,7 +169,36 @@ public class TradeLogData extends BaseDataEntity<String> {
      */
     public void markCancelled(String reason) {
         this.status = "CANCELLED";
-        this.cancelReason = reason;
+        setCancelReason(reason);
+    }
+
+    private static final String ENCODED_REASON = "ultitrade:b64:";
+
+    // Existing MySQL utf8mb3 columns cannot hold supplementary characters.
+    // Escape the marker itself too, so a custom message always round-trips.
+    public void setCancelReason(String reason) {
+        this.cancelReason = encodeReason(reason);
+    }
+
+    private static String encodeReason(String reason) {
+        if (reason == null || (!reason.startsWith(ENCODED_REASON)
+                && reason.codePoints().noneMatch(Character::isSupplementaryCodePoint))) {
+            return reason;
+        }
+        return ENCODED_REASON + Base64.getEncoder().encodeToString(reason.getBytes(StandardCharsets.UTF_8));
+    }
+
+    public String getCancelReason() {
+        if (cancelReason == null || !cancelReason.startsWith(ENCODED_REASON)) {
+            return cancelReason;
+        }
+        try {
+            byte[] bytes = Base64.getDecoder().decode(cancelReason.substring(ENCODED_REASON.length()));
+            String decoded = new String(bytes, StandardCharsets.UTF_8);
+            return cancelReason.equals(encodeReason(decoded)) ? decoded : cancelReason;
+        } catch (IllegalArgumentException legacyText) {
+            return cancelReason;
+        }
     }
     
     /**

@@ -2,6 +2,7 @@ package com.ultikits.plugins.trade.service;
 
 import com.ultikits.plugins.trade.UltiTradeTestHelper;
 import com.ultikits.plugins.trade.entity.PlayerTradeSettings;
+import com.ultikits.plugins.trade.entity.SerializedItemStack;
 import com.ultikits.plugins.trade.entity.TradeLogData;
 import com.ultikits.plugins.trade.entity.TradeSession;
 import com.ultikits.plugins.trade.testsupport.InterleavingOperator;
@@ -9,12 +10,17 @@ import com.ultikits.plugins.trade.testsupport.SharedSqliteDatabase;
 import com.ultikits.ultitools.entities.WhereCondition;
 import com.ultikits.ultitools.interfaces.DataOperator;
 
+import org.bukkit.Material;
 import org.bukkit.entity.Player;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.ItemMeta;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.nio.file.Path;
 import java.util.List;
@@ -22,6 +28,8 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 /**
  * A player's post-trade statistics on servers that share one database
@@ -93,6 +101,41 @@ class TradeStatsSharedDatabaseTest {
                 WhereCondition.builder().column("player_uuid").value(playerUuid.toString()).build());
         assertThat(rows).as("exactly one stored row for the player").hasSize(1);
         return rows.get(0);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"COMPLETED", "CANCELLED"})
+    void emojiLore(String status) throws Exception {
+        TradeLogService service = server();
+        TradeSession session = new TradeSession(player, partnerOnA);
+        String lore = "Gem 💎 and literal \\uD83D";
+        ItemMeta meta = mock(ItemMeta.class);
+        when(meta.hasLore()).thenReturn(true);
+        when(meta.getLore()).thenReturn(List.of(lore));
+        ItemStack item = mock(ItemStack.class);
+        when(item.getType()).thenReturn(Material.DIAMOND);
+        when(item.getAmount()).thenReturn(1);
+        when(item.getItemMeta()).thenReturn(meta);
+        when(item.clone()).thenReturn(item);
+        session.setItem(playerUuid, 0, item);
+        session.setItem(partnerOnA.getUniqueId(), 0, item);
+
+        if (status.equals("COMPLETED")) {
+            service.logCompletedTrade(session, player, partnerOnA, 0, 0);
+            assertThat(table.getAll()).extracting(PlayerTradeSettings::getTotalTrades).containsExactly(1, 1);
+        } else {
+            service.logCancelledTrade(session, "Player left");
+            assertThat(table.getAll()).isEmpty();
+        }
+
+        assertThat(database.openAs(TradeLogData.class).getAll()).singleElement().satisfies(row -> {
+            assertThat(row.getStatus()).isEqualTo(status);
+            for (String json : List.of(row.getPlayer1ItemsJson(), row.getPlayer2ItemsJson())) {
+                assertThat(json).as("MySQL utf8mb3 item JSON").doesNotContain("💎");
+                assertThat(SerializedItemStack.listFromJson(json)).singleElement()
+                        .satisfies(stack -> assertThat(stack.getLore()).containsExactly(lore));
+            }
+        });
     }
 
     @Test

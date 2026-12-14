@@ -98,6 +98,7 @@ trade.log.trade_money_withdraw_threw: "Outcome unknown: taking <amount> from <pl
 trade.log.trade_money_deposit_threw: "Outcome unknown: paying <amount> to <player> for a trade failed with an error, so the trade treats it as not paid, but the economy may have paid it. Check <player>'s balance for <amount>"
 trade.cancel.reason_insufficient_exp: "<player> has insufficient experience"
 trade.cancel.reason_exp_unreadable: "<player>'s experience is too high to be counted exactly"
+trade.cancel.reason_player_died: "<player> died"
 trade.cancel.reason_player_cancelled: "<player> cancelled the trade"
 trade.cancel.reason_reload_window_failed: "the reload could not redraw a confirmation page"
 trade.cancel.reason_window_refused: "a trade window could not be shown"
