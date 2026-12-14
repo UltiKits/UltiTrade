@@ -25,6 +25,7 @@ final class StakeJournal {
     private final DataOperator<PendingStakeReturn> store;
     private final CompletableFuture<String> marker;
     private final Set<String> edited = ConcurrentHashMap.newKeySet();
+    private final Set<String> queuedRetirements = ConcurrentHashMap.newKeySet();
     private final Set<String> failedRetirements = ConcurrentHashMap.newKeySet();
     private CompletableFuture<Void> tail;
     private final Set<UUID> recoveredOwners = new HashSet<>();
@@ -117,6 +118,10 @@ final class StakeJournal {
         return enqueue(token -> write(id, count == 0 ? null : row, token));
     }
 
+    java.util.List<String> queuedStakeIds() {
+        return queuedRetirements.stream().map(StakeJournal::stakeId).sorted().toList();
+    }
+
     Set<String> failedRetirements() {
         return Set.copyOf(failedRetirements);
     }
@@ -127,12 +132,14 @@ final class StakeJournal {
         if (keys.isEmpty()) {
             return CompletableFuture.completedFuture(null);
         }
+        queuedRetirements.addAll(keys);
         failedRetirements.removeAll(keys);
         // Commit the reconciliation evidence separately. A rollback of the delete must
         // never turn a delivered stack back into an automatic return.
         enqueue(token -> keys.forEach(id -> hold(id, token, claim, null)));
         tail = tail.thenRunAsync(() -> transaction(() -> keys.forEach(id -> store.delById(stakeId(id)))),
                 Thread::startVirtualThread).whenComplete((ignored, failure) -> {
+            queuedRetirements.removeAll(keys);
             if (failure == null) {
                 edited.removeAll(keys);
             } else {

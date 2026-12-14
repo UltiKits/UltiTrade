@@ -34,6 +34,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -90,6 +93,38 @@ class TradePendingReturnClaimStateTest {
     @AfterEach
     void tearDown() throws Exception {
         UltiTradeTestHelper.tearDown();
+    }
+
+    @Test
+    void shutdownReportsQueuedStakeIdsWhenDeletionStalls() throws Exception {
+        var release = new CountDownLatch(1);
+        var stalled = around(table, "delById", () -> {
+            try {
+                // A safety release keeps a regression to an unbounded wait from hanging the suite.
+                release.await(40, TimeUnit.SECONDS);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new AssertionError(interrupted);
+            }
+        }, NOTHING);
+        var journal = new StakeJournal(stalled, dir.resolve("server"), Set.of());
+        var service = serverWith(stalled);
+        UltiTradeTestHelper.setField(service, "journal", journal);
+        String key = UUID.randomUUID() + "_" + awayId;
+        journal.save(key, awayId, "offer", 1).join();
+        journal.retireAll(Set.of(key), "claimed|test");
+        try {
+            long start = System.nanoTime();
+            service.shutdown();
+            assertThat(TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - start)).isBetween(30L, 38L);
+            assertThat(journal.pending()).isNotDone();
+            verify(loggers.getFirst()).error(org.mockito.ArgumentMatchers.any(TimeoutException.class),
+                    argThat((String line) -> line.contains(StakeJournal.stakeId(key))
+                            && line.contains("/trade pending list")));
+        } finally {
+            release.countDown();
+            journal.pending().get(5, TimeUnit.SECONDS);
+        }
     }
 
     @Test
