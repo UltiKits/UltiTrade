@@ -29,6 +29,8 @@ import org.bukkit.inventory.ItemStack;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockbukkit.mockbukkit.ServerMock;
 import org.mockbukkit.mockbukkit.entity.PlayerMock;
 
@@ -71,7 +73,7 @@ class TradeAmountFormTest {
         first.setLocale(Locale.US);
         first.setLevel(20);
         clock = new AtomicLong(System.nanoTime());
-        UltiTradeTestHelper.setField(trades, "nanoTime", (LongSupplier) clock::get);
+        UltiTradeTestHelper.setField(trades, "nanoTime", (LongSupplier) clock::getAndIncrement);
         var field = TradeService.class.getDeclaredField("ui");
         field.setAccessible(true);
         frameworkUi = (UiService) field.get(trades);
@@ -108,6 +110,61 @@ class TradeAmountFormTest {
         assertThat(first.nextMessage()).contains("Input cancelled");
         assertThat(trade.getPlayerMoney(first.getUniqueId())).isZero();
         assertThat(first.getOpenInventory().getTopInventory().getSize()).isEqualTo(TradeGUI.SIZE);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"UNSUPPORTED, Could not display the amount dialog.", "TIMED_OUT, timed out"})
+    void failedDialogExplainsWhyTheOfferDidNotChange(CloseReason reason, String explanation) {
+        var entry = open(TradeGUI.YOUR_EXP_SLOT, "0");
+        while (first.nextMessage() != null) {
+        }
+        entry.future().complete(new UiResult.Closed<>(reason));
+        time.advanceTicks(5);
+        assertThat(first.nextMessage()).contains(explanation);
+        assertThat(trade.getPlayerExp(first.getUniqueId())).isZero();
+        assertThat(first.getOpenInventory().getTopInventory().getSize()).isEqualTo(TradeGUI.SIZE);
+    }
+
+    @Test
+    void negativeZeroKeepsConfirmationAndPositiveZero() {
+        trades.confirmTrade(second);
+        open(TradeGUI.YOUR_MONEY_SLOT, "0.0").submit("-0");
+        time.advanceTicks(5);
+        assertThat(trade.isConfirmed(second.getUniqueId())).isTrue();
+        assertThat(trade.getPlayerMoney(first.getUniqueId())).isEqualTo(0.0);
+    }
+
+    @Test
+    void tinyMoneyCanBeReopenedAndCleared() {
+        open(TradeGUI.YOUR_MONEY_SLOT, "0.0").submit("1e-300");
+        time.advanceTicks(5);
+        assertThat(trade.getPlayerMoney(first.getUniqueId())).isEqualTo(1e-300);
+        open(TradeGUI.YOUR_MONEY_SLOT, "1.0E-300").submit("0");
+        time.advanceTicks(5);
+        assertThat(trade.getPlayerMoney(first.getUniqueId())).isZero();
+    }
+
+    @Test
+    void largeMoneyPrefillsInPlainDecimal() {
+        trade.setMoney(first.getUniqueId(), 10_000_000);
+        time.advanceTicks(5);
+        open(TradeGUI.YOUR_MONEY_SLOT, "10000000");
+    }
+
+    @Test
+    void firstEnabledClickWorksWhenTheLockExpiresDuringRedraw() {
+        open(TradeGUI.YOUR_EXP_SLOT, "0"); // Only the second player has a grid to redraw.
+        long changed = clock.get();
+        trade.setExp(first.getUniqueId(), 1);
+        // Refresh sees one second left, then the clock crosses zero as the first grid is built.
+        clock.set(changed + Duration.ofSeconds(3).toNanos() - 2);
+        trades.refreshConfirmationCountdowns();
+        trades.refreshConfirmationCountdowns();
+        time.advanceTicks(2);
+        server.getPluginManager().callEvent(new InventoryClickEvent(second.getOpenInventory(),
+                InventoryType.SlotType.CONTAINER, TradeGUI.CONFIRM_SLOT, ClickType.LEFT, InventoryAction.PICKUP_ALL));
+        time.advanceTicks(2);
+        assertThat(trade.isConfirmed(second.getUniqueId())).isTrue();
     }
 
     @AfterEach

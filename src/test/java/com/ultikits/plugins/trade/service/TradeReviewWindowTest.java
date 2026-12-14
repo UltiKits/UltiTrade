@@ -19,10 +19,12 @@ import net.milkbowl.vault.economy.EconomyResponse;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.OfflinePlayer;
+import org.bukkit.damage.DamageSource;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
+import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.inventory.ClickType;
 import org.bukkit.event.inventory.InventoryAction;
 import org.bukkit.event.inventory.InventoryClickEvent;
@@ -44,6 +46,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
@@ -55,6 +58,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyDouble;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @UltiToolsTest(value = UltiTrade.class, config = @ConfigOverride(module = UltiTrade.class,
@@ -131,6 +135,82 @@ class TradeReviewWindowTest {
         assertThat(bar.getProgress()).isEqualTo(1.0);
         time.advanceTicks(1);
         assertThat(bar.getProgress()).isEqualTo((config.getRequestTimeout() - 1.0) / config.getRequestTimeout());
+    }
+
+    @Test
+    void deathCancelledLaterReturnsBothStakesOnce(ServerMock server) throws Exception {
+        Fixture fixture = startTrade(server);
+        var owner = fixture.first();
+        var partner = fixture.second();
+        var death = new PlayerDeathEvent(owner, mock(DamageSource.class), new ArrayList<>(), 0, Component.empty(), false);
+        death.setKeepInventory(false);
+        Listener guard = new Listener() {
+            @EventHandler(priority = EventPriority.HIGHEST)
+            public void preventDeath(PlayerDeathEvent event) {
+                if (event == death) {
+                    assertThat(event.getDrops()).containsExactly(DIAMONDS);
+                    event.getDrops().getFirst().setAmount(1);
+                    event.setCancelled(true);
+                }
+            }
+        };
+        server.getPluginManager().registerEvents(guard, server.getPluginManager().getPlugin("UltiTools"));
+        try {
+            server.getPluginManager().callEvent(death);
+            assertThat(death.isCancelled()).isTrue();
+            assertThat(fixture.trade().getState()).isEqualTo(TradeSession.TradeState.CANCELLED);
+            fixture.time().advanceTicks(10);
+            assertThat(Arrays.stream(owner.getInventory().getContents()).filter(Objects::nonNull))
+                    .containsExactly(DIAMONDS);
+            assertThat(Arrays.stream(partner.getInventory().getContents()).filter(Objects::nonNull))
+                    .containsExactly(EMERALDS);
+        } finally {
+            HandlerList.unregisterAll(guard);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void deathRespectsInventoryPolicyAfterDeferredCloseAndRespawn(boolean keepInventory, ServerMock server)
+            throws Exception {
+        Fixture fixture = startTrade(server);
+        var owner = fixture.first();
+        var partner = fixture.second();
+        var ordinary = new ItemStack(Material.GOLD_INGOT);
+        var drops = new ArrayList<ItemStack>();
+        if (!keepInventory) {
+            drops.add(ordinary);
+        }
+        var death = new PlayerDeathEvent(owner, mock(DamageSource.class), drops, 0, Component.empty(), false);
+        death.setKeepInventory(keepInventory);
+
+        server.getPluginManager().callEvent(death);
+        assertThat(fixture.trade().getState()).isEqualTo(TradeSession.TradeState.CANCELLED);
+        assertThat(trades.isTrading(owner.getUniqueId())).isFalse();
+        assertThat(trades.isTrading(partner.getUniqueId())).isFalse();
+        assertDeathStakes(fixture, drops, ordinary, keepInventory);
+
+        owner.closeInventory(InventoryCloseEvent.Reason.DEATH);
+        if (!keepInventory) {
+            owner.getInventory().clear();
+        }
+        fixture.time().advanceTicks(5);
+        owner.respawn();
+        fixture.time().advanceTicks(5);
+
+        assertDeathStakes(fixture, drops, ordinary, keepInventory);
+        assertThat(fixture.trade().getState()).isEqualTo(TradeSession.TradeState.CANCELLED);
+    }
+
+    private static void assertDeathStakes(Fixture fixture, List<ItemStack> drops, ItemStack ordinary,
+                                          boolean keepInventory) {
+        var owner = fixture.first();
+        var partner = fixture.second();
+        assertThat(drops).containsExactlyElementsOf(keepInventory ? List.of() : List.of(ordinary, DIAMONDS));
+        assertThat(Arrays.stream(owner.getInventory().getContents()).filter(Objects::nonNull))
+                .containsExactlyElementsOf(keepInventory ? List.of(DIAMONDS) : List.of());
+        assertThat(Arrays.stream(partner.getInventory().getContents()).filter(Objects::nonNull))
+                .containsExactly(EMERALDS);
     }
 
     @ParameterizedTest
@@ -616,6 +696,100 @@ class TradeReviewWindowTest {
         } finally {
             UltiTradeTestHelper.setField(trades, "economy", null);
         }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void deathCloseReportsTheOwner(boolean reviewing, ServerMock server) throws Exception {
+        Fixture fixture = deathFixture(server, reviewing);
+        assertCancellation(fixture, false, () -> {
+            fixture.first().closeInventory(InventoryCloseEvent.Reason.DEATH);
+            fixture.time().advanceTicks(5);
+        });
+    }
+
+    private Fixture deathFixture(ServerMock server, boolean reviewing) throws Exception {
+        Fixture fixture = startTrade(server);
+        if (reviewing) {
+            trades.confirmTrade(fixture.first());
+            fixture.time().advanceTicks(5);
+            assertThat(reviewMarker(fixture.first().getOpenInventory().getTopInventory())).isNotBlank();
+        }
+        return fixture;
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void deathCloseDuringDispatchKeepsItsReason(boolean reviewing, ServerMock server) throws Exception {
+        Fixture fixture = deathFixture(server, reviewing);
+        Listener listener = new Listener() {
+            @EventHandler(priority = EventPriority.HIGHEST)
+            public void closeOnDeath(PlayerDeathEvent event) {
+                event.getEntity().closeInventory(InventoryCloseEvent.Reason.DEATH);
+            }
+        };
+        assertDeathDispatch(server, fixture, listener, false);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void deathDuringCancellationNamesTheOwner(boolean prevented, ServerMock server) throws Exception {
+        Fixture fixture = startTrade(server);
+        Listener listener = new Listener() {
+            @EventHandler(priority = EventPriority.NORMAL)
+            public void cancelOnDeath(PlayerDeathEvent event) {
+                event.setCancelled(prevented);
+                trades.cancelTrade(event.getEntity());
+            }
+        };
+        assertDeathDispatch(server, fixture, listener, prevented);
+    }
+
+    private void assertDeathDispatch(ServerMock server, Fixture fixture, Listener listener, boolean prevented) throws Exception {
+        server.getPluginManager().registerEvents(listener, server.getPluginManager().getPlugin("UltiTools"));
+        try {
+            var death = new PlayerDeathEvent(fixture.first(), mock(DamageSource.class),
+                    new ArrayList<>(), 0, Component.empty(), false);
+            assertCancellation(fixture, prevented, () -> {
+                server.getPluginManager().callEvent(death);
+                fixture.time().advanceTicks(5);
+            });
+        } finally {
+            HandlerList.unregisterAll(listener);
+        }
+    }
+
+    private void assertCancellation(Fixture fixture, boolean prevented, Runnable action) throws Exception {
+        var settings = fixture.first().getServer().getPluginManager().getPlugin("UltiTools").getConfig();
+        var language = settings.get("language");
+        var fallback = settings.get("fallback-language");
+        fixture.first().setLocale(Locale.US);
+        fixture.second().setLocale(Locale.SIMPLIFIED_CHINESE);
+        TradeLogService original = UltiTradeTestHelper.getField(trades, "logService");
+        var log = mock(TradeLogService.class);
+        UltiTradeTestHelper.setField(trades, "logService", log);
+        try {
+            settings.set("language", "auto");
+            settings.set("fallback-language", "en");
+            action.run();
+        } finally {
+            UltiTradeTestHelper.setField(trades, "logService", original);
+            settings.set("language", language);
+            settings.set("fallback-language", fallback);
+        }
+        String name = fixture.first().getName();
+        String english = name + (prevented ? " cancelled the trade" : " died");
+        verify(log).logCancelledTrade(fixture.trade(), english);
+        assertReason(fixture.first(), english);
+        assertReason(fixture.second(), name + (prevented ? " 取消了交易" : " 死亡了"));
+    }
+
+    private static void assertReason(PlayerMock player, String reason) {
+        var lines = new ArrayList<String>();
+        for (String message; (message = player.nextMessage()) != null;) {
+            lines.add(message);
+        }
+        assertThat(lines).anyMatch(line -> line.contains(reason));
     }
 
     private Fixture startTrade(ServerMock server) throws Exception {

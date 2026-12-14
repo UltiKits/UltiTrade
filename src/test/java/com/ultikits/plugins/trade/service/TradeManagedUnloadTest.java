@@ -16,6 +16,8 @@ import com.ultikits.ultitools.manager.PluginManager;
 import com.ultikits.ultitools.testkit.UltiToolsTest;
 import com.ultikits.ultitools.testkit.time.TestTime;
 import net.kyori.adventure.text.Component;
+import net.milkbowl.vault.economy.Economy;
+import net.milkbowl.vault.economy.EconomyResponse;
 import org.bukkit.Material;
 import org.bukkit.event.inventory.ClickType;
 import org.bukkit.event.inventory.InventoryAction;
@@ -39,12 +41,52 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.AdditionalAnswers.delegatesTo;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 @UltiToolsTest(UltiTrade.class)
 class TradeManagedUnloadTest {
+    @Test
+    void paidEscrowGoesToBuyerOnceAcrossExperienceFailureAndUnload(ServerMock server) throws Exception {
+        var manager = ((UltiTools) server.getPluginManager().getPlugin("UltiTools")).getPluginManager();
+        var module = loadModule(manager);
+        var trades = module.getContext().getBean(TradeService.class);
+        var seller = server.addPlayer("Seller");
+        var buyer = server.addPlayer("Buyer");
+        buyer.setLevel(1);
+        var economy = mock(Economy.class);
+        var paid = new EconomyResponse(10, 10, EconomyResponse.ResponseType.SUCCESS, "");
+        when(economy.getBalance(buyer)).thenReturn(10.0);
+        when(economy.withdrawPlayer(buyer, 10.0)).thenReturn(paid);
+        when(economy.depositPlayer(seller, 10.0)).thenReturn(paid);
+        UltiTradeTestHelper.setField(trades, "economy", economy);
+        var time = new TestTime(server);
+        trades.startTrade(seller, buyer);
+        time.advanceTicks(5);
+        var trade = trades.getSession(seller.getUniqueId());
+        var goods = new ItemStack(Material.DIAMOND, 4);
+        offer(server, seller, goods);
+        assertThat(trade.snapshotStake(seller.getUniqueId())).containsExactly(goods);
+        trade.setMoney(buyer.getUniqueId(), 10);
+        trade.setExp(buyer.getUniqueId(), 4);
+        var settlement = spy(trades);
+        doThrow(new IllegalStateException("Experience rebuild failed")).when(settlement).setTotalExperience(buyer, 3);
+
+        settlement.completeTrade(trade);
+        verify(economy).withdrawPlayer(buyer, 10.0);
+        verify(economy).depositPlayer(seller, 10.0);
+        verify(settlement).setTotalExperience(buyer, 3);
+        manager.unregister(module);
+        time.advanceTicks(25);
+
+        assertThat(inventoryItems(seller)).isEmpty();
+        assertThat(inventoryItems(buyer)).containsExactly(goods);
+    }
+
     @Test
     @SuppressWarnings("unchecked")
     void shutdownFinishesQueuedRetirementsBeforeStorageCloses(ServerMock server,
