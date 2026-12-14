@@ -1,5 +1,7 @@
 package com.ultikits.plugins.trade.entity;
 
+import com.ultikits.ultitools.annotations.Column;
+import java.nio.charset.StandardCharsets;
 import org.bukkit.Material;
 import org.bukkit.inventory.ItemStack;
 import org.junit.jupiter.api.*;
@@ -28,6 +30,18 @@ class TradeLogDataTest {
     @AfterEach
     void tearDown() throws Exception {
         com.ultikits.plugins.trade.UltiTradeTestHelper.tearDown();
+    }
+
+    @Test
+    void bothAuditColumnsFitOversizedUtf8Summaries() throws Exception {
+        SerializedItemStack item = SerializedItemStack.builder().type("BOOK").amount(1)
+                .lore(Collections.nCopies(100, "界".repeat(100))).build();
+        String summary = SerializedItemStack.listToJson(List.of(item, item, item));
+        assertThat(summary.getBytes(StandardCharsets.UTF_8).length).isGreaterThan(65_535);
+        for (String field : List.of("player1ItemsJson", "player2ItemsJson")) {
+            Column column = TradeLogData.class.getDeclaredField(field).getAnnotation(Column.class);
+            assertThat(column.type()).as(column.value()).isEqualTo("LONGTEXT");
+        }
     }
 
     @Nested
