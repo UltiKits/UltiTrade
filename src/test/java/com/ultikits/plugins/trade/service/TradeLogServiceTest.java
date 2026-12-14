@@ -839,6 +839,25 @@ class TradeLogServiceTest {
         }
 
         @Test
+        void offlineParticipantKeepsTheirNameInTheCancellationLog() throws Exception {
+            when(config.isEnableTradeLog()).thenReturn(true);
+            UltiTradeTestHelper.setField(service, "scheduler", tasks);
+            var partner = UltiTradeTestHelper.createMockPlayer("Partner", UUID.randomUUID());
+            var session = new com.ultikits.plugins.trade.entity.TradeSession(player, partner);
+            when(org.bukkit.Bukkit.getServer().getPlayer(playerUuid)).thenReturn(player);
+
+            service.logCancelledTrade(session, "Player left");
+            var task = org.mockito.ArgumentCaptor.forClass(Runnable.class);
+            verify(tasks.async()).run(task.capture());
+            task.getValue().run();
+
+            var log = org.mockito.ArgumentCaptor.forClass(TradeLogData.class);
+            verify(logOperator).insert(log.capture());
+            assertThat(log.getValue().getPlayer1Name()).isEqualTo("TestPlayer");
+            assertThat(log.getValue().getPlayer2Name()).isEqualTo("Partner");
+        }
+
+        @Test
         @DisplayName("logCancelledTrade async task should insert cancelled log")
         void logCancelledTradeAsync() throws Exception {
             when(config.isEnableTradeLog()).thenReturn(true);

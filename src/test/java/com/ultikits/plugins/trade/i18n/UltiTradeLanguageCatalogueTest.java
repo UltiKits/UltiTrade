@@ -26,7 +26,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class UltiTradeLanguageCatalogueTest {
     private static final List<String> NEW_KEYS = List.of("trade.gui.confirm_countdown", "trade.input.offer_changed",
-            "trade.cancel.reason_player_died");
+            "trade.input.unsupported", "trade.input.timed_out", "trade.cancel.reason_player_died");
 
     @Test
     void deathNamesThePlayerInBothLanguages() {
