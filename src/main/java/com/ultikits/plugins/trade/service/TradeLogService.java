@@ -254,7 +254,7 @@ public class TradeLogService {
     private record LoggedOffer(UUID playerId, String name, List<ItemStack> items, double money, int experience) {}
 
     private static LoggedOffer snapshotOffer(TradeSession session, UUID playerId, Player player) {
-        return new LoggedOffer(playerId, player == null ? "Unknown" : player.getName(),
+        return new LoggedOffer(playerId, player == null ? session.getPlayerName(playerId) : player.getName(),
                 session.snapshotAuditItems(playerId),
                 session.getPlayerMoney(playerId), session.getPlayerExp(playerId));
     }

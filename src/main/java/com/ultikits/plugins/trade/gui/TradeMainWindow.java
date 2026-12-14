@@ -77,7 +77,7 @@ public final class TradeMainWindow {
     private Grid grid() {
         var builder = escrow.bind(Grid.builder(title, 6), viewer.getUniqueId());
         var offer = trade.offerConfirmation();
-        displayedSeconds = trade.confirmationSecondsRemaining();
+        displayedSeconds = offer.secondsRemaining();
         Map<Integer, GridAction> actions = Map.of(
                 TradeGUI.YOUR_MONEY_SLOT, click -> trades.openTradeAmount(click, trade, offer, true),
                 TradeGUI.YOUR_EXP_SLOT, click -> trades.openTradeAmount(click, trade, offer, false),

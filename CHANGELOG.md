@@ -18,12 +18,16 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   启动和重载不再改写交易标题及七条配置消息；出厂文案按收件人语言显示，自定义值保留旧颜色码和占位符写法。
 - UltiTools-API 7.1.0 hides subcommands the player lacks permission to run. `/trade pending list` now returns the framework's unknown-command reply instead of naming the missing `ultitrade.admin` permission; no held entries are shown.
   UltiTools-API 7.1.0 会隐藏玩家无权执行的子命令。缺少 `ultitrade.admin` 时，`/trade pending list` 现在会提示未知命令，不再报出权限节点，也不显示暂扣清单。
+- Console replies to `trade pending list`, `redeliver` and `void` use the message catalogue and
+  the server's fallback language in auto mode. The console reports a queued removal for
+  `upm uninstall UltiTrade`. The module stays active until restart.
 - The optional PlaceholderAPI integration requires 2.12.3 or later. 可选的 PlaceholderAPI 集成需要 2.12.3 或更高版本。
 - Trade windows show each side's original items, with 16 editable slots for your own offer and 16
   read-only slots for your partner. Click to take an offered item back onto your cursor; right-click
   can split a stack. Shift-taking moves only what fits; any remainder stays in the offer. Framework
   gestures allow shift-moving into your offer, number-key swaps and drags within your editable slots;
-  double-click collection, off-hand swaps into the offer and drags across both inventories are refused.
+  the drop key on an offered item, creative middle-click copying, double-click collection,
+  off-hand swaps into the offer and drags across both inventories are refused.
   Outside-window clicks still cannot drop the cursor stack in either trade view.
   Cancellation and settlement still give items to the recipient's inventory or drop overflow at their feet.
   交易窗原样显示两侧物品：自己的 16 格可编辑，对方的 16 格只读。点取先到光标，右键可拆堆；Shift 取出只移动背包装得下的量。
