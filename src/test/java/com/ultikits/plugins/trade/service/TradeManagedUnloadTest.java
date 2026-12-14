@@ -76,7 +76,11 @@ class TradeManagedUnloadTest {
         var settlement = spy(trades);
         doThrow(new IllegalStateException("Experience rebuild failed")).when(settlement).setTotalExperience(buyer, 3);
 
+        var journal = UltiTradeTestHelper.<StakeJournal>getField(trades, "journal");
+        journal.pending().join();
         settlement.completeTrade(trade);
+        journal.pending().join();
+        settlement.refreshConfirmationCountdowns();
         verify(economy).withdrawPlayer(buyer, 10.0);
         verify(economy).depositPlayer(seller, 10.0);
         verify(settlement).setTotalExperience(buyer, 3);
