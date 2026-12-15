@@ -76,7 +76,11 @@ class TradeManagedUnloadTest {
         var settlement = spy(trades);
         doThrow(new IllegalStateException("Experience rebuild failed")).when(settlement).setTotalExperience(buyer, 3);
 
+        var journal = UltiTradeTestHelper.<StakeJournal>getField(trades, "journal");
+        journal.pending().join();
         settlement.completeTrade(trade);
+        journal.pending().join();
+        settlement.refreshConfirmationCountdowns();
         verify(economy).withdrawPlayer(buyer, 10.0);
         verify(economy).depositPlayer(seller, 10.0);
         verify(settlement).setTotalExperience(buyer, 3);
@@ -85,6 +89,118 @@ class TradeManagedUnloadTest {
 
         assertThat(inventoryItems(seller)).isEmpty();
         assertThat(inventoryItems(buyer)).containsExactly(goods);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void shutdownFinishesQueuedRetirementsBeforeStorageCloses(ServerMock server,
+            @org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
+        var manager = ((UltiTools) server.getPluginManager().getPlugin("UltiTools")).getPluginManager();
+        var module = loadModule(manager);
+        var trades = module.getContext().getBean(TradeService.class);
+        var store = module.getDataOperator(PendingStakeReturn.class);
+        var closed = new java.util.concurrent.atomic.AtomicBoolean();
+        var stopping = new java.util.concurrent.atomic.AtomicBoolean();
+        var delegate = delegatesTo(store);
+        DataOperator<PendingStakeReturn> delayed = mock(DataOperator.class, invocation -> {
+            if (stopping.get() && List.of("transaction", "updateIf", "delById").contains(invocation.getMethod().getName())) {
+                Thread.sleep(1000);
+            }
+            if (closed.get()) {
+                throw new IllegalStateException("pool closed");
+            }
+            return delegate.answer(invocation);
+        });
+        var journal = new StakeJournal(delayed, dir.resolve("server"), java.util.Set.of());
+        UltiTradeTestHelper.setField(trades, "journal", journal);
+        var owner = server.addPlayer("ClosingOwner");
+        var other = server.addPlayer("ClosingPartner");
+        trades.startTrade(owner, other);
+        new TestTime(server).advanceTicks(5);
+        var emeralds = new ItemStack(Material.EMERALD, 3);
+        var diamonds = new ItemStack(Material.DIAMOND, 5);
+        offer(server, owner, emeralds);
+        offer(server, other, diamonds);
+        journal.pending().join();
+        var owners = List.of(owner.getUniqueId().toString(), other.getUniqueId().toString());
+        assertThat(store.getAll()).filteredOn(row -> owners.contains(row.getOwnerUuid()))
+                .hasSize(2).allMatch(StakeJournal::active);
+
+        // Two transactions, two updates and two deletes exceed the old five-second deadline.
+        stopping.set(true);
+        manager.unregister(module);
+        closed.set(true);
+        assertThat(journal.pending()).isCompleted();
+        assertThat(store.getAll()).noneMatch(row -> owners.contains(row.getOwnerUuid()));
+        assertThat(inventoryItems(owner)).containsExactly(emeralds);
+        assertThat(inventoryItems(other)).containsExactly(diamonds);
+    }
+
+    @Test
+    void activeOfferSurvivesLossOfTheSession(ServerMock server) throws Exception {
+        var manager = ((UltiTools) server.getPluginManager().getPlugin("UltiTools")).getPluginManager();
+        var module = loadModule(manager);
+        var trades = module.getContext().getBean(TradeService.class);
+        var store = module.getDataOperator(PendingStakeReturn.class);
+        var owner = server.addPlayer("OfferOwner");
+        var partner = server.addPlayer("OtherTrader");
+        var time = new TestTime(server);
+        trades.startTrade(owner, partner);
+        time.advanceTicks(5);
+        var stack = new ItemStack(Material.EMERALD, 7);
+        stack.lore(List.of(Component.text("Recover this offer")));
+        offer(server, owner, stack);
+        time.advanceTicks(2);
+        StakeJournal journal = UltiTradeTestHelper.getField(trades, "journal");
+        journal.pending().join();
+        assertThat(store.getAll()).filteredOn(row -> row.getOwnerUuid().equals(owner.getUniqueId().toString()))
+                .singleElement().satisfies(row -> {
+                    assertThat(StakeJournal.active(row)).isTrue();
+                    assertThat(TradeService.deserializeStacks(row.getItems())).containsExactly(stack);
+                });
+        trades.deliverPendingReturns(owner);
+        assertThat(inventoryItems(owner)).isEmpty();
+        trades.cancelTrade(owner);
+        time.advanceTicks(5);
+        journal.pending().join();
+        assertThat(store.getAll()).filteredOn(row -> row.getOwnerUuid().equals(owner.getUniqueId().toString())).isEmpty();
+        assertThat(inventoryItems(owner)).containsExactly(stack);
+    }
+
+    @Test
+    void provisionalOfferCannotSettleAndAFailedSaveReturnsIt(ServerMock server) throws Exception {
+        var manager = ((UltiTools) server.getPluginManager().getPlugin("UltiTools")).getPluginManager();
+        var module = loadModule(manager);
+        var trades = module.getContext().getBean(TradeService.class);
+        var owner = server.addPlayer("SavingOwner");
+        owner.setLocale(java.util.Locale.US);
+        var partner = server.addPlayer("WaitingTrader");
+        var time = new TestTime(server);
+        trades.startTrade(owner, partner);
+        time.advanceTicks(5);
+        var session = trades.getSession(owner.getUniqueId());
+        var write = new java.util.concurrent.CompletableFuture<Void>();
+        session.trackStakeSave(write);
+        var stack = new ItemStack(Material.EMERALD, 5);
+        offer(server, owner, stack);
+        StakeJournal journal = UltiTradeTestHelper.getField(trades, "journal");
+        journal.pending().join();
+        trades.completeTrade(session);
+        assertThat(session.getState()).isEqualTo(TradeSession.TradeState.TRADING);
+        write.completeExceptionally(new IllegalStateException("storage unavailable"));
+        trades.refreshConfirmationCountdowns();
+        time.advanceTicks(5);
+        journal.pending().join();
+        assertThat(session.getState()).isEqualTo(TradeSession.TradeState.CANCELLED);
+        assertThat(inventoryItems(owner)).containsExactly(stack);
+        assertThat(inventoryItems(partner)).isEmpty();
+        var messages = new ArrayList<String>();
+        for (Component message; (message = owner.nextComponentMessage()) != null;) {
+            messages.add(net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(message));
+        }
+        assertThat(messages).anyMatch(line -> line.contains("offered items could not be saved"));
+        assertThat(module.getDataOperator(PendingStakeReturn.class).getAll())
+                .filteredOn(row -> row.getOwnerUuid().equals(owner.getUniqueId().toString())).isEmpty();
     }
 
     @Test
@@ -108,6 +224,7 @@ class TradeManagedUnloadTest {
         offer(server, owner, stack);
         offer(server, partner, partnerStack);
         trade.setExp(owner.getUniqueId(), 1);
+        UltiTradeTestHelper.<StakeJournal>getField(trades, "journal").pending().join();
         clock.addAndGet(Duration.ofSeconds(3).toNanos());
         time.advanceTicks(5);
         trades.confirmTrade(owner);
@@ -145,10 +262,11 @@ class TradeManagedUnloadTest {
         var returning = trades.getSession(offline.getUniqueId());
         offer(server, offline, held);
         time.advanceTicks(3);
+        UltiTradeTestHelper.<StakeJournal>getField(trades, "journal").pending().join();
         server.getPlayerList().disconnectPlayer(offline);
         assertThat(server.getPlayer(offline.getUniqueId())).isNull();
         var reads = new AtomicInteger();
-        String expectedId = returning.getSessionId() + ":" + offline.getUniqueId();
+        String expectedId = returning.getSessionId() + "_" + offline.getUniqueId();
         DataOperator<PendingStakeReturn> unreliable = mock(DataOperator.class, delegatesTo(operator));
         doAnswer(invocation -> {
             if (reads.incrementAndGet() == 2) {
@@ -248,7 +366,7 @@ class TradeManagedUnloadTest {
     }
 
     private static List<ItemStack> inventoryItems(PlayerMock player) {
-        return Arrays.stream(player.getInventory().getStorageContents()).filter(Objects::nonNull)
+        return Arrays.stream(player.getInventory().getContents()).filter(Objects::nonNull)
                 .filter(item -> !item.getType().isAir()).map(ItemStack::clone).toList();
     }
 

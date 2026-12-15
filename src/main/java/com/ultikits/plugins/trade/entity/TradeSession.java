@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.function.LongSupplier;
 
 import org.bukkit.entity.Player;
@@ -58,6 +59,9 @@ public class TradeSession {
     
     // Trade state
     private TradeState state = TradeState.TRADING;
+
+    // SlotContainer edits are provisional until every preceding storage transaction has succeeded.
+    private CompletableFuture<Void> stakeSave = CompletableFuture.completedFuture(null);
 
     // Bumped by every change to either player's offer, so a view built from the offer can tell
     // whether it is still what the session holds.
@@ -368,8 +372,25 @@ public class TradeSession {
         return state == TradeState.TRADING && control.secondsRemaining == 0 && matchesOffer(control) && confirmationSecondsRemaining() == 0;
     }
 
+    public void trackStakeSave(CompletableFuture<Void> write) {
+        stakeSave = CompletableFuture.allOf(stakeSave, write);
+    }
+
+    public boolean stakesSaved() {
+        return stakeSave.isDone() && !stakeSave.isCompletedExceptionally();
+    }
+
+    public Throwable stakeSaveFailure() {
+        return stakeSave.exceptionNow();
+    }
+
+    public boolean stakeSaveFailed() {
+        return stakeSave.isCompletedExceptionally();
+    }
+
     public int confirmationSecondsRemaining() {
-        return revision == 0 ? 0 : secondsRoundedUp(CONFIRMATION_LOCK - (nanoTime.getAsLong() - offerChangedAt));
+        int seconds = revision == 0 ? 0 : secondsRoundedUp(CONFIRMATION_LOCK - (nanoTime.getAsLong() - offerChangedAt));
+        return stakesSaved() ? seconds : Math.max(1, seconds);
     }
 
     private static int secondsRoundedUp(long remaining) {

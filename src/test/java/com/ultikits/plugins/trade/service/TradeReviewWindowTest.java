@@ -4,6 +4,8 @@ import com.ultikits.plugins.trade.UltiTrade;
 import com.ultikits.plugins.trade.UltiTradeTestHelper;
 import com.ultikits.plugins.trade.config.TradeConfig;
 import com.ultikits.plugins.trade.entity.TradeSession;
+import com.ultikits.plugins.trade.entity.PendingStakeReturn;
+import com.ultikits.ultitools.interfaces.DataOperator;
 import com.ultikits.plugins.trade.gui.TradeConfirmPage;
 import com.ultikits.plugins.trade.gui.TradeGUI;
 import com.ultikits.ultitools.annotations.Autowired;
@@ -71,6 +73,53 @@ class TradeReviewWindowTest {
 
     @Autowired
     private TradeConfig config;
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void paidOfferCannotReturnToSellerAfterBuyerDisconnects(ServerMock server,
+            @org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
+        DataOperator<PendingStakeReturn> store = UltiTradeTestHelper.getField(trades, "pendingReturns");
+        var originalJournal = UltiTradeTestHelper.<StakeJournal>getField(trades, "journal");
+        var local = UltiTradeTestHelper.<Boolean>getField(trades, "localPendingStore");
+        try {
+            var identity = dir.resolve("server");
+            var journal = new StakeJournal(store, identity, java.util.Set.of());
+            UltiTradeTestHelper.setField(trades, "journal", journal);
+            var fixture = startTrade(server, 0);
+            var buyer = fixture.second();
+            var trade = fixture.trade();
+            trade.setMoney(buyer.getUniqueId(), 10);
+            var economy = mock(Economy.class);
+            var success = new EconomyResponse(10, 100, EconomyResponse.ResponseType.SUCCESS, "");
+            when(economy.getBalance(any(OfflinePlayer.class))).thenReturn(100.0);
+            when(economy.withdrawPlayer(any(OfflinePlayer.class), anyDouble())).thenReturn(success);
+            when(economy.depositPlayer(any(OfflinePlayer.class), anyDouble())).thenAnswer(invocation -> {
+                server.getPlayerList().disconnectPlayer(buyer);
+                return success;
+            });
+            DataOperator<PendingStakeReturn> failing = mock(DataOperator.class, org.mockito.AdditionalAnswers.delegatesTo(store));
+            org.mockito.Mockito.doThrow(new IllegalStateException("insert failed")).when(failing).insert(any(PendingStakeReturn.class));
+            UltiTradeTestHelper.setField(trades, "pendingReturns", failing);
+            UltiTradeTestHelper.setField(trades, "localPendingStore", true);
+            UltiTradeTestHelper.setField(trades, "economy", economy);
+            trades.completeTrade(trade);
+            journal.pending().join();
+            trades.refreshConfirmationCountdowns();
+            assertThat(trade.getState()).isEqualTo(TradeSession.TradeState.COMPLETED);
+            trades.shutdown();
+            new StakeJournal(store, identity, java.util.Set.of()).pending().join();
+            var row = store.getById(StakeJournal.stakeId(trade.getSessionId() + "_" + fixture.first().getUniqueId()));
+            assertThat(row.getOwnerUuid()).isEqualTo(buyer.getUniqueId().toString());
+            assertThat(TradeService.isClaimMarker(row.getDeliveryToken())).isTrue();
+            assertThat(TradeService.deserializeStacks(row.getAfterDelivery())).containsExactly(DIAMONDS);
+        } finally {
+            UltiTradeTestHelper.setField(trades, "shuttingDown", false);
+            UltiTradeTestHelper.setField(trades, "journal", originalJournal);
+            UltiTradeTestHelper.setField(trades, "localPendingStore", local);
+            UltiTradeTestHelper.setField(trades, "pendingReturns", store);
+            UltiTradeTestHelper.setField(trades, "economy", null);
+        }
+    }
 
     @Test
     void requestBossBarCountsDownOnTheTwentiethTick(ServerMock server) throws Exception {
@@ -377,6 +426,7 @@ class TradeReviewWindowTest {
         assertThat(trade.matchesOffer(originalOffer)).isFalse();
         assertThat(trade.confirmationSecondsRemaining()).isEqualTo(3);
 
+        UltiTradeTestHelper.<StakeJournal>getField(trades, "journal").pending().join();
         fixture.clock().addAndGet(Duration.ofMillis(2999).toNanos());
         fixture.time().advanceTicks(3);
         for (var player : List.of(first, second)) {
@@ -400,6 +450,8 @@ class TradeReviewWindowTest {
         server.getPluginManager().callEvent(new InventoryClickEvent(second.getOpenInventory(),
                 InventoryType.SlotType.CONTAINER, TradeGUI.CONFIRM_SLOT, ClickType.RIGHT, InventoryAction.PICKUP_HALF));
         fixture.time().advanceTicks(5);
+        UltiTradeTestHelper.<StakeJournal>getField(trades, "journal").pending().join();
+        trades.refreshConfirmationCountdowns();
         assertThat(trade.getState()).isEqualTo(TradeSession.TradeState.COMPLETED);
     }
 
@@ -428,6 +480,7 @@ class TradeReviewWindowTest {
         assertThat(secondView.getCursor().getType()).isEqualTo(Material.AIR);
         assertThat(fixture.trade().snapshotStake(fixture.first().getUniqueId())).containsExactly(DIAMONDS, offer);
 
+        UltiTradeTestHelper.<StakeJournal>getField(trades, "journal").pending().join();
         fixture.clock().addAndGet(Duration.ofSeconds(3).toNanos());
         trades.confirmTrade(fixture.second());
         fixture.time().advanceTicks(5);
@@ -632,6 +685,8 @@ class TradeReviewWindowTest {
                 acceptReview(server, player);
                 fixture.time().advanceTicks(5);
             }
+            UltiTradeTestHelper.<StakeJournal>getField(trades, "journal").pending().join();
+            trades.refreshConfirmationCountdowns();
             assertThat(calls.get()).isEqualTo(2);
             assertThat(trade.getState()).isEqualTo(TradeSession.TradeState.COMPLETED);
             assertThat(Arrays.stream(fixture.first().getInventory().getContents()).filter(Objects::nonNull)
@@ -754,6 +809,8 @@ class TradeReviewWindowTest {
         offer(server, first, DIAMONDS);
         offer(server, second, EMERALDS);
         trade.setExp(first.getUniqueId(), experience);
+        // Advancing the test clock does not advance the asynchronous storage worker.
+        UltiTradeTestHelper.<StakeJournal>getField(trades, "journal").pending().join();
         clock.addAndGet(Duration.ofSeconds(4).toNanos());
         time.advanceTicks(5);
         return new Fixture(first, second, trade, time, clock);

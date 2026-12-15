@@ -184,7 +184,9 @@ public class TradeCommand extends BaseCommandExecutor {
     @CmdTarget(CmdTarget.CmdTargetType.BOTH)
     @CmdMapping(format = "pending list", permission = "ultitrade.admin")
     public void pendingList(@CmdSender CommandSender sender) {
-        List<TradeService.HeldClaim> held = tradeService.heldClaims();
+        List<TradeService.HeldClaim> held = tradeService.heldClaims(row ->
+                tradeText.send(sender, "pending_recovered", arg("id", row.getId()),
+                        arg("uuid", row.getOwnerUuid()), arg("count", row.getStackCount())));
         if (held.isEmpty()) {
             tradeText.send(sender, "pending_list_empty");
             return;

@@ -11,6 +11,7 @@ import com.ultikits.plugins.trade.i18n.CatalogueText;
 import com.ultikits.plugins.trade.testsupport.SharedSqliteDatabase;
 import com.ultikits.ultitools.entities.WhereCondition;
 import com.ultikits.ultitools.interfaces.DataOperator;
+import com.ultikits.ultitools.interfaces.impl.data.json.SimpleJsonDataOperator;
 import com.ultikits.ultitools.interfaces.impl.logger.PluginLogger;
 
 import net.milkbowl.vault.economy.Economy;
@@ -26,11 +27,16 @@ import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.ServerMock;
 import org.mockbukkit.mockbukkit.entity.PlayerMock;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -87,6 +93,208 @@ class TradePendingReturnClaimStateTest {
     @AfterEach
     void tearDown() throws Exception {
         UltiTradeTestHelper.tearDown();
+    }
+
+    @Test
+    void shutdownReportsQueuedStakeIdsWhenDeletionStalls() throws Exception {
+        var release = new CountDownLatch(1);
+        var stalled = around(table, "delById", () -> {
+            try {
+                // A safety release keeps a regression to an unbounded wait from hanging the suite.
+                release.await(40, TimeUnit.SECONDS);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new AssertionError(interrupted);
+            }
+        }, NOTHING);
+        var journal = new StakeJournal(stalled, dir.resolve("server"), Set.of());
+        var service = serverWith(stalled);
+        UltiTradeTestHelper.setField(service, "journal", journal);
+        String key = UUID.randomUUID() + "_" + awayId;
+        journal.save(key, awayId, "offer", 1).join();
+        journal.retireAll(Set.of(key), "claimed|test");
+        try {
+            long start = System.nanoTime();
+            service.shutdown();
+            assertThat(TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - start)).isBetween(30L, 38L);
+            assertThat(journal.pending()).isNotDone();
+            verify(loggers.getFirst()).error(org.mockito.ArgumentMatchers.any(TimeoutException.class),
+                    argThat((String line) -> line.contains(StakeJournal.stakeId(key))
+                            && line.contains("/trade pending list")));
+        } finally {
+            release.countDown();
+            journal.pending().get(5, TimeUnit.SECONDS);
+        }
+    }
+
+    @Test
+    void aFailedRetirementRemainsRetryableAfterTheStoreRecovers() throws Exception {
+        var identity = dir.resolve("server");
+        var failing = around(table, "delById", () -> {
+            throw new IllegalStateException("connection failed");
+        }, NOTHING);
+        var journal = new StakeJournal(failing, identity, Set.of());
+        String key = UUID.randomUUID() + ":" + awayId;
+        journal.save(key, awayId, "offer", 1).join();
+        journal.retireAll(Set.of(key), "claimed|test").handle((ignored, failure) -> null).join();
+        new StakeJournal(table, identity, Set.of()).pending().join();
+        assertThat(rows()).singleElement().satisfies(row -> {
+            assertThat(TradeService.isClaimMarker(row.getDeliveryToken())).isTrue();
+            assertThat(row.getAfterDelivery()).isEqualTo("offer");
+        });
+        journal.retireAll(Set.of(key), "claimed|test").join();
+        new StakeJournal(table, identity, Set.of()).pending().join();
+        assertThat(rows()).isEmpty();
+    }
+
+    @Test
+    void recoveryRetriesOneFailedRowAndStillReleasesTheOther() throws Exception {
+        var identity = dir.resolve("origin");
+        var journal = new StakeJournal(table, identity, Set.of());
+        journal.save(UUID.randomUUID() + ":" + awayId, awayId, "first", 1).join();
+        journal.save(UUID.randomUUID() + ":" + awayId, awayId, "second", 1).join();
+        var flaky = around(table, "updateIf", () -> {
+            throw new IllegalStateException("transient outage");
+        }, NOTHING);
+        var recovery = new StakeJournal(flaky, identity, Set.of());
+        var service = serverWith(flaky);
+        UltiTradeTestHelper.setField(service, "journal", recovery);
+        UltiTradeTestHelper.setField(service, "recovery", recovery.pending());
+        recovery.pending().handle((ignored, failure) -> null).join();
+        assertThat(rows()).filteredOn(StakeJournal::recovered).hasSize(1);
+        for (int tick = 0; tick <= 100; tick++) {
+            service.refreshConfirmationCountdowns();
+        }
+        recovery.pending().get(5, java.util.concurrent.TimeUnit.SECONDS);
+        service.refreshConfirmationCountdowns();
+        assertThat(rows()).hasSize(2).allMatch(StakeJournal::recovered);
+    }
+
+    @Test
+    void windowsSafeJsonFilesRecoverNamedOfferAndOfflineReturnOnce() throws Exception {
+        var directory = Files.createDirectory(dir.resolve("returns"));
+        var identity = dir.resolve("server-id");
+        var store = new SimpleJsonDataOperator<>(directory.toString(), PendingStakeReturn.class);
+        table = store;
+        var journal = new StakeJournal(store, identity, Set.of());
+        var key = UUID.randomUUID() + "_" + awayId;
+        var named = new ItemStack(Material.GOLD_INGOT, 3);
+        named.editMeta(meta -> meta.displayName(net.kyori.adventure.text.Component.text("Saved offer")));
+        journal.save(key, awayId, TradeService.serializeStacks(List.of(named)), 1).join();
+        stakeIsPending(serverWith(store));
+        store.flush();
+
+        var ids = rows().stream().map(PendingStakeReturn::getId).toList();
+        assertThat(ids).hasSize(2).contains(StakeJournal.stakeId(key)).doesNotHaveDuplicates();
+        // UUID pairs with an optional stake prefix also exclude reserved Windows device names.
+        assertThat(ids).allMatch(id -> id.matches("(stake_)?[0-9a-f-]{36}_[0-9a-f-]{36}"));
+        try (var files = Files.list(directory)) {
+            assertThat(files.map(path -> path.getFileName().toString()).toList())
+                    .containsExactlyInAnyOrderElementsOf(ids.stream().map(id -> id + ".json").toList());
+        }
+
+        for (int restart = 0; restart < 2; restart++) {
+            var reopened = new SimpleJsonDataOperator<>(directory.toString(), PendingStakeReturn.class);
+            new StakeJournal(reopened, identity, Set.of()).pending().join();
+            var service = serverWith(reopened);
+            service.deliverPendingReturns(joining());
+            assertThat(savedFile).filteredOn(java.util.Objects::nonNull).containsExactlyInAnyOrder(
+                    named, new ItemStack(Material.DIAMOND, 10), new ItemStack(Material.EMERALD, 1));
+            assertThat(reopened.getAll()).isEmpty();
+            reopened.flush();
+        }
+    }
+
+    @Test
+    void newKeysArePortableAndExistingKeysStillRecover() throws Exception {
+        var identity = dir.resolve("origin");
+        var journal = new StakeJournal(table, identity, Set.of());
+        String key = UUID.randomUUID() + ":" + awayId;
+        journal.save(key, awayId, "saved", 1).join();
+        var row = rows().getFirst();
+        assertThat(row.getId()).matches("[a-zA-Z0-9_-]+");
+        table.delById(row.getId());
+        row.setId("stake:" + key);
+        table.insert(row);
+        new StakeJournal(table, identity, Set.of()).pending().join();
+        assertThat(rows()).singleElement().matches(StakeJournal::recovered);
+        stakeIsPending(server());
+        assertThat(rows()).filteredOn(entry -> !entry.getId().startsWith("stake:"))
+                .singleElement().satisfies(entry -> assertThat(entry.getId()).matches("[a-zA-Z0-9_-]+"));
+    }
+
+    @Test
+    void confirmedRecoveryAwaitingDeletionIsNotListed() throws Exception {
+        var journal = new StakeJournal(table, dir.resolve("server"), Set.of());
+        journal.save(UUID.randomUUID() + ":" + awayId, awayId,
+                TradeService.serializeStacks(List.of(new ItemStack(Material.DIAMOND))), 1).join();
+        new StakeJournal(table, dir.resolve("server"), Set.of()).pending().join();
+        var service = serverWith(around(table, "delById", () -> {
+            throw new IllegalStateException("delete unavailable");
+        }, NOTHING));
+        service.deliverPendingReturns(joining());
+        assertThat(rows()).singleElement().satisfies(row -> assertThat(row.getStackCount()).isZero());
+        List<PendingStakeReturn> automatic = new ArrayList<>();
+        service.heldClaims(automatic::add);
+        assertThat(automatic).isEmpty();
+    }
+
+    @Test
+    void recoveredRemainderStaysOnTheAutomaticList() throws Exception {
+        var journal = new StakeJournal(table, dir.resolve("server"), Set.of());
+        journal.save(UUID.randomUUID() + ":" + awayId, awayId, TradeService.serializeStacks(
+                List.of(new ItemStack(Material.DIAMOND, 8))), 1).join();
+        new StakeJournal(table, dir.resolve("server"), Set.of()).pending().join();
+        var player = joining();
+        fillAllBut(player, 0);
+        player.getInventory().setItem(0, new ItemStack(Material.DIAMOND, 61));
+        var service = server();
+        service.deliverPendingReturns(player);
+        List<PendingStakeReturn> automatic = new ArrayList<>();
+        service.heldClaims(automatic::add);
+        assertThat(automatic).singleElement().satisfies(row -> assertThat(TradeService.deserializeStacks(
+                row.getItems())).containsExactly(new ItemStack(Material.DIAMOND, 5)));
+    }
+
+    @Test
+    void onlyTheOriginRecoversTheLatestOrphanedOfferOnce() throws Exception {
+        var identity = dir.resolve("origin");
+        var session = UUID.randomUUID();
+        var id = session + ":" + awayId;
+        var journal = new StakeJournal(table, identity, Set.of());
+        journal.save(id, awayId, TradeService.serializeStacks(List.of(new ItemStack(Material.DIAMOND, 8))), 1);
+        journal.save(id, awayId, TradeService.serializeStacks(List.of(new ItemStack(Material.DIAMOND, 3))), 1).join();
+
+        new StakeJournal(table, dir.resolve("other"), Set.of()).pending().join();
+        new StakeJournal(table, identity, Set.of(session)).pending().join();
+        server().deliverPendingReturns(joining());
+        assertThat(savedFile).isEmpty();
+        assertThat(rows()).singleElement().matches(StakeJournal::active);
+
+        var reopened = database.openAs(PendingStakeReturn.class);
+        new StakeJournal(reopened, identity, Set.of()).pending().join();
+        assertThat(rows()).singleElement().matches(StakeJournal::recovered);
+        var restarted = serverWith(reopened);
+        List<PendingStakeReturn> automatic = new ArrayList<>();
+        assertThat(restarted.heldClaims(automatic::add)).isEmpty();
+        assertThat(automatic).extracting(PendingStakeReturn::getId).containsExactly(StakeJournal.stakeId(id));
+        restarted.deliverPendingReturns(joining());
+        new StakeJournal(table, identity, Set.of()).pending().join();
+        server().deliverPendingReturns(joining());
+        assertThat(count(savedFile, Material.DIAMOND)).isEqualTo(3);
+        assertThat(rows()).isEmpty();
+    }
+
+    @Test
+    void withdrawalsAndRetirementCannotBeOvertakenByEarlierWrites() {
+        var journal = new StakeJournal(table, dir.resolve("origin"), Set.of());
+        var id = UUID.randomUUID() + ":" + awayId;
+        journal.save(id, awayId, "first", 1);
+        journal.save(id, awayId, "", 0).join();
+        assertThat(rows()).isEmpty();
+        journal.save(id, awayId, "second", 1);
+        journal.retireAll(Set.of(id), "claimed|test").join();
+        assertThat(rows()).isEmpty();
     }
 
     /** A process death at a chosen point; nothing after it runs. */

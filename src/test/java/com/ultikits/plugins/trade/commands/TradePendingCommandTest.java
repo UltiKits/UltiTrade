@@ -62,7 +62,7 @@ class TradePendingCommandTest {
     @Test
     @DisplayName("list names each held row: id, player name and UUID, items, claim time and server")
     void listNamesEveryField() {
-        when(tradeService.heldClaims()).thenReturn(Collections.singletonList(new TradeService.HeldClaim(
+        when(tradeService.heldClaims(org.mockito.ArgumentMatchers.any())).thenReturn(Collections.singletonList(new TradeService.HeldClaim(
                 "row-1", "11111111-1111-1111-1111-111111111111", "Away", "DIAMOND x10, EMERALD x1",
                 1759550400000L, "server-a")));
 
@@ -76,7 +76,7 @@ class TradePendingCommandTest {
     @Test
     @DisplayName("list with nothing held says so")
     void listEmpty() {
-        when(tradeService.heldClaims()).thenReturn(Collections.emptyList());
+        when(tradeService.heldClaims(org.mockito.ArgumentMatchers.any())).thenReturn(Collections.emptyList());
 
         command.pendingList(console);
 

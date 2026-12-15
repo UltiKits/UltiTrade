@@ -9,7 +9,9 @@ import lombok.EqualsAndHashCode;
 import lombok.NoArgsConstructor;
 
 /**
- * Items kept for a player from a cancelled trade while the server could not find them.
+ * Active escrow snapshots and items kept for delivery when a trade ends.
+ * Active IDs use the prefix {@code stake_} before the session and owner. On crash recovery the
+ * ID stays unchanged so operators can distinguish automatic returns from held hand-overs.
  * <p>
  * A cancelled trade first saves each offline side's stake for its original owner. Only if saving
  * fails and the owner's real last position is unavailable does the stake go to the original
@@ -56,7 +58,8 @@ public class PendingStakeReturn extends BaseDataEntity<String> {
     /**
      * The hand-over state (maintainer decision of 2026-10-04, UltiKits/UltiTrade#55). {@code null}: unclaimed,
      * a join may hand the entry over. {@code claimed|<claim id>|<epoch ms>|<server>}: CLAIMED by a hand-over
-     * that was not confirmed yet; a join never hands it over, and {@code /trade pending} resolves it. Any other
+     * that was not confirmed yet; a join never hands it over, and {@code /trade pending} resolves it.
+     * {@code stake|<server UUID>}: active escrow, only the originating server may release it. Any other
      * value: a token written by a build before UltiKits/UltiTrade#55, settled from the player's data at their
      * next join. The column keeps its old name because the framework never adds a column to an existing table.
      */

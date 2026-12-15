@@ -452,7 +452,7 @@ class TradeMoneySettlementTest {
         assertThat(store.attemptedOwners).containsExactly(bob.getUniqueId().toString());
         if (writeSucceeds) {
             assertThat(store.rows).singleElement().satisfies(row -> {
-                assertThat(row.getId()).isEqualTo(session.getSessionId() + ":" + bob.getUniqueId());
+                assertThat(row.getId()).isEqualTo(session.getSessionId() + "_" + bob.getUniqueId());
                 assertThat(row.getOwnerUuid()).isEqualTo(bob.getUniqueId().toString());
                 assertThat(TradeService.deserializeStacks(row.getItems())).containsExactly(new ItemStack(Material.EMERALD, 4));
             });
@@ -466,7 +466,7 @@ class TradeMoneySettlementTest {
         service.shutdown();
         if (!writeSucceeds && !buyerReturns) {
             verify(logger).error(org.mockito.ArgumentMatchers.<Throwable>isNull(), argThat((String line) -> line
-                    .contains(session.getSessionId() + ":" + bob.getUniqueId())
+                    .contains(session.getSessionId() + "_" + bob.getUniqueId())
                     && line.contains("recipient " + bob.getUniqueId())
                     && line.contains(TradeService.serializeStacks(java.util.List.of(new ItemStack(Material.EMERALD, 4))))));
             assertThat(store.attemptedOwners).containsExactly(bob.getUniqueId().toString());

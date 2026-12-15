@@ -545,7 +545,7 @@ class TradePendingReturnTest {
         assertThat(count(present, Material.DIAMOND)).isZero();
         assertThat(world.getEntitiesByClass(Item.class)).isEmpty();
         assertThat(store.rowsOf(away.getUniqueId())).extracting(PendingStakeReturn::getId)
-                .containsExactly(session.getSessionId() + ":" + away.getUniqueId());
+                .containsExactly(session.getSessionId() + "_" + away.getUniqueId());
         assertThat(session.snapshotStake(away.getUniqueId())).isEmpty();
         assertThat(TradeUnverifiedUnloadTest.heldItems(service, session, away.getUniqueId()))
                 .containsExactlyInAnyOrder(new ItemStack(Material.DIAMOND, 10), namedSword());
@@ -570,7 +570,7 @@ class TradePendingReturnTest {
     @Test
     void shutdownOfAnUnreadableReturnLogsRecoverableItemDetails() throws Exception {
         TradeSession session = sessionWithStakes();
-        String operation = session.getSessionId() + ":" + away.getUniqueId();
+        String operation = session.getSessionId() + "_" + away.getUniqueId();
         store.unreadable = true;
 
         service.shutdown();
@@ -697,7 +697,7 @@ class TradePendingReturnTest {
         TradeSession session = new TradeSession(present, away);
         session.setItem(away.getUniqueId(), 0, namedSword());
         PendingStakeReturn conflicting = new PendingStakeReturn();
-        conflicting.setId(session.getSessionId() + ":" + away.getUniqueId());
+        conflicting.setId(session.getSessionId() + "_" + away.getUniqueId());
         conflicting.setOwnerUuid(UUID.randomUUID().toString());
         conflicting.setItems(TradeService.serializeStacks(Collections.singletonList(namedSword())));
         store.insert(conflicting);
