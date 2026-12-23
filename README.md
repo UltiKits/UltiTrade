@@ -403,11 +403,16 @@ See [the 6.x to 7.x upgrade guide](docs/migration-6x-to-7x.md) before upgrading.
   trying again or replacing items by hand.
 - **Losing the database while the server stops can return a stake twice.** When a server stops with a trade open, the
   players get their items back and the saved copies are removed from the database. If the database cannot be reached,
-  the module keeps trying for up to 30 seconds, so allow the server at least a minute to stop before it is killed. If
-  the database is still away then, the console prints `Stake cleanup incomplete at shutdown.` with the IDs of the
-  `trade_pending_returns` rows that are left. Check that the players have the items; what did not
+  the module keeps trying for up to 30 seconds. If the database is still away then, the console prints
+  `Stake cleanup incomplete at shutdown.` with the IDs of the `trade_pending_returns` rows that are left. Check that the players have the items; what did not
   fit in a full inventory lies on the ground where the player stood. Then delete those rows before you start the server
   again, or the players receive the items a second time (UltiKits/UltiTrade#140).
+- **Do not kill a server that stops slowly because the database does not answer.** The module waits up to 30 seconds
+  for the return of an offline player that is being saved, and then up to 30 seconds for the clean-up above; a database
+  that only times out can add to that. Set the stop timeout of your panel, container or service to at least two minutes.
+  If the server is killed earlier, the saved copies are still in the database: an offline player receives the items
+  once at the next join, but a player who already got them back can receive them a second time
+  (UltiKits/UltiTrade#143).
 - **An empty-row cleanup failure is not a held return.** Its warning says the row lists no items and
   removal will be retried at a later join; it does not appear in `/trade pending list`. A confirmation
   failure still leaves a held return for the administrator to check (UltiKits/UltiTrade#62).
@@ -461,9 +466,11 @@ See [the 6.x to 7.x upgrade guide](docs/migration-6x-to-7x.md) before upgrading.
 - **使用 MySQL 时，超时的写入仍可能已保存。** UltiTools-API 7.8.0 连续 30 秒未读到数据就停止等待（`plugins/UltiTools/config.yml` 中的 `mysql.socketTimeout`），
   但 MySQL 之后仍可能完成这次写入。若 `/trade pending redeliver` 或 `/trade pending void` 提示结果未知，请先用 `/trade pending list` 核对，再重试或手动补发物品。
 - **停服时数据库断线可能使押入的物品退还两次。** 带着进行中的交易停服时，物品会退回玩家背包，数据库里保存的副本随后删除。
-  若此时连不上数据库，本模块会在最多 30 秒内反复重试，因此请给服务器至少一分钟的停止时间，不要提前强制结束进程。若到时仍连不上，
-  控制台会打印 `Stake cleanup incomplete at shutdown.` 和 `trade_pending_returns` 表中剩余行的 ID。请先确认玩家已持有这些物品
+  若此时连不上数据库，本模块会在最多 30 秒内反复重试。若到时仍连不上，控制台会打印 `Stake cleanup incomplete at shutdown.` 和 `trade_pending_returns` 表中剩余行的 ID。请先确认玩家已持有这些物品
   （背包已满时，装不下的会掉在玩家脚下），再删除这些行，然后启动服务器；不删除，玩家会再次收到同样的物品（UltiKits/UltiTrade#140）。
+- **数据库无响应时停服会变慢，请不要强制结束进程。** 本模块最多等待 30 秒，让正在保存的离线玩家退还物品写完，随后最多再用 30 秒完成上述清理；
+  数据库若一直等到超时才报错，还会更久。请把面板、容器或系统服务的停止超时设为至少两分钟。若提前被强制结束，数据库里仍有保存的副本：
+  离线玩家下次进服时会收到一次物品，但已经拿回物品的玩家可能再收到一次（UltiKits/UltiTrade#143）。
 - **空条目删除失败不代表暂扣。** 此时警告说明该行不含物品，将在玩家下次进服时重试删除；它不会出现在 `/trade pending list`。确认失败仍会保留暂扣条目，
   需要管理员核对（UltiKits/UltiTrade#62）。
 - **服务器目录名过长会使 MySQL 上的待返还占用失败。** 写入 `trade_pending_returns.delivery_token`（`VARCHAR(255)`）的占用标记

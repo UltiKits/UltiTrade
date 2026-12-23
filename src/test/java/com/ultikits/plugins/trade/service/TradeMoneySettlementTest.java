@@ -429,6 +429,7 @@ class TradeMoneySettlementTest {
         TradePendingReturnTest.InMemoryPendingReturns store = new TradePendingReturnTest.InMemoryPendingReturns();
         store.failInsert = !writeSucceeds;
         UltiTradeTestHelper.setField(service, "pendingReturns", store);
+        UltiTradeTestHelper.setField(service, "returnWriter", (java.util.concurrent.Executor) Runnable::run);
         UltiTradeTestHelper.setField(service, "localPendingStore", true);
         service = spy(service);
         TradeConfig config = UltiTradeTestHelper.getField(service, "config");

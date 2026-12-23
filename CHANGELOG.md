@@ -37,6 +37,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   ([#140](https://github.com/UltiKits/UltiTrade/issues/140))
   带着进行中的交易停服时若连不上数据库，现在会在最多 30 秒内反复重试删除已退还物品的副本。此前只尝试一次，失败后玩家会在重启后再次收到这些物品。
   若仍然失败，控制台会列出下次启动前需要删除的行。
+- Cancelling a trade while a player who staked items is offline no longer freezes the server when the database is locked
+  or slow. The items are saved in the background and stay with the module until the result is known. A stop waits up to
+  30 seconds for a save that is still running. ([#143](https://github.com/UltiKits/UltiTrade/issues/143))
+  取消交易时若放入物品的玩家已离线，数据库被锁或响应慢不再卡住服务器。物品改在后台保存，结果明确之前一直由模块保管；停服时最多等待 30 秒，让正在进行的保存完成。
 - While the database keeps refusing the clean-up of returned stakes or the recovery after a restart, the retries now slow
   down, from every second to every 16 seconds and from every 5 to every 80 seconds. The console shows the stack trace
   once, one line for each further failure and one line when it succeeds. The clean-up used to log a stack trace every

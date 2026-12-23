@@ -110,6 +110,7 @@ class TradePendingReturnClaimTest {
         UltiTradeTestHelper.setField(service, "logService", mock(TradeLogService.class));
         UltiTradeTestHelper.setField(service, "economy", mock(Economy.class));
         UltiTradeTestHelper.setField(service, "pendingReturns", operator);
+        UltiTradeTestHelper.setField(service, "returnWriter", (java.util.concurrent.Executor) Runnable::run);
         return service;
     }
 

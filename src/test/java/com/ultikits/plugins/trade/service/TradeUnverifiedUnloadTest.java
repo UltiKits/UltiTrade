@@ -75,6 +75,7 @@ class TradeUnverifiedUnloadTest {
             return null;
         }).when(busy).insert(any(PendingStakeReturn.class));
         UltiTradeTestHelper.setField(trades, "pendingReturns", busy);
+        UltiTradeTestHelper.setField(trades, "returnWriter", (java.util.concurrent.Executor) Runnable::run);
         disconnectAndCancel(server, fixture);
         fixture.time().advanceTicks(40);
         trades.cleanupExpiredTradeWindows();
@@ -381,6 +382,7 @@ class TradeUnverifiedUnloadTest {
                         .when(operator).insert(any(PendingStakeReturn.class));
             }
             UltiTradeTestHelper.setField(trades, "pendingReturns", operator);
+            UltiTradeTestHelper.setField(trades, "returnWriter", (java.util.concurrent.Executor) Runnable::run);
         }
     }
 }
