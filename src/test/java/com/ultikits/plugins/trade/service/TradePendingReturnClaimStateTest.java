@@ -184,6 +184,7 @@ class TradePendingReturnClaimStateTest {
         assertThat(rows()).filteredOn(StakeJournal::recovered).hasSize(1);
         for (int tick = 0; tick <= 100; tick++) {
             service.refreshConfirmationCountdowns();
+            server.getScheduler().performOneTick();
         }
         recovery.pending().get(5, java.util.concurrent.TimeUnit.SECONDS);
         service.refreshConfirmationCountdowns();
@@ -347,6 +348,7 @@ class TradePendingReturnClaimStateTest {
         UltiTradeTestHelper.setField(service, "logService", mock(TradeLogService.class));
         UltiTradeTestHelper.setField(service, "economy", mock(Economy.class));
         UltiTradeTestHelper.setField(service, "pendingReturns", operator);
+        UltiTradeTestHelper.setField(service, "returnWriter", (java.util.concurrent.Executor) Runnable::run);
         return service;
     }
 

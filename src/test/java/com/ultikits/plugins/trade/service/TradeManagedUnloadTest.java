@@ -276,6 +276,7 @@ class TradeManagedUnloadTest {
         }).when(unreliable).getById(expectedId);
         UltiTradeTestHelper.setField(trades, "pendingReturns", unreliable);
         trades.cancelTrade(buyer);
+        UltiTradeTestHelper.<java.util.concurrent.CompletableFuture<?>>getField(trades, "returnWrites").join();
         assertThat(returning.getState()).isEqualTo(TradeSession.TradeState.CANCELLING);
         assertThat(returning.snapshotStake(offline.getUniqueId())).isEmpty();
         assertThat(TradeUnverifiedUnloadTest.heldItems(trades, returning, offline.getUniqueId())).containsExactly(held);

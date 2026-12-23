@@ -114,6 +114,7 @@ class TradePendingReturnTest {
         UltiTradeTestHelper.setField(service, "logService", logService);
         UltiTradeTestHelper.setField(service, "economy", economy);
         UltiTradeTestHelper.setField(service, "pendingReturns", store);
+        UltiTradeTestHelper.setField(service, "returnWriter", (java.util.concurrent.Executor) Runnable::run);
         UltiTradeTestHelper.setField(service, "localPendingStore", true);
 
         present = server.addPlayer("Present");
@@ -468,6 +469,7 @@ class TradePendingReturnTest {
         UltiTradeTestHelper.setField(service, "pendingReturns", null);
         DataOperator<PendingStakeReturn> reopened = open.get();
         UltiTradeTestHelper.setField(restarted, "pendingReturns", reopened);
+        UltiTradeTestHelper.setField(restarted, "returnWriter", (java.util.concurrent.Executor) Runnable::run);
         assertThat(reopened.getAll()).hasSize(2).extracting(PendingStakeReturn::getOwnerUuid)
                 .containsExactlyInAnyOrder(present.getUniqueId().toString(), away.getUniqueId().toString());
         assertThat(reopened.getAll()).flatExtracting(row -> TradeService.deserializeStacks(row.getItems()))

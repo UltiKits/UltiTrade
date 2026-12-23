@@ -120,7 +120,9 @@ public class TradeService {
     private StakeJournal journal;
     private final Map<CompletableFuture<Void>, Runnable> settlements = new LinkedHashMap<>();
     private CompletableFuture<Void> recovery;
-    private int recoveryRetryTicks;
+    private final RetryNotice recoveryNotice = new RetryNotice("Stake recovery", 100);
+    private final RetryNotice cleanupNotice = new RetryNotice("Clean-up of trade stakes", 20);
+    private Throwable noticedCleanupFailure;
     private final Set<String> undeliveredOnUnload = new HashSet<>();
     private final Set<UUID> earlyJoins = new HashSet<>();
     // Saved stakes being read off the server thread, by owner. Used on the server thread only.
@@ -128,6 +130,9 @@ public class TradeService {
     private boolean localPendingStore;
     private final Map<String, StakeTransfer> stakeTransfers = new LinkedHashMap<>();
     private final Map<PlayerDeathEvent, StakeTransfer> deathTransfers = new IdentityHashMap<>();
+    // Returns of offline owners are stored off the server thread, one at a time (UltiKits/UltiTrade#143).
+    private java.util.concurrent.Executor returnWriter = Thread::startVirtualThread;
+    private CompletableFuture<Void> returnWrites = CompletableFuture.completedFuture(null);
     private int nextReturnCheck;
     private int returnBackoff;
     private boolean processingReturns;
@@ -247,6 +252,7 @@ public class TradeService {
                 finishTransfer(transfer);
             }
         }
+        awaitReturnWrites();
         processReturns(null, true);
         // onUnregister is the last synchronous hook before the framework closes storage.
         if (journal != null) {
@@ -1210,13 +1216,15 @@ public class TradeService {
                 settlements.remove(write).run();
             }
         }
-        if (recoveryRetryTicks > 0 && --recoveryRetryTicks == 0) {
+        int now = Bukkit.getCurrentTick();
+        if (recovery == null && recoveryNotice.due(now)) {
             recovery = journal.retryRecovery(Set.copyOf(activeSessions.keySet()));
         }
         if (recovery != null && recovery.isDone()) {
             if (recovery.isCompletedExceptionally()) {
-                plugin.getLogger().error(recovery.exceptionNow(), "Stake recovery incomplete. Retrying in five seconds.");
-                recoveryRetryTicks = 100;
+                recoveryNotice.failed(now, plugin.getLogger(), recovery.exceptionNow(), "");
+            } else {
+                recoveryNotice.succeeded(plugin.getLogger());
             }
             earlyJoins.addAll(journal.recoveredOwners());
             recovery = null;
@@ -1227,6 +1235,11 @@ public class TradeService {
                 }
             }
             earlyJoins.clear();
+        }
+        noticeCleanup(now);
+        if (stakeTransfers.values().stream().anyMatch(transfer -> transfer.write != null
+                && transfer.write.outcome() != ReturnWrite.Outcome.WRITING)) {
+            processReturns(null, false);
         }
         handOverReadReturns(Bukkit::getPlayer);
         for (TradeSession trade : activeSessions.values()) {
@@ -1745,6 +1758,8 @@ public class TradeService {
         UUID recipient;
         List<ItemStack> taken;
         PendingStakeReturn expected;
+        /** The running or just ended try to store {@link #expected}; the items stay in {@link #taken} meanwhile. */
+        ReturnWrite write;
         boolean mayHavePersisted;
         boolean paid;
         boolean waitForBuyer;
@@ -1793,13 +1808,13 @@ public class TradeService {
             return;
         }
         try {
-            switch (persistReturn(transfer)) {
+            switch (persistReturn(transfer, true)) {
                 case STORED -> {
                     undeliveredOnUnload.remove(transfer.key());
                     logSavedReturn(transfer.expected, summarize(items));
                 }
                 case NOT_WRITTEN -> reportStake(transfer, items, "unloaded contents not written", null);
-                case UNRESOLVED -> reportStake(transfer, items,
+                default -> reportStake(transfer, items,
                         "unloaded contents return outcome unknown; verify storage before redelivering", null);
             }
         } catch (RuntimeException failure) {
@@ -1807,8 +1822,6 @@ public class TradeService {
                     "unloaded contents return outcome unknown; verify storage before redelivering", failure);
         }
     }
-
-    private enum ReturnOutcome { STORED, NOT_WRITTEN, UNRESOLVED }
 
     private void processReturns(UUID sessionId, boolean lastAttempt) {
         processReturns(sessionId, null, lastAttempt);
@@ -1838,20 +1851,27 @@ public class TradeService {
                     if (recipient != null && transfer.expected == null) {
                         deliverStake(transfer, recipient);
                         finishTransfer(transfer);
-                    } else if (checkStorage && !transfer.waitForBuyer) {
+                    } else if ((checkStorage || transfer.write != null) && !transfer.waitForBuyer) {
                         if (!lastAttempt && !transfer.session.stakesSaved() && !transfer.session.stakeSaveFailed()) {
                             transfer.take();
                             continue;
                         }
-                        ReturnOutcome outcome = finishStoredReturn(transfer, recipient);
-                        if (outcome == ReturnOutcome.UNRESOLVED && !lastAttempt) {
-                            returnBackoff = returnBackoff == 0 ? 20 : Math.min(320, returnBackoff * 2);
-                            nextReturnCheck = Bukkit.getCurrentTick() + returnBackoff;
+                        boolean again = lastAttempt && transfer.write != null;
+                        ReturnWrite.Outcome outcome = finishStoredReturn(transfer, recipient, lastAttempt);
+                        if (again && outcome == ReturnWrite.Outcome.UNRESOLVED) {
+                            outcome = finishStoredReturn(transfer, recipient, true);
+                        }
+                        if (outcome == ReturnWrite.Outcome.UNRESOLVED && !lastAttempt) {
+                            // Tries that ran together and failed together lengthen the delay once.
+                            if (returnBackoff == 0 || Bukkit.getCurrentTick() - nextReturnCheck >= 0) {
+                                returnBackoff = returnBackoff == 0 ? 20 : Math.min(320, returnBackoff * 2);
+                                nextReturnCheck = Bukkit.getCurrentTick() + returnBackoff;
+                            }
                             checkStorage = false;
-                        } else if (outcome != ReturnOutcome.UNRESOLVED) {
+                        } else if (outcome == ReturnWrite.Outcome.STORED || outcome == ReturnWrite.Outcome.NOT_WRITTEN) {
                             returnBackoff = 0;
                         }
-                        if (outcome == ReturnOutcome.STORED && recipient != null) {
+                        if (outcome == ReturnWrite.Outcome.STORED && recipient != null) {
                             readyToClaim.add(transfer.recipient);
                         }
                     }
@@ -1874,6 +1894,25 @@ public class TradeService {
                 if (player != null) {
                     deliverPendingReturns(player);
                 }
+            }
+        }
+    }
+
+    /**
+     * Gives the returns that are being stored a limited time to end. One that has not ended by then may not commit any
+     * more, unless its commit has begun: the storage closes after this.
+     */
+    private void awaitReturnWrites() {
+        try {
+            returnWrites.get(stakeCleanupLimit.toNanos(), java.util.concurrent.TimeUnit.NANOSECONDS);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException unfinished) {
+            // Each transfer below is judged by its own try.
+        }
+        for (StakeTransfer transfer : stakeTransfers.values()) {
+            if (transfer.write != null && transfer.write.outcome() == ReturnWrite.Outcome.WRITING) {
+                transfer.write.abandon();
             }
         }
     }
@@ -1906,6 +1945,8 @@ public class TradeService {
                     break;
                 }
                 if (saved == null) {
+                    plugin.getLogger().warn("Stake cleanup is waiting for the database, for up to "
+                            + stakeCleanupLimit.toSeconds() + " seconds. Do not kill the server meanwhile.");
                     saved = saveReturnedItems();
                 }
                 if (!running) {
@@ -1928,10 +1969,15 @@ public class TradeService {
             plugin.getLogger().error(failure != null ? failure : journal.retirementFailure(),
                     "Stake cleanup incomplete at shutdown. The items of these trade_pending_returns rows were already "
                             + "handed on: " + open + ". Check the players' items, which lie at the player's feet if the "
-                            + "inventory was full, and delete these rows before the next start, or the items can be handed out again. After a start, /trade pending list shows "
-                            + "the rows that are still there.");
+                            + "inventory was full, and delete these rows before the next start, or the items can be "
+                            + "handed out again. After a start, /trade pending list shows the rows that are still "
+                            + "there.");
         } else if (failure != null) {
             plugin.getLogger().error(failure, "Stake cleanup incomplete at shutdown. Check returns before restart.");
+        } else if (saved != null) {
+            plugin.getLogger().info("Stake cleanup finished. The returned items will not be handed out again.");
+        } else {
+            cleanupNotice.succeeded(plugin.getLogger());
         }
     }
 
@@ -1962,15 +2008,26 @@ public class TradeService {
         }
     }
 
+    /** A failure is logged by {@link #noticeCleanup}, or by {@link #finishStakeCleanup} during a stop. */
     private void retireStakes(Set<String> ids) {
-        var logger = plugin.getLogger();
-        if (ids.isEmpty()) {
+        if (!ids.isEmpty()) {
+            journal.retireAll(ids, newClaimMarker());
+        }
+    }
+
+    private void noticeCleanup(int now) {
+        if (journal == null) {
             return;
         }
-        journal.retireAll(ids, newClaimMarker()).exceptionally(failure -> {
-            logger.error(failure, "Could not retire trade stakes " + ids);
-            return null;
-        });
+        Throwable failure = journal.retirementFailure();
+        if (failure != noticedCleanupFailure) {
+            noticedCleanupFailure = failure;
+            // The row's own ID: without its prefix it is the ID of the owner's return, which may be unclaimed.
+            cleanupNotice.failed(now, plugin.getLogger(), failure, " "
+                    + journal.failedRetirements().stream().map(StakeJournal::stakeId).sorted().toList());
+        } else if (cleanupNotice.failing() && journal.unretiredStakeIds().isEmpty()) {
+            cleanupNotice.succeeded(plugin.getLogger());
+        }
     }
 
     private void finishTransfer(StakeTransfer transfer) {
@@ -2015,14 +2072,14 @@ public class TradeService {
         }
     }
 
-    private ReturnOutcome finishStoredReturn(StakeTransfer transfer, Player recipient) {
-        ReturnOutcome outcome = persistReturn(transfer);
-        if (outcome == ReturnOutcome.STORED) {
+    private ReturnWrite.Outcome finishStoredReturn(StakeTransfer transfer, Player recipient, boolean now) {
+        ReturnWrite.Outcome outcome = persistReturn(transfer, now);
+        if (outcome == ReturnWrite.Outcome.STORED) {
             String summary = summarize(transfer.taken);
             transfer.taken.clear();
             finishTransfer(transfer);
             logSavedReturn(transfer.expected, summary);
-        } else if (outcome == ReturnOutcome.NOT_WRITTEN) {
+        } else if (outcome == ReturnWrite.Outcome.NOT_WRITTEN) {
             transfer.expected = null;
             transfer.mayHavePersisted = false;
             if (recipient != null) {
@@ -2031,15 +2088,15 @@ public class TradeService {
             } else if (transfer.paid) {
                 transfer.waitForBuyer = true;
             } else {
-                return fallbackReturn(transfer);
+                return fallbackReturn(transfer, now);
             }
         }
         return outcome;
     }
 
-    private ReturnOutcome fallbackReturn(StakeTransfer transfer) {
+    private ReturnWrite.Outcome fallbackReturn(StakeTransfer transfer, boolean now) {
         if (!transfer.owner.equals(transfer.recipient)) {
-            return ReturnOutcome.UNRESOLVED;
+            return ReturnWrite.Outcome.UNRESOLVED;
         }
         Location where = lastKnownLocation(transfer.owner);
         if (where != null) {
@@ -2057,11 +2114,11 @@ public class TradeService {
                             arg("count", String.valueOf(count)),
                             arg("location", world.getName() + " " + where.getBlockX() + " " + where.getBlockY() + " " + where.getBlockZ()),
                             arg("items", summary))));
-            return ReturnOutcome.NOT_WRITTEN;
+            return ReturnWrite.Outcome.NOT_WRITTEN;
         }
         UUID initiator = transfer.session.getPlayer1();
         if (transfer.owner.equals(initiator)) {
-            return ReturnOutcome.UNRESOLVED;
+            return ReturnWrite.Outcome.UNRESOLVED;
         }
         transfer.recipient = initiator;
         logQuietly(() -> plugin.getLogger().warn(tradeText.log("log_pending_return_redirected",
@@ -2070,73 +2127,63 @@ public class TradeService {
                 arg("items", summarize(transfer.remaining())))));
         Player player = Bukkit.getPlayer(initiator);
         if (player == null) {
-            return finishStoredReturn(transfer, null);
+            return finishStoredReturn(transfer, null, now);
         }
         deliverStake(transfer, player);
         finishTransfer(transfer);
         logQuietly(() -> tradeText.send(player, "message_pending_return_redirected"));
-        return ReturnOutcome.NOT_WRITTEN;
+        return ReturnWrite.Outcome.NOT_WRITTEN;
     }
 
-    private ReturnOutcome persistReturn(StakeTransfer transfer) {
-        if (pendingReturns == null) {
-            return transfer.expected == null ? ReturnOutcome.NOT_WRITTEN : ReturnOutcome.UNRESOLVED;
-        }
-        boolean retry = transfer.expected != null;
-        if (!retry) {
-            transfer.take();
-            List<ItemStack> stacks = transfer.taken;
-            PendingStakeReturn entry = new PendingStakeReturn();
-            entry.setId(transfer.id());
-            entry.setOwnerUuid(transfer.recipient.toString());
-            entry.setItems(serializeStacks(stacks));
-            entry.setStackCount(stacks.size());
-            entry.setCreatedAt(System.currentTimeMillis());
-            transfer.expected = entry;
-        }
-        PendingStakeReturn expected = transfer.expected;
-        try {
-            if (retry) {
-                PendingStakeReturn existing = pendingReturns.getById(expected.getId());
-                if (existing != null) {
-                    transfer.mayHavePersisted = true;
-                    return sameReturn(existing, expected) ? ReturnOutcome.STORED : ReturnOutcome.UNRESOLVED;
-                }
-                if (transfer.mayHavePersisted || Bukkit.getPlayer(transfer.recipient) != null) {
-                    return localPendingStore || !transfer.mayHavePersisted ? ReturnOutcome.NOT_WRITTEN : ReturnOutcome.UNRESOLVED;
-                }
+    /**
+     * Stores the items as a return, off the server thread unless {@code now} is set. While that takes, the answer is
+     * {@code WRITING}, {@code expected} is set and nothing else gives the items to anybody; the call after
+     * the try has ended takes its result.
+     */
+    private ReturnWrite.Outcome persistReturn(StakeTransfer transfer, boolean now) {
+        if (transfer.write == null) {
+            if (pendingReturns == null) {
+                return transfer.expected == null ? ReturnWrite.Outcome.NOT_WRITTEN : ReturnWrite.Outcome.UNRESOLVED;
             }
-            try {
-                pendingReturns.transaction(() -> {
-                    // Convert escrow in the same transaction. Write first to avoid a SQLite
-                    // read-lock upgrade racing the background writer. A failed insert rolls back both.
-                    if (journal != null && transfer.session.hasBoundStake(transfer.owner)) {
-                        pendingReturns.del(WhereCondition.builder().column("id")
-                                .value(StakeJournal.stakeId(transfer.key())).build());
-                    }
-                    PendingStakeReturn existing = pendingReturns.getById(expected.getId());
-                    transfer.mayHavePersisted = true;
-                    if (existing == null) {
-                        pendingReturns.insert(expected);
-                    }
-                    return null;
-                });
-            } catch (Exception failure) {
-                logQuietly(() -> plugin.getLogger().warn(failure, "Pending return write failed: " + expected.getId()));
-                if (StakeJournal.busy(failure)) {
-                    transfer.mayHavePersisted = false;
-                    return ReturnOutcome.UNRESOLVED;
-                }
+            boolean retry = transfer.expected != null;
+            if (!retry) {
+                transfer.take();
+                PendingStakeReturn entry = new PendingStakeReturn();
+                entry.setId(transfer.id());
+                entry.setOwnerUuid(transfer.recipient.toString());
+                entry.setItems(serializeStacks(transfer.taken));
+                entry.setStackCount(transfer.taken.size());
+                entry.setCreatedAt(System.currentTimeMillis());
+                transfer.expected = entry;
             }
-            PendingStakeReturn stored = pendingReturns.getById(expected.getId());
-            if (stored != null) {
-                return sameReturn(stored, expected) ? ReturnOutcome.STORED : ReturnOutcome.UNRESOLVED;
+            boolean online = Bukkit.getPlayer(transfer.recipient) != null;
+            var write = new ReturnWrite(pendingReturns, transfer.expected,
+                    journal != null && transfer.session.hasBoundStake(transfer.owner)
+                            ? StakeJournal.stakeId(transfer.key()) : null,
+                    retry, transfer.mayHavePersisted, online, localPendingStore,
+                    (text, failure) -> logQuietly(() -> plugin.getLogger().warn(failure, text)));
+            transfer.write = write;
+            if (now) {
+                write.run();
+            } else {
+                returnWrites = returnWrites.handleAsync((ignored, earlier) -> {
+                    write.run();
+                    return (Void) null;
+                }, returnWriter).whenComplete((ignored, brokenOff) -> write.end(brokenOff));
             }
-            return localPendingStore || !transfer.mayHavePersisted ? ReturnOutcome.NOT_WRITTEN : ReturnOutcome.UNRESOLVED;
-        } catch (RuntimeException unreadable) {
-            logQuietly(() -> plugin.getLogger().warn(unreadable, "Pending return readback failed: " + expected.getId()));
-            return ReturnOutcome.UNRESOLVED;
         }
+        ReturnWrite.Outcome outcome = transfer.write.outcome();
+        if (outcome == ReturnWrite.Outcome.WRITING) {
+            return outcome;
+        }
+        boolean nothingTried = outcome == ReturnWrite.Outcome.NOT_WRITTEN && transfer.write.skipped();
+        transfer.mayHavePersisted = transfer.write.mayHavePersisted();
+        transfer.write = null;
+        if (nothingTried && Bukkit.getPlayer(transfer.recipient) == null) {
+            transfer.expected = null; // the recipient left again: this was no refusal, so it is stored after all
+            return ReturnWrite.Outcome.UNRESOLVED;
+        }
+        return outcome;
     }
 
     private void reportStake(StakeTransfer transfer, List<ItemStack> stacks, String outcome, Throwable cause) {
@@ -2163,13 +2210,6 @@ public class TradeService {
                         arg("id", entry.getId()),
                         arg("items", summary))));
         return new IllegalStateException(details, cause);
-    }
-
-    private static boolean sameReturn(PendingStakeReturn stored, PendingStakeReturn expected) {
-        return expected.getId().equals(stored.getId())
-                && expected.getOwnerUuid().equals(stored.getOwnerUuid())
-                && expected.getItems().equals(stored.getItems())
-                && stored.getDeliveryToken() == null;
     }
 
     /**
@@ -2991,7 +3031,7 @@ public class TradeService {
      */
     @Scheduled(period = 20, async = false)
     public void cleanupExpiredTradeWindows() {
-        if (journal != null && !journal.failedRetirements().isEmpty()) {
+        if (journal != null && !journal.failedRetirements().isEmpty() && cleanupNotice.due(Bukkit.getCurrentTick())) {
             retireStakes(journal.failedRetirements());
         }
         cleanupExpiredTradeWindows(nanoTime.getAsLong());

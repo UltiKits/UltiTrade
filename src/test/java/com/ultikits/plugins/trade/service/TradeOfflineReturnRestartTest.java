@@ -217,6 +217,7 @@ class TradeOfflineReturnRestartTest {
         UltiTradeTestHelper.setField(service, "config", config);
         UltiTradeTestHelper.setField(service, "logService", mock(TradeLogService.class));
         UltiTradeTestHelper.setField(service, "pendingReturns", storage);
+        UltiTradeTestHelper.setField(service, "returnWriter", (java.util.concurrent.Executor) Runnable::run);
         UltiTradeTestHelper.setField(service, "localPendingStore", local);
         UltiTradeTestHelper.setField(service, "journal", journal);
         return service;
