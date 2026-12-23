@@ -197,7 +197,7 @@ class TradePendingReturnClaimStateTest {
             var reopened = new SimpleJsonDataOperator<>(directory.toString(), PendingStakeReturn.class);
             new StakeJournal(reopened, identity, Set.of()).pending().join();
             var service = serverWith(reopened);
-            service.deliverPendingReturns(joining());
+            PendingReturnJoins.join(service, joining());
             assertThat(savedFile).filteredOn(java.util.Objects::nonNull).containsExactlyInAnyOrder(
                     named, new ItemStack(Material.DIAMOND, 10), new ItemStack(Material.EMERALD, 1));
             assertThat(reopened.getAll()).isEmpty();
@@ -232,7 +232,7 @@ class TradePendingReturnClaimStateTest {
         var service = serverWith(around(table, "delById", () -> {
             throw new IllegalStateException("delete unavailable");
         }, NOTHING));
-        service.deliverPendingReturns(joining());
+        PendingReturnJoins.join(service, joining());
         assertThat(rows()).singleElement().satisfies(row -> assertThat(row.getStackCount()).isZero());
         List<PendingStakeReturn> automatic = new ArrayList<>();
         service.heldClaims(automatic::add);
@@ -249,7 +249,7 @@ class TradePendingReturnClaimStateTest {
         fillAllBut(player, 0);
         player.getInventory().setItem(0, new ItemStack(Material.DIAMOND, 61));
         var service = server();
-        service.deliverPendingReturns(player);
+        PendingReturnJoins.join(service, player);
         List<PendingStakeReturn> automatic = new ArrayList<>();
         service.heldClaims(automatic::add);
         assertThat(automatic).singleElement().satisfies(row -> assertThat(TradeService.deserializeStacks(
@@ -267,7 +267,7 @@ class TradePendingReturnClaimStateTest {
 
         new StakeJournal(table, dir.resolve("other"), Set.of()).pending().join();
         new StakeJournal(table, identity, Set.of(session)).pending().join();
-        server().deliverPendingReturns(joining());
+        PendingReturnJoins.join(server(), joining());
         assertThat(savedFile).isEmpty();
         assertThat(rows()).singleElement().matches(StakeJournal::active);
 
@@ -278,9 +278,9 @@ class TradePendingReturnClaimStateTest {
         List<PendingStakeReturn> automatic = new ArrayList<>();
         assertThat(restarted.heldClaims(automatic::add)).isEmpty();
         assertThat(automatic).extracting(PendingStakeReturn::getId).containsExactly(StakeJournal.stakeId(id));
-        restarted.deliverPendingReturns(joining());
+        PendingReturnJoins.join(restarted, joining());
         new StakeJournal(table, identity, Set.of()).pending().join();
-        server().deliverPendingReturns(joining());
+        PendingReturnJoins.join(server(), joining());
         assertThat(count(savedFile, Material.DIAMOND)).isEqualTo(3);
         assertThat(rows()).isEmpty();
     }
@@ -464,13 +464,13 @@ class TradePendingReturnClaimStateTest {
     void crashBeforeTheClaim() throws Exception {
         TradeService serverA = serverWith(around(database.openAs(PendingStakeReturn.class), "transaction", CRASH, NOTHING));
         stakeIsPending(server());
-        untilCrash(() -> serverA.deliverPendingReturns(joining()));
+        untilCrash(() -> PendingReturnJoins.join(serverA, joining()));
 
         TradeService restarted = server();
         assertThat(restarted.heldClaims()).isEmpty();
         PlayerMock rejoined = joining();
-        restarted.deliverPendingReturns(rejoined);
-        restarted.deliverPendingReturns(rejoined);
+        PendingReturnJoins.join(restarted, rejoined);
+        PendingReturnJoins.join(restarted, rejoined);
 
         assertThat(count(savedFile, Material.DIAMOND)).isEqualTo(10);
         assertThat(count(savedFile, Material.EMERALD)).isEqualTo(1);
@@ -482,13 +482,13 @@ class TradePendingReturnClaimStateTest {
     void crashAfterTheClaimBeforeTheSave() throws Exception {
         TradeService serverA = serverWith(around(database.openAs(PendingStakeReturn.class), "transaction", NOTHING, CRASH));
         stakeIsPending(server());
-        untilCrash(() -> serverA.deliverPendingReturns(joining()));
+        untilCrash(() -> PendingReturnJoins.join(serverA, joining()));
 
         TradeService restarted = server();
         assertThat(restarted.warnAboutHeldClaims()).as("start-up warning count").isEqualTo(1);
         verify(loggers.get(loggers.size() - 1)).warn(argThat((String line) -> line.contains("1") && line.contains("/trade pending")));
         PlayerMock rejoined = joining();
-        restarted.deliverPendingReturns(rejoined);
+        PendingReturnJoins.join(restarted, rejoined);
 
         assertThat(count(rejoined.getInventory().getContents(), Material.DIAMOND)).as("a held row is never handed over by a join").isZero();
         List<TradeService.HeldClaim> held = restarted.heldClaims();
@@ -505,11 +505,11 @@ class TradePendingReturnClaimStateTest {
     void crashInsideTheSave() throws Exception {
         TradeService serverA = server();
         stakeIsPending(serverA);
-        untilCrash(() -> serverA.deliverPendingReturns(joining(CRASH, NOTHING)));
+        untilCrash(() -> PendingReturnJoins.join(serverA, joining(CRASH, NOTHING)));
 
         assertThat(count(savedFile, Material.DIAMOND)).isZero();
         TradeService restarted = server();
-        restarted.deliverPendingReturns(joining());
+        PendingReturnJoins.join(restarted, joining());
         assertThat(count(savedFile, Material.DIAMOND)).as("not handed over by a join").isZero();
         assertThat(restarted.heldClaims()).hasSize(1);
     }
@@ -520,12 +520,12 @@ class TradePendingReturnClaimStateTest {
         // updateIf call 1 is the claim (inside the transaction), call 2 the confirm.
         TradeService serverA = serverWith(aroundNth(database.openAs(PendingStakeReturn.class), "updateIf", 2, CRASH, NOTHING));
         stakeIsPending(server());
-        untilCrash(() -> serverA.deliverPendingReturns(joining()));
+        untilCrash(() -> PendingReturnJoins.join(serverA, joining()));
 
         assertThat(count(savedFile, Material.DIAMOND)).isEqualTo(10);
         TradeService restarted = server();
         PlayerMock rejoined = joining();
-        restarted.deliverPendingReturns(rejoined);
+        PendingReturnJoins.join(restarted, rejoined);
         assertThat(count(rejoined.getInventory().getContents(), Material.DIAMOND)).as("exactly once").isEqualTo(10);
         assertThat(restarted.heldClaims()).hasSize(1);
     }
@@ -535,13 +535,13 @@ class TradePendingReturnClaimStateTest {
     void crashAfterTheConfirm() throws Exception {
         TradeService serverA = serverWith(aroundNth(database.openAs(PendingStakeReturn.class), "updateIf", 2, NOTHING, CRASH));
         stakeIsPending(server());
-        untilCrash(() -> serverA.deliverPendingReturns(joining()));
+        untilCrash(() -> PendingReturnJoins.join(serverA, joining()));
 
         TradeService restarted = server();
         assertThat(restarted.heldClaims()).isEmpty();
         assertThat(restarted.warnAboutHeldClaims()).isZero();
         PlayerMock rejoined = joining();
-        restarted.deliverPendingReturns(rejoined);
+        PendingReturnJoins.join(restarted, rejoined);
         assertThat(count(rejoined.getInventory().getContents(), Material.DIAMOND)).isEqualTo(10);
         assertThat(rows()).isEmpty();
     }
@@ -554,7 +554,7 @@ class TradePendingReturnClaimStateTest {
         untilCrash(() -> {
             PlayerMock player = joining();
             fillAllBut(player, 0); // the diamonds fit, the emerald does not
-            serverA.deliverPendingReturns(player);
+            PendingReturnJoins.join(serverA, player);
         });
 
         TradeService restarted = server();
@@ -562,7 +562,7 @@ class TradePendingReturnClaimStateTest {
         assertThat(held).hasSize(1);
         assertThat(held.get(0).getItems()).contains("DIAMOND x10").doesNotContain("EMERALD");
         PlayerMock rejoined = joining();
-        restarted.deliverPendingReturns(rejoined);
+        PendingReturnJoins.join(restarted, rejoined);
         assertThat(count(rejoined.getInventory().getContents(), Material.EMERALD)).as("the remainder arrives").isEqualTo(1);
         assertThat(count(rejoined.getInventory().getContents(), Material.DIAMOND)).as("the held part does not").isZero();
     }
@@ -575,7 +575,7 @@ class TradePendingReturnClaimStateTest {
         stakeIsPending(server());
         PlayerMock player = joining();
 
-        serverA.deliverPendingReturns(player);
+        PendingReturnJoins.join(serverA, player);
 
         assertThat(count(player.getInventory().getContents(), Material.DIAMOND)).isEqualTo(10);
         assertThat(rows()).isEmpty();
@@ -592,7 +592,7 @@ class TradePendingReturnClaimStateTest {
         String id = rows().get(0).getId();
         PlayerMock player = joining();
 
-        service.deliverPendingReturns(player);
+        PendingReturnJoins.join(service, player);
 
         assertThat(count(savedFile, Material.DIAMOND)).isEqualTo(10);
         assertThat(rows()).hasSize(1);
@@ -603,7 +603,7 @@ class TradePendingReturnClaimStateTest {
                 argThat((String line) -> line.contains(id) && line.contains("lists no items")
                         && line.contains("later join") && !line.contains("stays held")));
 
-        service.deliverPendingReturns(player);
+        PendingReturnJoins.join(service, player);
         assertThat(rows()).isEmpty();
         assertThat(count(player.getInventory().getContents(), Material.DIAMOND)).isEqualTo(10);
     }
@@ -620,7 +620,7 @@ class TradePendingReturnClaimStateTest {
         table.insert(empty);
         PlayerMock player = joining();
 
-        service.deliverPendingReturns(player);
+        PendingReturnJoins.join(service, player);
 
         assertThat(rows()).hasSize(1);
         assertThat(service.heldClaims()).isEmpty();
@@ -628,7 +628,7 @@ class TradePendingReturnClaimStateTest {
         verify(loggers.get(0)).warn(org.mockito.ArgumentMatchers.any(Throwable.class),
                 argThat((String line) -> line.contains(empty.getId()) && line.contains("lists no items")
                         && line.contains("later join") && !line.contains("received") && !line.contains("held")));
-        service.deliverPendingReturns(player);
+        PendingReturnJoins.join(service, player);
         assertThat(rows()).isEmpty();
     }
 
@@ -640,7 +640,7 @@ class TradePendingReturnClaimStateTest {
         }, NOTHING));
         stakeIsPending(service);
 
-        service.deliverPendingReturns(joining());
+        PendingReturnJoins.join(service, joining());
 
         assertThat(service.heldClaims()).hasSize(1);
         assertThat(count(savedFile, Material.DIAMOND)).isEqualTo(10);
@@ -751,7 +751,7 @@ class TradePendingReturnClaimStateTest {
             org.mockito.Mockito.when(serverA.getConfig().getServerName()).thenReturn(serverName);
         }
         stakeIsPending(server());
-        untilCrash(() -> serverA.deliverPendingReturns(joining()));
+        untilCrash(() -> PendingReturnJoins.join(serverA, joining()));
         return server().heldClaims().get(0).getId();
     }
 
@@ -765,8 +765,8 @@ class TradePendingReturnClaimStateTest {
 
         assertThat(restarted.heldClaims()).isEmpty();
         PlayerMock rejoined = joining();
-        restarted.deliverPendingReturns(rejoined);
-        restarted.deliverPendingReturns(rejoined);
+        PendingReturnJoins.join(restarted, rejoined);
+        PendingReturnJoins.join(restarted, rejoined);
         assertThat(count(rejoined.getInventory().getContents(), Material.DIAMOND)).isEqualTo(10);
         assertThat(count(rejoined.getInventory().getContents(), Material.EMERALD)).isEqualTo(1);
         assertThat(rows()).isEmpty();
@@ -783,7 +783,7 @@ class TradePendingReturnClaimStateTest {
         assertThat(rows()).isEmpty();
         verify(loggers.get(loggers.size() - 1)).warn(argThat((String line) -> line.contains(id) && line.contains("DIAMOND x10")));
         PlayerMock rejoined = joining();
-        restarted.deliverPendingReturns(rejoined);
+        PendingReturnJoins.join(restarted, rejoined);
         assertThat(count(rejoined.getInventory().getContents(), Material.DIAMOND)).isZero();
     }
 
@@ -813,7 +813,7 @@ class TradePendingReturnClaimStateTest {
             assertThat(operatorServer.redeliverHeld(heldId[0])).isEqualTo(TradeService.HeldResolution.DONE);
         });
 
-        serverA.deliverPendingReturns(player);
+        PendingReturnJoins.join(serverA, player);
 
         assertThat(rows()).as("the released row is still there for the operator's redelivery").hasSize(1);
         assertThat(rows().get(0).getId()).isEqualTo(heldId[0]);
@@ -845,12 +845,12 @@ class TradePendingReturnClaimStateTest {
         // A second held entry for the same player.
         TradeService serverB = serverWith(around(database.openAs(PendingStakeReturn.class), "transaction", NOTHING, CRASH));
         stakeIsPending(server());
-        untilCrash(() -> serverB.deliverPendingReturns(joining()));
+        untilCrash(() -> PendingReturnJoins.join(serverB, joining()));
         TradeService restarted = server();
         assertThat(restarted.heldClaims()).hasSize(2);
         PlayerMock rejoined = joining();
 
-        restarted.deliverPendingReturns(rejoined);
+        PendingReturnJoins.join(restarted, rejoined);
 
         List<String> told = messages(rejoined);
         assertThat(told).filteredOn(m -> m.contains("administrator")).as("one message, whatever the count").hasSize(1);
@@ -864,7 +864,7 @@ class TradePendingReturnClaimStateTest {
         stakeIsPending(serverA);
         PlayerMock player = joining();
 
-        serverA.deliverPendingReturns(player);
+        PendingReturnJoins.join(serverA, player);
 
         assertThat(messages(player)).noneMatch(m -> m.contains("administrator"));
     }

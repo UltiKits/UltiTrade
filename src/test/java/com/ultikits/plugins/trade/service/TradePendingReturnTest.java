@@ -404,8 +404,8 @@ class TradePendingReturnTest {
         assertThat(count(present, Material.DIAMOND)).isZero();
         assertThat(savedStacksOf(away)).containsExactlyInAnyOrder(new ItemStack(Material.DIAMOND, 10), namedSword());
         assertThat(store.rowsOf(present.getUniqueId())).isEmpty();
-        service.deliverPendingReturns(saving(away));
-        service.deliverPendingReturns(saving(away));
+        PendingReturnJoins.join(service, saving(away));
+        PendingReturnJoins.join(service, saving(away));
         assertThat(count(away, Material.DIAMOND)).isEqualTo(10);
         assertThat(away.getInventory().getItem(away.getInventory().first(Material.DIAMOND_SWORD))).isEqualTo(namedSword());
         assertThat(store.rows).isEmpty();
@@ -477,17 +477,21 @@ class TradePendingReturnTest {
         TradeListener listener = new TradeListener();
         UltiTradeTestHelper.setField(listener, "tradeService", restarted);
         listener.onPlayerJoin(new PlayerJoinEvent(joined, "joined"));
+        PendingReturnJoins.finish(restarted, joined);
         assertThat(count(joined, Material.EMERALD)).isEqualTo(4);
         assertThat(count(joined, Material.DIAMOND)).isZero();
         assertThat(joined.nextMessage()).isEqualTo(org.bukkit.ChatColor.GREEN + ("en".equals(language)
                 ? "Items kept for you from a cancelled trade have been returned to you."
                 : "已取消交易中为你保留的物品已发还给你。"));
         listener.onPlayerJoin(new PlayerJoinEvent(joined, "joined again"));
+        PendingReturnJoins.finish(restarted, joined);
         listener.onPlayerJoin(new PlayerJoinEvent(saving(away), "partner joined"));
+        PendingReturnJoins.finish(restarted, saving(away));
         assertThat(count(joined, Material.DIAMOND)).isZero();
         assertThat(count(away, Material.DIAMOND)).isEqualTo(10);
         assertThat(away.getInventory().getItem(away.getInventory().first(Material.DIAMOND_SWORD))).isEqualTo(namedSword());
         listener.onPlayerJoin(new PlayerJoinEvent(saving(away), "partner joined again"));
+        PendingReturnJoins.finish(restarted, saving(away));
         assertThat(count(away, Material.DIAMOND)).isEqualTo(10);
         assertThat(joined.nextMessage()).isNull();
         if (reopened instanceof com.ultikits.ultitools.interfaces.Cached) {
@@ -555,8 +559,8 @@ class TradePendingReturnTest {
         server.getScheduler().performTicks(20);
         service.cleanupExpiredTradeWindows(expiry + TimeUnit.SECONDS.toNanos(30));
         PlayerMock joined = saving(away);
-        service.deliverPendingReturns(joined);
-        service.deliverPendingReturns(joined);
+        PendingReturnJoins.join(service, joined);
+        PendingReturnJoins.join(service, joined);
         service.shutdown();
 
         assertThat(count(present, Material.EMERALD)).isEqualTo(4);
@@ -603,11 +607,11 @@ class TradePendingReturnTest {
         store.unreadable = false;
         PlayerMock joined = saving(away);
         server.addPlayer(joined);
-        service.deliverPendingReturns(joined);
+        PendingReturnJoins.join(service, joined);
         assertThat(count(joined, Material.DIAMOND)).isZero();
         server.getScheduler().performTicks(20);
         service.cleanupExpiredTradeWindows();
-        service.deliverPendingReturns(joined);
+        PendingReturnJoins.join(service, joined);
         service.shutdown();
 
         assertThat(store.attemptedOwners).containsExactly(away.getUniqueId().toString());
@@ -634,7 +638,7 @@ class TradePendingReturnTest {
         store.insert(unrelated);
         PlayerMock joined = saving(away);
         server.addPlayer(joined);
-        service.deliverPendingReturns(joined);
+        PendingReturnJoins.join(service, joined);
 
         assertThat(count(joined, Material.IRON_INGOT)).isEqualTo(2);
         assertThat(count(joined, Material.DIAMOND)).isZero();
@@ -643,6 +647,7 @@ class TradePendingReturnTest {
         assertThat(store.rows).hasSize(1);
         server.getScheduler().performTicks(20);
         service.cleanupExpiredTradeWindows();
+        PendingReturnJoins.finish(service, joined);
         service.shutdown();
 
         assertThat(count(joined, Material.DIAMOND)).isEqualTo(10);
@@ -779,8 +784,8 @@ class TradePendingReturnTest {
         if (!online) {
             assertThat(savedStacksOf(present)).containsExactlyInAnyOrder(new ItemStack(Material.EMERALD, 4),
                     new ItemStack(Material.DIAMOND, 10), namedSword());
-            service.deliverPendingReturns(saving(present));
-            service.deliverPendingReturns(saving(present));
+            PendingReturnJoins.join(service, saving(present));
+            PendingReturnJoins.join(service, saving(present));
         }
         assertThat(count(present, Material.DIAMOND)).isEqualTo(10);
         assertThat(present.getInventory().getItem(present.getInventory().first(Material.DIAMOND_SWORD))).isEqualTo(namedSword());
@@ -905,7 +910,7 @@ class TradePendingReturnTest {
         server.addPlayer(away);
         PlayerMock joined = saving(away);
 
-        service.deliverPendingReturns(joined);
+        PendingReturnJoins.join(service, joined);
 
         assertThat(count(joined, Material.DIAMOND)).isEqualTo(10);
         ItemStack sword = joined.getInventory().getItem(joined.getInventory().first(Material.DIAMOND_SWORD));
@@ -914,7 +919,7 @@ class TradePendingReturnTest {
                 .as("the list, as the next join reads it, is empty").isZero();
         assertThat(away.nextMessage()).contains("returned to you");
 
-        service.deliverPendingReturns(joined);
+        PendingReturnJoins.join(service, joined);
 
         assertThat(count(joined, Material.DIAMOND)).as("a second join delivers nothing").isEqualTo(10);
         assertThat(joined.getInventory().all(Material.DIAMOND_SWORD)).hasSize(1);
@@ -931,6 +936,7 @@ class TradePendingReturnTest {
         UltiTradeTestHelper.setField(listener, "tradeService", service);
 
         listener.onPlayerJoin(new PlayerJoinEvent(joined, "joined"));
+        PendingReturnJoins.finish(service, joined);
 
         assertThat(count(joined, Material.DIAMOND)).isEqualTo(10);
         assertThat(countListed(Material.DIAMOND)).isZero();
@@ -944,7 +950,7 @@ class TradePendingReturnTest {
         fillAllBut(away);
         PlayerMock joined = saving(away);
 
-        service.deliverPendingReturns(joined);
+        PendingReturnJoins.join(service, joined);
 
         assertThat(droppedInWorld(Material.DIAMOND)).as("nothing is dropped").isZero();
         assertThat(countListed(Material.DIAMOND)).as("the diamonds are still listed").isEqualTo(10);
@@ -961,7 +967,7 @@ class TradePendingReturnTest {
         away.getInventory().setItem(5, new ItemStack(Material.DIAMOND, 60));
         PlayerMock joined = saving(away);
 
-        service.deliverPendingReturns(joined);
+        PendingReturnJoins.join(service, joined);
 
         assertThat(count(joined, Material.DIAMOND)).as("4 diamonds topped the stack up to 64").isEqualTo(64);
         assertThat(droppedInWorld(Material.DIAMOND)).as("nothing is dropped").isZero();
@@ -974,11 +980,11 @@ class TradePendingReturnTest {
         for (int i = 9; i < 20; i++) {
             joined.getInventory().setItem(i, null);
         }
-        service.deliverPendingReturns(joined);
+        PendingReturnJoins.join(service, joined);
 
         assertThat(count(joined, Material.DIAMOND)).as("the rest arrived, once").isEqualTo(70);
         assertThat(joined.getInventory().all(Material.DIAMOND_SWORD)).hasSize(1);
-        service.deliverPendingReturns(joined);
+        PendingReturnJoins.join(service, joined);
         assertThat(count(joined, Material.DIAMOND)).as("a further join hands nothing over again").isEqualTo(70);
         assertThat(store.rowsOf(away.getUniqueId())).isEmpty();
     }
@@ -1028,7 +1034,7 @@ class TradePendingReturnTest {
                 () -> { });
 
         try {
-            service.deliverPendingReturns(joined);
+            PendingReturnJoins.join(service, joined);
         } catch (SimulatedCrash expected) {
             // the process died here
         }
@@ -1046,8 +1052,8 @@ class TradePendingReturnTest {
         restarted.getInventory().remove(Material.DIRT); // room for the rest
         PlayerMock rejoined = saving(restarted);
 
-        service.deliverPendingReturns(rejoined);
-        service.deliverPendingReturns(rejoined);
+        PendingReturnJoins.join(service, rejoined);
+        PendingReturnJoins.join(service, rejoined);
 
         int expectedDiamonds = point.equals("before-save") ? 0 : 10; // held and not in the file: the operator decides
         assertThat(count(rejoined, Material.DIAMOND)).as("never more than the stake").isEqualTo(expectedDiamonds);
@@ -1067,7 +1073,7 @@ class TradePendingReturnTest {
         PlayerMock joined = saving(away);
         store.failUpdate = true;
 
-        service.deliverPendingReturns(joined);
+        PendingReturnJoins.join(service, joined);
 
         assertThat(count(joined, Material.DIAMOND)).as("nothing handed over while the entry cannot be marked; the player's own 5 stay").isEqualTo(5);
         assertThat(countListed(Material.DIAMOND)).isEqualTo(10);
@@ -1076,8 +1082,8 @@ class TradePendingReturnTest {
                 .contains("could not be handed over right now").doesNotContain("did not fit");
 
         store.failUpdate = false;
-        service.deliverPendingReturns(joined);
-        service.deliverPendingReturns(joined);
+        PendingReturnJoins.join(service, joined);
+        PendingReturnJoins.join(service, joined);
 
         assertThat(count(joined, Material.DIAMOND)).as("delivered exactly once").isEqualTo(15);
     }
@@ -1093,14 +1099,14 @@ class TradePendingReturnTest {
         // after the join has read it and before the join's first write to it.
         store.beforeUpdate = () -> store.rows.clear();
 
-        service.deliverPendingReturns(joined);
+        PendingReturnJoins.join(service, joined);
 
         assertThat(count(joined, Material.DIAMOND)).as("nothing is handed over for an entry the list no longer holds; the player's own 5 stay").isEqualTo(5);
         assertThat(joined.getInventory().all(Material.DIAMOND_SWORD)).as("nor the sword").isEmpty();
         verify(logger).warn(argThat((String s) -> s.contains("Away") && s.contains("nothing from it was handed over")));
 
         store.beforeUpdate = () -> { };
-        service.deliverPendingReturns(joined);
+        PendingReturnJoins.join(service, joined);
 
         assertThat(count(joined, Material.DIAMOND)).as("a later join finds nothing to deliver").isEqualTo(5);
     }
@@ -1118,14 +1124,14 @@ class TradePendingReturnTest {
             }
         };
 
-        service.deliverPendingReturns(joined);
+        PendingReturnJoins.join(service, joined);
 
         assertThat(count(joined, Material.DIAMOND)).isEqualTo(10);
         assertThat(service.heldClaims()).as("the claimed entry stays, held").hasSize(1);
         verify(logger).warn(any(Throwable.class), argThat((String s) -> s.contains("Away")));
 
         store.beforeUpdate = () -> { };
-        service.deliverPendingReturns(joined);
+        PendingReturnJoins.join(service, joined);
 
         assertThat(count(joined, Material.DIAMOND)).as("not handed over twice").isEqualTo(10);
         assertThat(joined.getInventory().all(Material.DIAMOND_SWORD)).hasSize(1);
@@ -1161,8 +1167,8 @@ class TradePendingReturnTest {
         server.addPlayer(away);
         PlayerMock joined = saving(away);
 
-        service.deliverPendingReturns(joined);
-        service.deliverPendingReturns(joined);
+        PendingReturnJoins.join(service, joined);
+        PendingReturnJoins.join(service, joined);
 
         assertThat(count(joined, Material.DIAMOND)).as("the earlier build already handed these over").isZero();
         assertThat(joined.getInventory().all(Material.DIAMOND_SWORD)).isEmpty();
@@ -1178,8 +1184,8 @@ class TradePendingReturnTest {
         server.addPlayer(away);
         PlayerMock joined = saving(away);
 
-        service.deliverPendingReturns(joined);
-        service.deliverPendingReturns(joined);
+        PendingReturnJoins.join(service, joined);
+        PendingReturnJoins.join(service, joined);
 
         assertThat(count(joined, Material.DIAMOND)).as("the diamonds were handed over by the earlier build").isZero();
         assertThat(joined.getInventory().all(Material.DIAMOND_SWORD)).as("the sword, once").hasSize(1);
@@ -1193,8 +1199,8 @@ class TradePendingReturnTest {
         server.addPlayer(away);
         PlayerMock joined = saving(away);
 
-        service.deliverPendingReturns(joined);
-        service.deliverPendingReturns(joined);
+        PendingReturnJoins.join(service, joined);
+        PendingReturnJoins.join(service, joined);
 
         assertThat(count(joined, Material.DIAMOND)).isEqualTo(10);
         assertThat(joined.getInventory().all(Material.DIAMOND_SWORD)).hasSize(1);
@@ -1212,10 +1218,10 @@ class TradePendingReturnTest {
         server.addPlayer(away);
         PlayerMock joined = saving(away);
 
-        service.deliverPendingReturns(joined);
+        PendingReturnJoins.join(service, joined);
 
         assertThat(count(joined, Material.DIAMOND)).isEqualTo(10);
-        service.deliverPendingReturns(joined);
+        PendingReturnJoins.join(service, joined);
         assertThat(store.rowsOf(away.getUniqueId())).as("only the unreadable entry remains").containsExactly(broken);
         verify(logger, org.mockito.Mockito.atLeastOnce()).error(any(Throwable.class), argThat((String s) -> s.contains(broken.getId())));
     }

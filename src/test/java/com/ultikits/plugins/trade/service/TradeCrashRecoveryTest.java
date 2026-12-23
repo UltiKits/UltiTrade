@@ -64,9 +64,9 @@ class TradeCrashRecoveryTest {
         var returning = new PlayerMock(server, owner.getName(), owner.getUniqueId()) {
             @Override public void saveData() { }
         };
-        restarted.deliverPendingReturns(returning);
+        PendingReturnJoins.join(restarted, returning);
         assertThat(returning.getInventory().getContents()).filteredOn(Objects::nonNull).containsExactly(offer);
-        restarted.deliverPendingReturns(returning);
+        PendingReturnJoins.join(restarted, returning);
         assertThat(returning.getInventory().getContents()).filteredOn(Objects::nonNull).containsExactly(offer);
     }
 }
