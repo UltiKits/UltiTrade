@@ -1945,6 +1945,8 @@ public class TradeService {
                     break;
                 }
                 if (saved == null) {
+                    plugin.getLogger().warn("Stake cleanup is waiting for the database, for up to "
+                            + stakeCleanupLimit.toSeconds() + " seconds. Do not kill the server meanwhile.");
                     saved = saveReturnedItems();
                 }
                 if (!running) {
@@ -1972,6 +1974,8 @@ public class TradeService {
                             + "there.");
         } else if (failure != null) {
             plugin.getLogger().error(failure, "Stake cleanup incomplete at shutdown. Check returns before restart.");
+        } else if (saved != null) {
+            plugin.getLogger().info("Stake cleanup finished. The returned items will not be handed out again.");
         } else {
             cleanupNotice.succeeded(plugin.getLogger());
         }

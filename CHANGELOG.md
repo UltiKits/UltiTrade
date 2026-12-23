@@ -33,10 +33,11 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   等交易结束或重生后再发。读完之前玩家离开或服务器停止，物品仍保留到下次进服。
 - When the database cannot be reached while the server stops with a trade open, removing the saved copies of the
   returned items is now tried again for up to 30 seconds. It was tried once, and the players received the items a second
-  time after the restart. If it still fails, the console names the rows to delete before the next start.
+  time after the restart. The console says when the stop starts to wait and when the copies are removed. If it still
+  fails, the console names the rows to delete before the next start.
   ([#140](https://github.com/UltiKits/UltiTrade/issues/140))
   带着进行中的交易停服时若连不上数据库，现在会在最多 30 秒内反复重试删除已退还物品的副本。此前只尝试一次，失败后玩家会在重启后再次收到这些物品。
-  若仍然失败，控制台会列出下次启动前需要删除的行。
+  开始等待和清理完成时，控制台各有一行说明；若仍然失败，会列出下次启动前需要删除的行。
 - Cancelling a trade while a player who staked items is offline no longer freezes the server when the database is locked
   or slow. The items are saved in the background and stay with the module until the result is known. A stop waits up to
   30 seconds for a save that is still running. ([#143](https://github.com/UltiKits/UltiTrade/issues/143))

@@ -70,6 +70,8 @@ class TradeStopWithoutDatabaseTest {
     private volatile boolean answersLost;
     private volatile CountDownLatch stalled;
     private volatile String unsavable = "";
+    /** What the stop told the console about its wait, by level. */
+    private final List<String> notes = Collections.synchronizedList(new ArrayList<>());
 
     private PluginManager manager;
     private UltiToolsPlugin module;
@@ -87,6 +89,9 @@ class TradeStopWithoutDatabaseTest {
 
         assertThat(stop(server)).isEmpty();
 
+        assertThat(notes).hasSize(2);
+        assertThat(notes.get(0)).startsWith("WARNING").contains("up to 30 seconds", "Do not kill the server");
+        assertThat(notes.get(1)).startsWith("INFO").contains("Stake cleanup finished");
         assertThat(rowsAfterRestart()).isEmpty();
         assertItemsReturnedOnce();
     }
@@ -146,6 +151,7 @@ class TradeStopWithoutDatabaseTest {
             List<String> errors = stop(server);
 
             assertThat(events).containsExactly("saved Owner 3", "saved Partner 0", "saved world 0");
+            assertThat(notes).singleElement().asString().startsWith("WARNING").contains("up to 3 seconds");
             assertThat(errors).filteredOn(line -> line.contains("Stake cleanup")).singleElement()
                     .satisfies(line -> assertThat(line).contains(ownerRow, partnerRow));
         } finally {
@@ -160,6 +166,7 @@ class TradeStopWithoutDatabaseTest {
         assertThat(stop(server)).isEmpty();
 
         assertThat(events).containsOnly("committed");
+        assertThat(notes).isEmpty();
         assertThat(rowsAfterRestart()).isEmpty();
     }
 
@@ -304,6 +311,8 @@ class TradeStopWithoutDatabaseTest {
             public void publish(LogRecord line) {
                 if (line.getLevel() == Level.SEVERE) {
                     errors.add(line.getMessage());
+                } else if (line.getMessage().contains("Stake cleanup")) {
+                    notes.add(line.getLevel() + " " + line.getMessage());
                 }
             }
 
@@ -324,7 +333,6 @@ class TradeStopWithoutDatabaseTest {
         } finally {
             logger.removeHandler(handler);
         }
-        errors.removeIf(line -> line.contains("Could not retire trade stakes")); // the first attempt, before the retries
         return errors;
     }
 
