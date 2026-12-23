@@ -7,8 +7,52 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [4.0.0] - 2026-12-24
 
+### Upgrade notes
+
+- Finish all trades, stop every server that shares the database, and back up the database together with the player data.
+  Then update UltiTools-API to 7.8.0 and UltiTrade on all of them before starting any. A server still on 3.0.0 can hand
+  out items that are part of an open trade on a newer server.
+  请先结束所有交易，停止共用数据库的全部服务器，并同时备份数据库和玩家数据；然后在每台服务器上更新 UltiTools-API 到 7.8.0
+  和 UltiTrade，再启动。仍在使用 3.0.0 的服务器可能把新版服务器上进行中交易的物品发出去。
+- If you already use MySQL, also back up `trade_logs` and run
+  [docs/mysql-trade-log.sql](docs/mysql-trade-log.sql) once while the servers are stopped; running it again is harmless.
+  Without it, a trade whose item summary for one player exceeds 65,535 bytes still completes but is missing from the
+  trade log and the statistics, or its summary is cut off if MySQL is not in strict mode. New installations, SQLite and
+  JSON need nothing ([#116](https://github.com/UltiKits/UltiTrade/issues/116)).
+  已在使用 MySQL 的，请在停服期间另外备份 `trade_logs`，并执行一次 [docs/mysql-trade-log.sql](docs/mysql-trade-log.sql)，
+  重复执行无害。不执行时，单个玩家的物品摘要超过 65,535 字节的交易仍会完成，但不会写入交易日志和统计；MySQL 未启用严格模式时，
+  存下的是被截断的摘要。新安装以及 SQLite、JSON 存储无需处理。
+- Each server now has an ID in `plugins/UltiTools/UltiTrade/server-id`. Back it up with the server and never copy it to
+  another one: without it, items from a trade cut short by a crash are not returned automatically.
+  每台服务器现在有自己的标识文件 `plugins/UltiTools/UltiTrade/server-id`。请随服务器一起备份，不要复制到其他服务器；
+  缺少该文件时，因崩溃中断的交易物品不会自动退还。
+- To go back to 3.0.0, finish all trades and stop the servers normally first. After a crash, start 4.0.0 once more and
+  let it recover the items before you change the JAR.
+  如需换回 3.0.0，请先结束所有交易并正常停服。如果发生过崩溃，请先再启动一次 4.0.0，等它找回物品后再更换 JAR。
+
 ### Changed
 
+- Items offered in a trade are now saved while the trade is open. After a server crash, players get them back when they
+  next join, and `/trade pending list` shows them. Confirming waits for the save, and a trade whose items cannot be
+  saved is cancelled and the items are returned. A crash at the very moment items change hands can still duplicate them
+  or bring back the previous offer; after a crash during
+  payment, check the held items by hand. If the database is unavailable when the server stops, the module keeps trying for up
+  to 30 seconds to remove the saved copies of returned items, then names the rows to delete before the next start.
+  ([#104](https://github.com/UltiKits/UltiTrade/issues/104),
+  [#140](https://github.com/UltiKits/UltiTrade/issues/140))
+  交易进行中放入的物品现在会随时保存。服务器崩溃后，玩家下次进服时可以取回，`/trade pending list` 也会列出。
+  保存完成前不能确认；物品无法保存时，交易会取消并退回物品。恰好在物品转手时崩溃，仍可能多出一份物品，或退回的是上一次的报价；
+  付款过程中崩溃的，请人工核对暂扣物品。停服时若数据库不可用，模块会在最多 30 秒内反复尝试删除已退还物品的副本，仍失败则列出下次启动前要删除的行。
+- A player who dies during a trade now drops the items they offered when `keepInventory` is off; before, the items were
+  returned to them. The other player gets their own items back
+  ([#114](https://github.com/UltiKits/UltiTrade/issues/114)).
+  交易中死亡且 `keepInventory` 关闭时，死者放入的物品现在会随死亡掉落，此前会退还给死者；对方取回自己的物品。
+- The trade window now shows the tax and what you will receive, and the review shows the same amount as the settlement
+  ([#124](https://github.com/UltiKits/UltiTrade/issues/124), [#133](https://github.com/UltiKits/UltiTrade/issues/133)).
+  交易窗口现在显示税额和实际到手的数额，复核窗显示的数额与结算一致。
+- When a death ends a trade, both players and the trade log are told who died
+  ([#125](https://github.com/UltiKits/UltiTrade/issues/125)).
+  因死亡结束交易时，双方和交易日志都会写明是谁死亡。
 - UltiTrade now requires UltiTools-API 7.8.0 or later (`api-version: 780`). Update UltiTools before installing this
   version. On an older framework the module does not start.
   UltiTrade 现在需要 UltiTools-API 7.8.0 或更高版本（`api-version: 780`）。安装此版本前请先更新 UltiTools；在更旧的框架上本模块不会启动。
@@ -31,13 +75,6 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   first, the items stay saved for the next join. ([#106](https://github.com/UltiKits/UltiTrade/issues/106))
   有待退物品的玩家进服时不再卡住服务器。旧格式的物品改在后台读取，读完立即发给玩家；届时玩家正在交易或已死亡的，
   等交易结束或重生后再发。读完之前玩家离开或服务器停止，物品仍保留到下次进服。
-- When the database cannot be reached while the server stops with a trade open, removing the saved copies of the
-  returned items is now tried again for up to 30 seconds. It was tried once, and the players received the items a second
-  time after the restart. The console says when the stop starts to wait and when the copies are removed. If it still
-  fails, the console names the rows to delete before the next start.
-  ([#140](https://github.com/UltiKits/UltiTrade/issues/140))
-  带着进行中的交易停服时若连不上数据库，现在会在最多 30 秒内反复重试删除已退还物品的副本。此前只尝试一次，失败后玩家会在重启后再次收到这些物品。
-  开始等待和清理完成时，控制台各有一行说明；若仍然失败，会列出下次启动前需要删除的行。
 - Cancelling a trade while a player who staked items is offline no longer freezes the server when the database is locked
   or slow. The items are saved in the background and stay with the module until the result is known. A stop waits up to
   30 seconds for a save that is still running. ([#143](https://github.com/UltiKits/UltiTrade/issues/143))
@@ -46,12 +83,6 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   checks in the background whether the database takes writes and hands the items over once it does. The player is told
   to wait and does not have to rejoin. ([#145](https://github.com/UltiKits/UltiTrade/issues/145))
   有待退物品的玩家在数据库被锁时进服，不再卡住服务器。本模块先在后台确认数据库能写入，之后再发还物品；玩家会收到等待提示，无需重新进服。
-- While the database keeps refusing the clean-up of returned stakes or the recovery after a restart, the retries now slow
-  down, from every second to every 16 seconds and from every 5 to every 80 seconds. The console shows the stack trace
-  once, one line for each further failure and one line when it succeeds. The clean-up used to log a stack trace every
-  second. These lines now name the row to be cleaned up; the ID used to lack its `stake_` prefix. ([#142](https://github.com/UltiKits/UltiTrade/issues/142))
-  数据库持续拒绝清理已退还的物品记录，或重启后的恢复持续失败时，重试间隔现在会逐渐拉长：清理从 1 秒到 16 秒，恢复从 5 秒到 80 秒。
-  控制台只在首次失败时输出完整堆栈，之后每次失败一行，成功时一行；此前清理失败会每秒输出一次堆栈。日志现在写出待清理行的完整 ID，此前缺少 `stake_` 前缀。
 - When storage fails during `/trade pending redeliver`, `/trade pending void` or a trade-settings change, the messages no
   longer say that nothing was changed. On UltiTools-API 7.8.0, MySQL reads time out after 30 seconds by default, and MySQL
   may still store the change afterwards. Check `/trade pending list` before trying again or replacing items.
@@ -60,6 +91,24 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - On UltiTools-API 7.8.0's SQLite storage, saving or removing a staked-item return is retried when another write
   commits first. Without the retry, the module could treat such a return as not saved.
   在 UltiTools-API 7.8.0 的 SQLite 存储上，保存或移除待返还物品时若有其他写入抢先提交，现在会重试；否则模块可能把该条返还当作未保存。
+- With a trade tax of 100%, trades no longer fail when the economy plugin refuses a deposit of zero
+  ([#112](https://github.com/UltiKits/UltiTrade/issues/112)).
+  交易税为 100% 时，经济插件拒绝存入 0 元不再导致交易失败。
+- The Confirm button no longer turns green before it can be used, and players are told when the amount form cannot be
+  shown or times out ([#129](https://github.com/UltiKits/UltiTrade/issues/129)).
+  确认按钮不再在可用之前变绿；数额输入框无法显示或超时时会提示玩家。
+- On MySQL in strict mode, trades with emoji in item names, lore or the cancellation reason are now logged and counted.
+  A reason with emoji is stored encoded and starts with `ultitrade:b64:`, which matters only if you read `trade_logs`
+  with other tools ([#118](https://github.com/UltiKits/UltiTrade/issues/118),
+  [#120](https://github.com/UltiKits/UltiTrade/issues/120)).
+  MySQL 严格模式下，物品名、描述或取消原因含表情符号的交易现在会写入日志并计入统计。含表情符号的取消原因以编码形式保存，
+  以 `ultitrade:b64:` 开头，只有用其他工具读取 `trade_logs` 时才需要留意。
+- Expired trade logs are now removed shortly after start-up as well, so servers that restart often no longer keep them
+  forever ([#113](https://github.com/UltiKits/UltiTrade/issues/113)).
+  过期的交易日志现在启动后不久也会清理，经常重启的服务器不再一直保留它们。
+- Warnings about old message settings now name the right file and key
+  ([#115](https://github.com/UltiKits/UltiTrade/issues/115)).
+  旧文案设置的警告现在会给出正确的文件和键名。
 - UltiTrade no longer triggers the framework's start-up warning about `@Autowired` on a constructor.
   启动时不再触发框架关于构造方法上 `@Autowired` 的警告。
 - Starting on Paper 26.x no longer logs `UltiTrade could not parse the running versions` (UltiKits/UltiTrade#138).
