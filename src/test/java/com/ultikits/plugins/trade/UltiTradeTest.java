@@ -55,6 +55,24 @@ class UltiTradeTest {
         verify(logger).info("UltiTrade 已启用！");
     }
 
+    @Test
+    @DisplayName("a start on Paper 26.x logs no warning about the running versions (UltiKits/UltiTrade#138)")
+    void startsOnPaper26WithoutAWarning() {
+        doReturn("26.3.build.258-stable").when(org.bukkit.Bukkit.getServer()).getBukkitVersion();
+        UltiTrade plugin = mock(UltiTrade.class);
+        PluginLogger logger = mock(PluginLogger.class);
+        when(plugin.getLogger()).thenReturn(logger);
+        when(plugin.getBeanRegistry()).thenReturn(mock(SimpleContainer.class));
+        com.ultikits.plugins.trade.i18n.CatalogueText.install(plugin, "en");
+        when(plugin.registerSelf()).thenCallRealMethod();
+
+        assertThat(plugin.registerSelf()).isTrue();
+
+        verify(logger).info("UltiTrade enabled!");
+        verify(logger, never()).warn(anyString());
+        verify(logger, never()).error(anyString());
+    }
+
     @Nested
     @DisplayName("Lifecycle hooks (UltiKits/UltiTrade#15)")
     class LifecycleHooks {

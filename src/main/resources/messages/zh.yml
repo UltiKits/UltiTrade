@@ -1,7 +1,5 @@
 trade.trade.enabled: "UltiTrade 已启用！"
 trade.trade.disabled: "UltiTrade 已禁用！"
-trade.startup.framework_too_old: "在 Minecraft 1.21 以下版本上，UltiTrade 需要 UltiTools 6.4.0 或更高版本（服务器：<server>，UltiTools：<framework>）。请更新 UltiTools。"
-trade.startup.version_unknown: "UltiTrade 无法解析当前版本（服务器：<server>，UltiTools：<framework>）；将跳过兼容性检查并继续启动。"
 trade.request.timeout: "<red>交易请求已超时！"
 trade.message.request_sent: "<green>已向 <white><player> <green>发送交易请求！"
 trade.message.request_received: "<yellow><player> <white>请求与你交易！输入 /trade accept 接受"

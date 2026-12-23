@@ -1,7 +1,5 @@
 trade.trade.enabled: "UltiTrade enabled!"
 trade.trade.disabled: "UltiTrade disabled!"
-trade.startup.framework_too_old: "UltiTrade needs UltiTools 6.4.0 or later on Minecraft versions below 1.21 (server: <server>, UltiTools: <framework>). Please update UltiTools."
-trade.startup.version_unknown: "UltiTrade could not parse the running versions (server: <server>, UltiTools: <framework>); continuing without the compatibility check."
 trade.request.timeout: "<red>Trading request has timed out!"
 trade.message.request_sent: "<green>Trade request sent to <white><player><green>!"
 trade.message.request_received: "<yellow><player> <white>wants to trade with you! Type /trade accept to accept"

@@ -52,13 +52,13 @@ The table keeps the old text for reference. Do not copy these retired keys:
 - `trade.log.success_particle_missing`, `trade.log.fail_particle_missing`: effects use the target
   platform's native particles rather than compatibility aliases.
 - `trade.log.cleanup_not_scheduled`: the framework owns the cleanup task and cancels it on unload.
+- `trade.startup.framework_too_old`, `trade.startup.version_unknown`: removed after 3.0.0 with the module's own
+  version check. The framework refuses a module whose `api-version` it does not meet.
 
 | New key | Placeholders | Old Chinese | Old English |
 | --- | --- | --- | --- |
 | `trade.trade.enabled` | — | `UltiTrade 已启用！` | `UltiTrade enabled!` |
 | `trade.trade.disabled` | — | `UltiTrade 已禁用！` | `UltiTrade disabled!` |
-| `trade.startup.framework_too_old` | `<server>`, `<framework>` | `在 Minecraft 1.21 以下版本上，UltiTrade 需要 UltiTools 6.4.0 或更高版本（服务器：{SERVER}，UltiTools：{FRAMEWORK}）。请更新 UltiTools。` | `UltiTrade needs UltiTools 6.4.0 or later on Minecraft versions below 1.21 (server: {SERVER}, UltiTools: {FRAMEWORK}). Please update UltiTools.` |
-| `trade.startup.version_unknown` | `<server>`, `<framework>` | `UltiTrade 无法解析当前版本（服务器：{SERVER}，UltiTools：{FRAMEWORK}）；将跳过兼容性检查并继续启动。` | `UltiTrade could not parse the running versions (server: {SERVER}, UltiTools: {FRAMEWORK}); continuing without the compatibility check.` |
 | `trade.request.timeout` | — | `&c交易请求已超时！` | `&cTrading request has timed out!` |
 | `trade.message.request_sent` | `<player>` | `&a已向 &f{PLAYER} &a发送交易请求！` | `&aTrade request sent to &f{PLAYER}&a!` |
 | `trade.message.request_received` | `<player>` | `&e{PLAYER} &f请求与你交易！输入 /trade accept 接受` | `&e{PLAYER} &fwants to trade with you! Type /trade accept to accept` |
