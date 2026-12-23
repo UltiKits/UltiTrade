@@ -459,8 +459,8 @@ class TradeMoneySettlementTest {
         } else if (buyerReturns) {
             assertThat(store.rows).isEmpty();
             assertThat(bob.reconnect()).isTrue();
-            service.deliverPendingReturns(bob);
-            service.deliverPendingReturns(bob);
+            PendingReturnJoins.join(service, bob);
+            PendingReturnJoins.join(service, bob);
             assertThat(count(bob, Material.EMERALD)).isEqualTo(4);
         }
         service.shutdown();

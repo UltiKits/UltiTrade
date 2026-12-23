@@ -151,7 +151,7 @@ class TradeUnverifiedUnloadTest {
 
         fault.readable.set(true);
         fixture.time().advanceTicks(20);
-        trades.deliverPendingReturns(returned);
+        PendingReturnJoins.join(trades, returned);
         assertThat(countStake(returned)).isEqualTo(fixture.stack().getAmount());
         assertThat(transfers()).doesNotContainKey(fixture.sourceId());
         assertThat(fixture.storage().getById(fixture.sourceId())).isNull();
@@ -178,7 +178,7 @@ class TradeUnverifiedUnloadTest {
             trades.cleanupExpiredTradeWindows();
         }
         var returned = rejoin(server, fixture);
-        trades.deliverPendingReturns(returned);
+        PendingReturnJoins.join(trades, returned);
         assertThat(countStake(returned)).isZero();
         assertHeldInTransit(fixture);
 

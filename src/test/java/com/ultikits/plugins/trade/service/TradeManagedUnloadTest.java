@@ -158,7 +158,7 @@ class TradeManagedUnloadTest {
                     assertThat(StakeJournal.active(row)).isTrue();
                     assertThat(TradeService.deserializeStacks(row.getItems())).containsExactly(stack);
                 });
-        trades.deliverPendingReturns(owner);
+        PendingReturnJoins.join(trades, owner);
         assertThat(inventoryItems(owner)).isEmpty();
         trades.cancelTrade(owner);
         time.advanceTicks(5);

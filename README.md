@@ -369,6 +369,9 @@ See [the 6.x to 7.x upgrade guide](docs/migration-6x-to-7x.md) before upgrading.
   After a crash, inspect these parked entries before choosing redelivery or voiding; this is not
   automatic hard-crash exactly-once recovery. While an entry is held, the player is told
   at each join that a return of items is waiting for an administrator's check (with the count).
+- **Held entries in an old item format are read on the server thread.** After a server version upgrade, the first
+  startup, reload or `/trade pending` that reads such an entry can pause the server for several seconds. Returns
+  handed over at a join are read in the background (UltiKits/UltiTrade#106).
 - **All servers sharing one database must run the same UltiTrade version.** Stop them all, upgrade, then
   start them: a server still running a build from before UltiKits/UltiTrade#55 does not know the CLAIMED
   state. It clears the held entry's marker and saved hand-over items, leaving an empty row; an upgraded
@@ -440,6 +443,8 @@ See [the 6.x to 7.x upgrade guide](docs/migration-6x-to-7x.md) before upgrading.
   （在玩家下次进服时发还，若其正在该服在线则立即发还）或 `/trade pending void <id>`（删除，不发还）逐条处理。玩家执行这些命令需要 `ultitrade.use` 和 `ultitrade.admin`，也可在控制台使用。
   硬崩溃后应先检查这些暂扣条目，再决定重发或作废；这不是硬崩溃后的自动恰好一次恢复。
   条目被暂扣期间，玩家每次进服都会收到一条提示：有待返还物品正在等待管理员核对（含笔数）。
+- **旧格式的暂扣条目仍在服务器主线程读取。** 升级服务端版本后，首次启动、重载或执行 `/trade pending` 读到这类条目时，服务器可能停顿数秒。
+  玩家进服时发还的物品在后台读取（UltiKits/UltiTrade#106）。
 - **共享同一数据库的所有服务器必须运行同一版本的 UltiTrade。** 请全部停服、升级后再启动：仍运行 UltiKits/UltiTrade#55 之前版本的服务器不认识「已占用」状态，
   会清除暂扣条目的标记与已交付物品记录，只留下空行；升级后的服务器会在玩家下次进服时删除该行。这会抹去恢复记录，而不是重新发还。
 - **只处理已中断的发还，不要处理仍在进行的发还。** 使用 `/trade pending redeliver` 或 `/trade pending void` 前，先在所有共享数据库的服务器上停止该玩家的发还

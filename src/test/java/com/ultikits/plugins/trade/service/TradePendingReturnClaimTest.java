@@ -178,9 +178,9 @@ class TradePendingReturnClaimTest {
         PlayerMock onB = awayOn();
         PlayerMock onA = awayOn();
 
-        serverB.deliverPendingReturns(onB);
-        serverA.deliverPendingReturns(onA); // the player moved to A, whose player file B's hand-over never reached
-        serverB.deliverPendingReturns(onB); // and back to B
+        PendingReturnJoins.join(serverB, onB);
+        PendingReturnJoins.join(serverA, onA); // the player moved to A, whose player file B's hand-over never reached
+        PendingReturnJoins.join(serverB, onB); // and back to B
 
         assertThat(count(onB, Material.DIAMOND) + count(onA, Material.DIAMOND))
                 .as("10 diamonds were staked; exactly 10 handed over across both servers").isEqualTo(10);
@@ -198,10 +198,10 @@ class TradePendingReturnClaimTest {
         fillAllBut(onB, 0); // room for one stack: the diamonds fit, the emerald does not
         PlayerMock onA = awayOn();
 
-        serverB.deliverPendingReturns(onB);
+        PendingReturnJoins.join(serverB, onB);
         assertThat(count(onB, Material.DIAMOND)).isEqualTo(10);
-        serverA.deliverPendingReturns(onA);
-        serverA.deliverPendingReturns(onA);
+        PendingReturnJoins.join(serverA, onA);
+        PendingReturnJoins.join(serverA, onA);
 
         assertThat(count(onB, Material.DIAMOND) + count(onA, Material.DIAMOND)).as("diamonds handed over once").isEqualTo(10);
         assertThat(count(onB, Material.EMERALD) + count(onA, Material.EMERALD)).as("the emerald arrives on A, once").isEqualTo(1);
@@ -215,12 +215,12 @@ class TradePendingReturnClaimTest {
         PlayerMock onB = awayOn();
         // Server A reads the row, and server B's whole join runs between A's read and A's claim.
         DataOperator<PendingStakeReturn> aOperator = beforeFirstWrite(database.openAs(PendingStakeReturn.class),
-                () -> serverB.deliverPendingReturns(onB));
+                () -> PendingReturnJoins.join(serverB, onB));
         TradeService serverA = serverWith(aOperator);
         stakeIsPending(serverB);
         PlayerMock onA = awayOn();
 
-        serverA.deliverPendingReturns(onA);
+        PendingReturnJoins.join(serverA, onA);
 
         assertThat(count(onB, Material.DIAMOND)).as("B claimed first and handed everything over").isEqualTo(10);
         assertThat(count(onB, Material.EMERALD)).isEqualTo(1);
@@ -240,14 +240,14 @@ class TradePendingReturnClaimTest {
         org.mockito.Mockito.doThrow(new SimulatedCrash()).when(onA).saveData();
 
         try {
-            serverA.deliverPendingReturns(onA);
+            PendingReturnJoins.join(serverA, onA);
         } catch (SimulatedCrash expected) {
             // the server died here
         }
 
         TradeService serverB = server();
         PlayerMock onB = awayOn();
-        serverB.deliverPendingReturns(onB);
+        PendingReturnJoins.join(serverB, onB);
         assertThat(count(onB, Material.DIAMOND)).as("a held entry is not handed over by another server's join").isZero();
         assertThat(serverB.heldClaims()).extracting(TradeService.HeldClaim::getId).containsExactly(rowId);
     }
@@ -258,12 +258,12 @@ class TradePendingReturnClaimTest {
         TradeService serverB = server();
         PlayerMock onB = awayOn();
         DataOperator<PendingStakeReturn> aOperator = beforeFirstWrite(database.openAs(PendingStakeReturn.class),
-                () -> serverB.deliverPendingReturns(onB));
+                () -> PendingReturnJoins.join(serverB, onB));
         TradeService serverA = serverWith(aOperator);
         stakeIsPending(serverB);
         String rowId = rows().get(0).getId();
 
-        serverA.deliverPendingReturns(awayOn());
+        PendingReturnJoins.join(serverA, awayOn());
 
         org.mockito.InOrder order = org.mockito.Mockito.inOrder(loggerOf(1));
         order.verify(loggerOf(1)).info(argThat((String line) -> line.contains(rowId) && line.contains("DIAMOND x10")));
@@ -278,7 +278,7 @@ class TradePendingReturnClaimTest {
         String rowId = rows().get(0).getId();
         PlayerMock onA = awayOn();
 
-        serverA.deliverPendingReturns(onA);
+        PendingReturnJoins.join(serverA, onA);
 
         verify(loggerOf(0)).info(argThat((String line) -> line.contains(rowId) && line.contains("Away")
                 && line.contains(awayId.toString()) && line.contains("DIAMOND x10") && line.contains("confirmed")));
@@ -299,7 +299,7 @@ class TradePendingReturnClaimTest {
         org.mockito.Mockito.doThrow(new SimulatedCrash()).when(onA).saveData();
 
         try {
-            serverA.deliverPendingReturns(onA);
+            PendingReturnJoins.join(serverA, onA);
         } catch (SimulatedCrash expected) {
             // the server died here
         }
@@ -321,7 +321,7 @@ class TradePendingReturnClaimTest {
         org.mockito.Mockito.doAnswer(inv -> events.add("save")).when(onA).saveData();
         events.clear();
 
-        serverA.deliverPendingReturns(onA);
+        PendingReturnJoins.join(serverA, onA);
 
         int handing = indexOf(events, e -> e.startsWith("info:") && e.contains(rowId) && e.contains("Handing"));
         int claim = events.indexOf("claim");

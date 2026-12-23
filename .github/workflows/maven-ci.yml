@@ -13,6 +13,14 @@ jobs:
       fail-fast: false
       matrix:
         java-version: ['25']
+    services: &mysql
+      mysql:
+        image: mysql:9.1.0@sha256:0255b469f0135a0236d672d60e3154ae2f4538b146744966d96440318cc822c6
+        env:
+          MYSQL_ALLOW_EMPTY_PASSWORD: 'yes'
+        ports: ['3306:3306']
+        options: >-
+          --health-cmd "mysqladmin -h 127.0.0.1 ping" --health-interval 5s --health-timeout 5s --health-retries 24
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -23,13 +31,24 @@ jobs:
           java-version: ${{ matrix.java-version }}
           cache: maven
       - name: Verify
+        env:
+          ULTITRADE_TEST_MYSQL_URL: jdbc:mysql://127.0.0.1:3306/?user=root
         run: mvn -B clean verify
   real-paper:
     name: Packaged module on real Paper
-    if: vars.ULTITOOLS_ACCEPT_MOJANG_EULA == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 35
+    services: *mysql
     steps:
+      # A skipped job counts as passing, so a missing variable has to fail here.
+      - name: Require Minecraft EULA acceptance
+        env:
+          EULA_ACCEPTED: ${{ vars.ULTITOOLS_ACCEPT_MOJANG_EULA }}
+        run: |
+          if [ "$EULA_ACCEPTED" != true ]; then
+            echo "::error::The packaged module was not tested on Paper: the repository variable ULTITOOLS_ACCEPT_MOJANG_EULA is not 'true' for this run."
+            exit 1
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
@@ -39,6 +58,7 @@ jobs:
       - name: Test the packaged JAR on Paper
         env:
           ULTITOOLS_ACCEPT_MOJANG_EULA: 'true'
+          ULTITRADE_TEST_MYSQL_URL: jdbc:mysql://127.0.0.1:3306/?user=root
         run: mvn -B clean verify -Dultitools.test.failOnSkip=true
       - name: Read SQLite and JSON fixtures from UltiTrade 2.1.0
         env:
