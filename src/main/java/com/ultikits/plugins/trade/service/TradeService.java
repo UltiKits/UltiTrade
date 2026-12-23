@@ -141,6 +141,12 @@ public class TradeService {
      */
     private java.util.function.LongSupplier nanoTime = System::nanoTime;
 
+    /** How long a stop waits for the stake rows to be cleaned up. A test shortens it. */
+    private java.time.Duration stakeCleanupLimit = java.time.Duration.ofSeconds(30);
+
+    /** A clean-up that takes longer than this has the returned items saved while it goes on. */
+    private static final long QUICK_CLEANUP_NANOS = java.time.Duration.ofSeconds(2).toNanos();
+
     // Economy integration. Callers read the provider once per operation. Held as Object, not Economy: this
     // module declares NEITHER a hard depend NOR a softdepend on Vault in plugin.yml, so nothing
     // guarantees Vault is present when the framework autowires this @Service bean and scans it for
@@ -244,19 +250,9 @@ public class TradeService {
         processReturns(null, true);
         // onUnregister is the last synchronous hook before the framework closes storage.
         if (journal != null) {
-            try {
-                journal.pending().get(30, java.util.concurrent.TimeUnit.SECONDS);
-            } catch (java.util.concurrent.TimeoutException timeout) {
-                plugin.getLogger().error(timeout, "Stake cleanup timed out after 30 seconds. Queued stake IDs: "
-                        + journal.queuedStakeIds() + ". Use /trade pending list to review held entries after restart.");
-            } catch (InterruptedException interrupted) {
-                Thread.currentThread().interrupt();
-                plugin.getLogger().error(interrupted, "Interrupted while closing the stake journal");
-            } catch (java.util.concurrent.ExecutionException failure) {
-                plugin.getLogger().error(failure, "Stake cleanup incomplete at shutdown. Check returns before restart.");
-            }
+            finishStakeCleanup();
         }
-        
+
         // Cleanup BossBars
         for (BossBar bar : requestBossBars.values()) {
             bar.removeAll();
@@ -1879,6 +1875,90 @@ public class TradeService {
                     deliverPendingReturns(player);
                 }
             }
+        }
+    }
+
+    /**
+     * Waits until the stake rows of returned items are cleaned up, and tries again while that fails, because a row that
+     * stays is handed over again after the restart (UltiKits/UltiTrade#140). Rows still open at the limit are named in
+     * the console.
+     * <p>
+     * The server saves players and worlds only after this returns. If the process is killed during a long wait, a
+     * cleaned-up row must not have been the only record of its items, so they are saved before another try.
+     */
+    private void finishStakeCleanup() {
+        long deadline = System.nanoTime() + stakeCleanupLimit.toNanos();
+        long pause = 100;
+        Boolean saved = null; // null: not tried
+        Exception failure = null;
+        try {
+            while (true) {
+                long left = Math.max(0, deadline - System.nanoTime());
+                try {
+                    failure = null;
+                    journal.pending().get(saved != null ? left : Math.min(left, QUICK_CLEANUP_NANOS),
+                            java.util.concurrent.TimeUnit.NANOSECONDS);
+                } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException unfinished) {
+                    failure = unfinished;
+                }
+                boolean running = failure instanceof java.util.concurrent.TimeoutException;
+                if (!running && journal.retryableRetirements().isEmpty() || deadline - System.nanoTime() <= 0) {
+                    break;
+                }
+                if (saved == null) {
+                    saved = saveReturnedItems();
+                }
+                if (!running) {
+                    if (!saved || deadline - System.nanoTime() <= 0) {
+                        break;
+                    }
+                    Thread.sleep(Math.min(pause, java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(
+                            Math.max(0, deadline - System.nanoTime()))));
+                    pause = Math.min(pause * 2, 2000);
+                    // One at a time, so that a row that cannot be changed does not keep the others.
+                    journal.retryableRetirements().forEach(id -> journal.retireAll(Set.of(id), newClaimMarker()));
+                }
+            }
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            failure = interrupted;
+        }
+        List<String> open = journal.unretiredStakeIds();
+        if (!open.isEmpty()) {
+            plugin.getLogger().error(failure != null ? failure : journal.retirementFailure(),
+                    "Stake cleanup incomplete at shutdown. The items of these trade_pending_returns rows were already "
+                            + "handed on: " + open + ". Check the players' items, which lie at the player's feet if the "
+                            + "inventory was full, and delete these rows before the next start, or the items can be handed out again. After a start, /trade pending list shows "
+                            + "the rows that are still there.");
+        } else if (failure != null) {
+            plugin.getLogger().error(failure, "Stake cleanup incomplete at shutdown. Check returns before restart.");
+        }
+    }
+
+    /**
+     * Saves the players and then the worlds, as the server's own stop does; an inventory that was full had its items
+     * dropped. The rows are still there in between, so a kill there cannot lose the returned items.
+     *
+     * @return whether everything was saved; the server logs, but does not report, a file it could not write
+     */
+    private boolean saveReturnedItems() {
+        boolean saved = true;
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            saved &= savedWhileStopping(player.getName(), player::saveData);
+        }
+        for (World world : Bukkit.getWorlds()) {
+            saved &= savedWhileStopping(world.getName(), () -> world.save(true));
+        }
+        return saved;
+    }
+
+    private boolean savedWhileStopping(String name, Runnable save) {
+        try {
+            save.run();
+            return true;
+        } catch (RuntimeException unsaved) {
+            plugin.getLogger().warn(unsaved, "Could not save " + name + " while the stop waits for the database");
+            return false;
         }
     }
 
