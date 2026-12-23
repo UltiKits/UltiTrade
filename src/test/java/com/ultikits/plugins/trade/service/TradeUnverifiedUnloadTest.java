@@ -233,6 +233,8 @@ class TradeUnverifiedUnloadTest {
         row.setStackCount(1);
         row.setCreatedAt(System.currentTimeMillis());
         fixture.storage().insert(row);
+        // An earlier test's check has ended by now, but its result would still count as fresh when it is taken.
+        UltiTradeTestHelper.setField(trades, "writeCheck", null);
         UltiTradeTestHelper.setField(trades, "lastWritable", null);
         Executor writer = UltiTradeTestHelper.getField(trades, "returnWriter");
         UltiTradeTestHelper.setField(trades, "returnWriter", (Executor) task -> Thread.startVirtualThread(() -> {
