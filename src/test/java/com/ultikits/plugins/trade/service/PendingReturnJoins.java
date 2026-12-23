@@ -41,6 +41,16 @@ final class PendingReturnJoins {
         }
     }
 
+    /** Waits until every return write and write check queued so far has ended. */
+    static void awaitWrites(TradeService service) {
+        try {
+            CompletableFuture<?> writes = UltiTradeTestHelper.getField(service, "returnWrites");
+            writes.handle((done, failed) -> done).get(10, TimeUnit.SECONDS);
+        } catch (Exception failure) {
+            throw new AssertionError("The queued writes did not end", failure);
+        }
+    }
+
     /** Whether a database call is the check, which a test that lets a certain call fail does not mean. */
     static boolean isWriteCheck(Object[] arguments) {
         return arguments != null && arguments.length > 0 && TradeService.WRITE_CHECK_ID.equals(arguments[0]);
