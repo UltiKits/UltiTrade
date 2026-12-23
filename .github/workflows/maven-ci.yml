@@ -13,7 +13,7 @@ jobs:
       fail-fast: false
       matrix:
         java-version: ['25']
-    services:
+    services: &mysql
       mysql:
         image: mysql:9.1.0@sha256:0255b469f0135a0236d672d60e3154ae2f4538b146744966d96440318cc822c6
         env:
@@ -38,6 +38,7 @@ jobs:
     name: Packaged module on real Paper
     runs-on: ubuntu-latest
     timeout-minutes: 35
+    services: *mysql
     steps:
       # A skipped job counts as passing, so a missing variable has to fail here.
       - name: Require Minecraft EULA acceptance
@@ -57,6 +58,7 @@ jobs:
       - name: Test the packaged JAR on Paper
         env:
           ULTITOOLS_ACCEPT_MOJANG_EULA: 'true'
+          ULTITRADE_TEST_MYSQL_URL: jdbc:mysql://127.0.0.1:3306/?user=root
         run: mvn -B clean verify -Dultitools.test.failOnSkip=true
       - name: Read SQLite and JSON fixtures from UltiTrade 2.1.0
         env:

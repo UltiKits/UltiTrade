@@ -59,7 +59,9 @@ metadata that the MySQL fixture schema's `items` and `after_delivery` are both `
 
 The **Packaged module on real Paper** job runs the SQLite and JSON probes via
 `src/test/paper/verify-file-fixtures.sh`. For MySQL, import `legacy/mysql.sql` into an empty,
-isolated database before starting Paper and run `run-legacy-rows.sh verify mysql`. The CI Paper job does
-not start MySQL. The unit-test job does: with `ULTITRADE_TEST_MYSQL_URL` set to a disposable server (for example
+isolated database before starting Paper and run `run-legacy-rows.sh verify mysql`; CI does not run that probe.
+
+With `ULTITRADE_TEST_MYSQL_URL` set to a disposable server (for example
 `jdbc:mysql://127.0.0.1:3306/?user=root`), `TradeOfflineReturnRestartTest` also runs against MySQL, in a database
-it creates and drops. Without the variable that test is skipped.
+it creates and drops. Both CI jobs start one. Without the variable the MySQL case is skipped, and with `CI=true` it
+fails.

@@ -11,11 +11,12 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.UUID;
 
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
+import static org.junit.jupiter.api.Assertions.fail;
+import static org.junit.jupiter.api.Assumptions.abort;
 
 /**
  * Test support: a fresh database on the MySQL server {@code ULTITRADE_TEST_MYSQL_URL} names, dropped on close.
- * Without that variable the test is skipped; CI sets it.
+ * Without that variable the test is skipped, except in CI, where it fails.
  */
 public final class MysqlTestDatabase implements AutoCloseable {
 
@@ -25,7 +26,13 @@ public final class MysqlTestDatabase implements AutoCloseable {
 
     public MysqlTestDatabase() throws SQLException {
         String url = System.getenv("ULTITRADE_TEST_MYSQL_URL");
-        assumeTrue(url != null && !url.isBlank(), "ULTITRADE_TEST_MYSQL_URL names no MySQL server");
+        if (url == null || url.isBlank()) {
+            String missing = "ULTITRADE_TEST_MYSQL_URL names no MySQL server";
+            if ("true".equals(System.getenv("CI"))) {
+                fail(missing);
+            }
+            abort(missing);
+        }
         server.setUrl(url);
         database.setUrl(url.replaceFirst("^(jdbc:mysql://[^/]+/)[^?]*", "$1" + name));
         execute("CREATE DATABASE " + name);
