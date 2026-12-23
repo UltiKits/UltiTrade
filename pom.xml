@@ -127,6 +127,14 @@
             <version>1.8.1</version>
             <scope>test</scope>
         </dependency>
+        <!-- For the tests that run against a real MySQL server when ULTITRADE_TEST_MYSQL_URL names one.
+             Paper ships this driver, in this version, at runtime. -->
+        <dependency>
+            <groupId>com.mysql</groupId>
+            <artifactId>mysql-connector-j</artifactId>
+            <version>9.2.0</version>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 
     <build>

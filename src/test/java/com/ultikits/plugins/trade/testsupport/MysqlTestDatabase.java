@@ -1,0 +1,51 @@
+package com.ultikits.plugins.trade.testsupport;
+
+import com.mysql.cj.jdbc.MysqlDataSource;
+import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
+import com.ultikits.ultitools.interfaces.DataOperator;
+import com.ultikits.ultitools.interfaces.impl.data.mysql.MysqlDataOperator;
+import com.ultikits.ultitools.manager.DataSourceTransactionManager;
+
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
+
+/**
+ * Test support: a fresh database on the MySQL server {@code ULTITRADE_TEST_MYSQL_URL} names, dropped on close.
+ * Without that variable the test is skipped; CI sets it.
+ */
+public final class MysqlTestDatabase implements AutoCloseable {
+
+    private final String name = "ultitrade_" + UUID.randomUUID().toString().replace("-", "");
+    private final MysqlDataSource server = new MysqlDataSource();
+    private final MysqlDataSource database = new MysqlDataSource();
+
+    public MysqlTestDatabase() throws SQLException {
+        String url = System.getenv("ULTITRADE_TEST_MYSQL_URL");
+        assumeTrue(url != null && !url.isBlank(), "ULTITRADE_TEST_MYSQL_URL names no MySQL server");
+        server.setUrl(url);
+        database.setUrl(url.replaceFirst("^(jdbc:mysql://[^/]+/)[^?]*", "$1" + name));
+        execute("CREATE DATABASE " + name);
+    }
+
+    /** What one server opens: a new operator, wired as the framework's MySQL store wires it. */
+    public <T extends BaseDataEntity<String>> DataOperator<T> openAs(Class<T> type) {
+        MysqlDataOperator<T> operator = new MysqlDataOperator<>(database, type);
+        operator.setTransactionManager(new DataSourceTransactionManager(database));
+        return operator;
+    }
+
+    @Override
+    public void close() throws SQLException {
+        execute("DROP DATABASE " + name);
+    }
+
+    private void execute(String sql) throws SQLException {
+        try (Connection connection = server.getConnection(); Statement statement = connection.createStatement()) {
+            statement.execute(sql);
+        }
+    }
+}
