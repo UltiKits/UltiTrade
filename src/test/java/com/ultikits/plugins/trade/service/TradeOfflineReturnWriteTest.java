@@ -238,14 +238,15 @@ class TradeOfflineReturnWriteTest {
         assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
     }
 
+    private Connection connectAgain() throws Exception {
+        try (var files = Files.newDirectoryStream(dir, "*.db")) {
+            return DriverManager.getConnection("jdbc:sqlite:" + files.iterator().next());
+        }
+    }
+
     @Test
     void aLockedDatabaseDoesNotHoldTheServerThread() throws Exception {
-        Path file;
-        try (var files = Files.newDirectoryStream(dir, "*.db")) {
-            file = files.iterator().next();
-        }
-        try (Connection other = DriverManager.getConnection("jdbc:sqlite:" + file);
-             var lock = other.createStatement()) {
+        try (Connection other = connectAgain(); var lock = other.createStatement()) {
             lock.execute("BEGIN IMMEDIATE");
 
             assertThat(timed(this::cancel)).isLessThan(Duration.ofSeconds(1));
@@ -283,6 +284,27 @@ class TradeOfflineReturnWriteTest {
         }
         assertThat(count(owner, Material.DIAMOND)).isEqualTo(7);
         assertThat(ownerRows()).isEmpty();
+        assertThat(world.getEntitiesByClass(Item.class)).isEmpty();
+    }
+
+    /** The next try only reads, and a lock does not stop a read, so the owner need not wait for the lock to end. */
+    @Test
+    void anOwnerWhoJoinsWhileTheDatabaseIsLockedReceivesTheItemsOnce() throws Exception {
+        try (Connection other = connectAgain(); var lock = other.createStatement()) {
+            lock.execute("BEGIN IMMEDIATE");
+            cancel();
+            tickUntil(() -> !isWriting());
+            assertHeldByTheModule();
+            owner.reconnect();
+            assertThat(timed(() -> service.deliverPendingReturns(owner))).isLessThan(Duration.ofSeconds(1));
+
+            tickUntil(() -> count(owner, Material.DIAMOND) > 0);
+            assertThat(ownerRows()).as("the lock still holds").singleElement().matches(StakeJournal::active);
+            lock.execute("ROLLBACK");
+        }
+        tickUntil(() -> ownerRows().isEmpty());
+        PendingReturnJoins.join(service, owner);
+        assertThat(count(owner, Material.DIAMOND)).isEqualTo(7);
         assertThat(world.getEntitiesByClass(Item.class)).isEmpty();
     }
 

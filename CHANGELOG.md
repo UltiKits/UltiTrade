@@ -45,9 +45,9 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - While the database keeps refusing the clean-up of returned stakes or the recovery after a restart, the retries now slow
   down, from every second to every 16 seconds and from every 5 to every 80 seconds. The console shows the stack trace
   once, one line for each further failure and one line when it succeeds. The clean-up used to log a stack trace every
-  second. ([#142](https://github.com/UltiKits/UltiTrade/issues/142))
+  second. These lines now name the row to be cleaned up; the ID used to lack its `stake_` prefix. ([#142](https://github.com/UltiKits/UltiTrade/issues/142))
   数据库持续拒绝清理已退还的物品记录，或重启后的恢复持续失败时，重试间隔现在会逐渐拉长：清理从 1 秒到 16 秒，恢复从 5 秒到 80 秒。
-  控制台只在首次失败时输出完整堆栈，之后每次失败一行，成功时一行；此前清理失败会每秒输出一次堆栈。
+  控制台只在首次失败时输出完整堆栈，之后每次失败一行，成功时一行；此前清理失败会每秒输出一次堆栈。日志现在写出待清理行的完整 ID，此前缺少 `stake_` 前缀。
 - When storage fails during `/trade pending redeliver`, `/trade pending void` or a trade-settings change, the messages no
   longer say that nothing was changed. On UltiTools-API 7.8.0, MySQL reads time out after 30 seconds by default, and MySQL
   may still store the change afterwards. Check `/trade pending list` before trying again or replacing items.
