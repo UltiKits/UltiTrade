@@ -2290,7 +2290,7 @@ public class TradeService {
         DONE,
         /** No such entry, or it is not held (already resolved, possibly from another server). */
         NOT_HELD,
-        /** A storage error; nothing was changed, or the console names what was. */
+        /** A storage error; the result is unknown, because a write that timed out may still be stored. */
         FAILED
     }
 

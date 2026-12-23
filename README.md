@@ -56,8 +56,8 @@ UltiTrade 是一个功能完整的 Minecraft 玩家间交易系统插件，基�
 
 **命令别名:** `/t`
 
-UltiTools-API hides subcommands the player lacks permission to run; for example, `/trade pending list` returns the framework's unknown-command reply and no held entries if the player lacks `ultitrade.admin`.
-UltiTools-API 会隐藏玩家无权执行的子命令；例如缺少 `ultitrade.admin` 时，`/trade pending list` 会提示未知命令，不显示暂扣清单。
+UltiTools-API leaves subcommands the player lacks permission to run out of tab completion. A player without `ultitrade.admin` who runs `/trade pending list` is told that the command requires `ultitrade.admin` and sees no held entries.
+UltiTools-API 不会在命令补全中列出玩家无权执行的子命令。缺少 `ultitrade.admin` 的玩家执行 `/trade pending list` 时，会提示需要 `ultitrade.admin` 权限，不显示暂扣清单。
 
 ## ⚙️ 配置
 
@@ -394,6 +394,15 @@ See [the 6.x to 7.x upgrade guide](docs/migration-6x-to-7x.md) before upgrading.
   goes down, the last few changes can be rolled back although the player data was already saved. A saved return can
   then be lost, or its items handed over twice. To sync every change to disk as before, set
   `sqlite.synchronous: FULL` in `plugins/UltiTools/config.yml` and restart the server.
+- **On MySQL, a write that times out may still be stored.** UltiTools-API 7.8.0 stops waiting after 30 seconds without
+  data (`mysql.socketTimeout` in `plugins/UltiTools/config.yml`), but MySQL can finish the write afterwards. If
+  `/trade pending redeliver` or `/trade pending void` reports an unknown result, check `/trade pending list` before
+  trying again or replacing items by hand.
+- **Losing the database while the server stops can return a stake twice.** If the server stops normally with a trade
+  open and the write that marks its stakes as returned fails, the players keep the returned items and receive them
+  again when they join after the restart. The console prints `Stake cleanup incomplete at shutdown. Check returns before
+  restart.` Check the `trade_pending_returns` table against the players' items before you start the server again
+  (UltiKits/UltiTrade#140).
 - **An empty-row cleanup failure is not a held return.** Its warning says the row lists no items and
   removal will be retried at a later join; it does not appear in `/trade pending list`. A confirmation
   failure still leaves a held return for the administrator to check (UltiKits/UltiTrade#62).
@@ -442,6 +451,11 @@ See [the 6.x to 7.x upgrade guide](docs/migration-6x-to-7x.md) before upgrading.
 - **使用 SQLite 时，断电或操作系统崩溃可能撤销最后几次写入。** UltiTools-API 7.8.0 默认以 `sqlite.synchronous: NORMAL` 打开 SQLite：
   仅服务端进程崩溃不会丢数据；但若整台机器宕机，即使玩家数据已经保存，最后几次改动仍可能被回滚，待返还记录可能丢失，或同样的物品被再次发还。
   如需像以前一样每次改动都同步到磁盘，请在 `plugins/UltiTools/config.yml` 中设置 `sqlite.synchronous: FULL` 并重启服务器。
+- **使用 MySQL 时，超时的写入仍可能已保存。** UltiTools-API 7.8.0 连续 30 秒未读到数据就停止等待（`plugins/UltiTools/config.yml` 中的 `mysql.socketTimeout`），
+  但 MySQL 之后仍可能完成这次写入。若 `/trade pending redeliver` 或 `/trade pending void` 提示结果未知，请先用 `/trade pending list` 核对，再重试或手动补发物品。
+- **停服时数据库断线可能使押入的物品退还两次。** 若正常停服时仍有进行中的交易，而将其押入物品标记为已退还的写入失败，玩家会保留已退回的物品，
+  并在重启后进服时再次收到。控制台会打印 `Stake cleanup incomplete at shutdown. Check returns before restart.`。再次启动服务器前，
+  请将 `trade_pending_returns` 表与玩家实际持有的物品核对（UltiKits/UltiTrade#140）。
 - **空条目删除失败不代表暂扣。** 此时警告说明该行不含物品，将在玩家下次进服时重试删除；它不会出现在 `/trade pending list`。确认失败仍会保留暂扣条目，
   需要管理员核对（UltiKits/UltiTrade#62）。
 - **服务器目录名过长会使 MySQL 上的待返还占用失败。** 写入 `trade_pending_returns.delivery_token`（`VARCHAR(255)`）的占用标记

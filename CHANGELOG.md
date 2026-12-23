@@ -19,9 +19,17 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   UltiTools-API 7.8.0 默认以 `sqlite.synchronous: NORMAL` 打开 SQLite。仅服务端进程崩溃不会丢数据，但断电或操作系统崩溃可能回滚最后几次改动，
   使待返还的物品丢失或重复发还。如需像以前一样每次改动都同步到磁盘，请在 `plugins/UltiTools/config.yml` 中设置
   `sqlite.synchronous: FULL` 并重启服务器。
+- A player without `ultitrade.admin` who runs `/trade pending list` is now told which permission is missing instead of
+  getting the unknown-command reply. No held entries are shown.
+  缺少 `ultitrade.admin` 的玩家执行 `/trade pending list` 时，现在会提示缺少的权限，不再提示未知命令；仍不显示暂扣清单。
 
 ### Fixed
 
+- When storage fails during `/trade pending redeliver`, `/trade pending void` or a trade-settings change, the messages no
+  longer say that nothing was changed. On UltiTools-API 7.8.0, MySQL reads time out after 30 seconds by default, and MySQL
+  may still store the change afterwards. Check `/trade pending list` before trying again or replacing items.
+  `/trade pending redeliver`、`/trade pending void` 或交易设置修改遇到存储错误时，提示不再声称未做任何更改。UltiTools-API 7.8.0 默认在 MySQL
+  连续 30 秒未返回数据时超时，而 MySQL 之后仍可能保存这次改动。重试或补发物品前，请先用 `/trade pending list` 核对。
 - On UltiTools-API 7.8.0's SQLite storage, saving or removing a staked-item return is retried when another write
   commits first. Without the retry, the module could treat such a return as not saved.
   在 UltiTools-API 7.8.0 的 SQLite 存储上，保存或移除待返还物品时若有其他写入抢先提交，现在会重试；否则模块可能把该条返还当作未保存。

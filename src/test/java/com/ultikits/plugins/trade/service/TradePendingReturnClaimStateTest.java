@@ -815,6 +815,23 @@ class TradePendingReturnClaimStateTest {
     }
 
     @Test
+    @DisplayName("A resolve whose answer is lost may have been stored, so the console says the result is unknown (UltiTrade#137)")
+    void aResolveWithALostAnswerIsReportedAsUnknown() throws Exception {
+        String id = crashLeavesAHeldRow();
+        // The write reaches the database, then the connection's read timeout ends the call.
+        TradeService operatorServer = serverWith(aroundNth(table, "updateIf", 1, NOTHING, () -> {
+            throw new IllegalStateException("Read timed out");
+        }));
+
+        assertThat(operatorServer.redeliverHeld(id)).isEqualTo(TradeService.HeldResolution.FAILED);
+
+        assertThat(operatorServer.heldClaims()).as("the entry was released although the call failed").isEmpty();
+        verify(loggers.get(loggers.size() - 1)).error(org.mockito.ArgumentMatchers.any(Throwable.class),
+                argThat((String line) -> line.contains(id) && line.contains("unknown")
+                        && line.contains("/trade pending list") && !line.contains("nothing was changed")));
+    }
+
+    @Test
     @DisplayName("Resolving a row that is not held, or resolving it twice from two servers, changes nothing the second time")
     void resolvingTwiceIsRefused() throws Exception {
         String id = crashLeavesAHeldRow();
