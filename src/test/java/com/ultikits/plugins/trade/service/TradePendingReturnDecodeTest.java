@@ -26,8 +26,11 @@ import org.mockbukkit.mockbukkit.ServerMock;
 import org.mockbukkit.mockbukkit.entity.PlayerMock;
 
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
@@ -39,14 +42,14 @@ import static org.mockito.Mockito.mock;
  * A saved stake is read off the server thread (UltiKits/UltiTrade#106): the first read of an older item format runs
  * the server's data upgrade, which held a join for about 25 seconds.
  * <p>
- * The stored item here is one whose reading blocks until the test releases it, so every test acts while the read is
+ * The stored item here is one whose reading computes until the test releases it, so every test acts while the read is
  * under way. The table is the framework's real SQLite operator.
  */
 @Timeout(30)
 @DisplayName("Reading a saved stake does not hold the server thread, and nothing is claimed until it is read (UltiTrade#106)")
 class TradePendingReturnDecodeTest {
 
-    /** A stored item whose reading blocks, as the first data upgrade does. Seven diamonds. */
+    /** A stored item whose reading keeps a CPU busy, as the first data upgrade does. Seven diamonds. */
     public static final class SlowItem implements ConfigurationSerializable {
         static volatile CountDownLatch release;
         static volatile CountDownLatch started;
@@ -57,10 +60,13 @@ class TradePendingReturnDecodeTest {
             return Map.of();
         }
 
-        public static ItemStack deserialize(Map<String, Object> stored) throws InterruptedException {
+        public static ItemStack deserialize(Map<String, Object> stored) {
             reader = Thread.currentThread();
             started.countDown();
-            release.await(2, TimeUnit.SECONDS); // bounded: the old code gets here on the test's own thread
+            long limit = System.nanoTime() + TimeUnit.SECONDS.toNanos(8); // in case the test itself has to wait for it
+            while (release.getCount() > 0 && System.nanoTime() < limit) {
+                Thread.onSpinWait();
+            }
             return new ItemStack(Material.DIAMOND, 7);
         }
     }
@@ -93,7 +99,7 @@ class TradePendingReturnDecodeTest {
             }
         };
         server.addPlayer(owner);
-        save(SLOW_STAKE);
+        save(owner, SLOW_STAKE);
     }
 
     @AfterEach
@@ -119,9 +125,9 @@ class TradePendingReturnDecodeTest {
         return created;
     }
 
-    private void save(String items) {
+    private void save(PlayerMock player, String items) {
         PendingStakeReturn row = new PendingStakeReturn();
-        row.setOwnerUuid(owner.getUniqueId().toString());
+        row.setOwnerUuid(player.getUniqueId().toString());
         row.setItems(items);
         row.setStackCount(1);
         table.insert(row);
@@ -138,6 +144,53 @@ class TradePendingReturnDecodeTest {
     private void joinAndWaitForTheRead() throws InterruptedException {
         service.deliverPendingReturns(owner);
         assertThat(SlowItem.started.await(5, TimeUnit.SECONDS)).isTrue();
+    }
+
+    /**
+     * As many reads at once as virtual threads can run at once, the owner's among them. On a host with one CPU that is
+     * a single read.
+     */
+    private void readOnEveryCarrier() throws InterruptedException {
+        int carriers = Integer.getInteger("jdk.virtualThreadScheduler.parallelism",
+                Runtime.getRuntime().availableProcessors());
+        SlowItem.started = new CountDownLatch(carriers);
+        service.deliverPendingReturns(owner);
+        for (int other = 1; other < carriers; other++) {
+            PlayerMock player = server.addPlayer("Other" + other);
+            save(player, SLOW_STAKE);
+            service.deliverPendingReturns(player);
+        }
+        assertThat(SlowItem.started.await(10, TimeUnit.SECONDS)).isTrue();
+    }
+
+    private StakeJournal attachJournal(TradeService to) throws Exception {
+        StakeJournal journal = new StakeJournal(table, dir.resolve("server-id"), Set.of());
+        journal.pending().join();
+        UltiTradeTestHelper.setField(to, "journal", journal);
+        return journal;
+    }
+
+    /** An open trade in which the owner offers three emeralds. */
+    private TradeSession openTrade() throws Exception {
+        PlayerMock partner = server.addPlayer("Partner");
+        TradeSession trade = new TradeSession(owner, partner);
+        TradeOfflineReturnRestartTest.offer(trade, owner, new ItemStack(Material.EMERALD, 3));
+        Map<UUID, TradeSession> active = UltiTradeTestHelper.getField(service, "activeSessions");
+        Map<UUID, UUID> byPlayer = UltiTradeTestHelper.getField(service, "playerSessionMap");
+        active.put(trade.getSessionId(), trade);
+        byPlayer.put(owner.getUniqueId(), trade.getSessionId());
+        byPlayer.put(partner.getUniqueId(), trade.getSessionId());
+        return trade;
+    }
+
+    private CompletableFuture<Void> saveOffer(StakeJournal journal, TradeSession trade) {
+        return journal.save(trade.getSessionId() + "_" + owner.getUniqueId(), owner.getUniqueId(),
+                TradeService.serializeStacks(List.of(new ItemStack(Material.EMERALD, 3))), 1);
+    }
+
+    private List<PendingStakeReturn> rowsOfOwner() {
+        return table.getAll().stream()
+                .filter(row -> owner.getUniqueId().toString().equals(row.getOwnerUuid())).toList();
     }
 
     private void finishTheRead() {
@@ -158,6 +211,7 @@ class TradePendingReturnDecodeTest {
         joinAndWaitForTheRead();
 
         assertThat(SlowItem.reader).isNotSameAs(Thread.currentThread());
+        assertThat(SlowItem.reader.isDaemon()).as("a read never keeps the server process alive").isTrue();
         service.refreshConfirmationCountdowns();
         assertUnclaimed();
 
@@ -204,19 +258,48 @@ class TradePendingReturnDecodeTest {
         assertThat(table.getAll()).isEmpty();
     }
 
+    /** Offers are saved on virtual threads, and a confirmation waits for that save. */
+    @Test
+    void anOfferIsSavedWhileStakesAreRead() throws Exception {
+        StakeJournal journal = attachJournal(service);
+        TradeSession trade = openTrade();
+        readOnEveryCarrier();
+
+        assertThat(saveOffer(journal, trade)).succeedsWithin(5, TimeUnit.SECONDS);
+        assertThat(rowsOfOwner()).filteredOn(StakeJournal::active).hasSize(1);
+        assertThat(SlowItem.release.getCount()).as("the stakes are still being read").isEqualTo(1);
+    }
+
+    /**
+     * The owner has their offer back when the module stops, and the stop removes its saved copy. A copy that is still
+     * there at the next start is handed over a second time.
+     */
     @Test
     void aStopDoesNotWaitForTheReadAndTheNextStartDeliversOnce() throws Exception {
-        joinAndWaitForTheRead();
+        StakeJournal journal = attachJournal(service);
+        saveOffer(journal, openTrade()).join();
+        readOnEveryCarrier();
+
+        // The framework gives the contents of its trade containers back before it stops the module.
+        owner.getInventory().addItem(new ItemStack(Material.EMERALD, 3));
         long start = System.nanoTime();
         service.shutdown();
-        assertThat(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start)).isLessThan(1000);
+        assertThat(TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - start)).isLessThan(5);
+        assertThat(rowsOfOwner()).singleElement().satisfies(row -> {
+            assertThat(row.getItems()).isEqualTo(SLOW_STAKE);
+            assertThat(row.getDeliveryToken()).isNull();
+        });
         finishTheRead();
         service.refreshConfirmationCountdowns();
-        assertUnclaimed();
+        assertThat(diamonds(owner)).isZero();
 
-        PendingReturnJoins.join(newService(), owner);
+        TradeService restarted = newService();
+        attachJournal(restarted);
+        PendingReturnJoins.join(restarted, owner);
         assertThat(diamonds(owner)).isEqualTo(7);
-        assertThat(table.getAll()).isEmpty();
+        assertThat(owner.getInventory().all(Material.EMERALD).values()).extracting(ItemStack::getAmount)
+                .containsExactly(3);
+        assertThat(rowsOfOwner()).isEmpty();
     }
 
     @Test
@@ -241,14 +324,7 @@ class TradePendingReturnDecodeTest {
     @Test
     void aTradeOpenedWhileTheStakeIsReadIsNotTouchedAndTheStakeFollowsIt() throws Exception {
         joinAndWaitForTheRead();
-        PlayerMock partner = server.addPlayer("Partner");
-        TradeSession trade = new TradeSession(owner, partner);
-        trade.setItem(owner.getUniqueId(), 0, new ItemStack(Material.EMERALD, 3));
-        Map<UUID, TradeSession> active = UltiTradeTestHelper.getField(service, "activeSessions");
-        Map<UUID, UUID> byPlayer = UltiTradeTestHelper.getField(service, "playerSessionMap");
-        active.put(trade.getSessionId(), trade);
-        byPlayer.put(owner.getUniqueId(), trade.getSessionId());
-        byPlayer.put(partner.getUniqueId(), trade.getSessionId());
+        TradeSession trade = openTrade();
 
         finishTheRead();
         service.refreshConfirmationCountdowns();

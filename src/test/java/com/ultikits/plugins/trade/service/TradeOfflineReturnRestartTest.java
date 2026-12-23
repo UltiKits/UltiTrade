@@ -168,6 +168,13 @@ class TradeOfflineReturnRestartTest {
     }
 
     private static void stake(TradeSession trade, StakeJournal journal, PlayerMock owner, ItemStack item) {
+        offer(trade, owner, item);
+        journal.save(trade.getSessionId() + "_" + owner.getUniqueId(), owner.getUniqueId(),
+                TradeService.serializeStacks(List.of(item)), 1).join();
+    }
+
+    /** {@code owner} holds {@code item} in the trade window. */
+    static void offer(TradeSession trade, PlayerMock owner, ItemStack item) {
         List<ItemStack> contents = new ArrayList<>(List.of(item));
         trade.bindStake(owner.getUniqueId(), new TradeSession.StakeSource() {
             @Override
@@ -192,8 +199,6 @@ class TradeOfflineReturnRestartTest {
                 return drained;
             }
         });
-        journal.save(trade.getSessionId() + "_" + owner.getUniqueId(), owner.getUniqueId(),
-                TradeService.serializeStacks(List.of(item)), 1).join();
     }
 
     /** A service on {@code storage} as the module starts it, with this server's identity file. */

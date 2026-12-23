@@ -225,7 +225,7 @@ final class LegacyTradeProbe {
         }
     }
 
-    /** The module reads saved stakes on a virtual thread; this fails if the server needs its own thread for it. */
+    /** The module reads saved stakes on a thread of its own; this fails if the server needs its own thread for it. */
     private List<?> readOffTheServerThread(Object yaml) {
         return CompletableFuture.supplyAsync(() -> {
             try {
@@ -233,7 +233,7 @@ final class LegacyTradeProbe {
             } catch (ReflectiveOperationException failure) {
                 throw new IllegalStateException(failure);
             }
-        }, Thread::startVirtualThread).orTimeout(60, TimeUnit.SECONDS).join();
+        }, task -> Thread.ofPlatform().daemon().start(task)).orTimeout(60, TimeUnit.SECONDS).join();
     }
 
     private void checkSummaries(Object json, List<String> types, List<Integer> amounts) throws ReflectiveOperationException {

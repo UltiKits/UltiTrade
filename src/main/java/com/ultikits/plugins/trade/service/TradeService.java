@@ -2204,11 +2204,13 @@ public class TradeService {
         }
         Set<String> texts = stakesToRead(entries);
         if (!read.keySet().containsAll(texts)) {
+            // Not a virtual thread: a read may compute for many seconds without yielding, and on a host with one CPU
+            // the journal could not save or retire a stake until it ended.
             returnReads.put(player.getUniqueId(), CompletableFuture.supplyAsync(() -> {
                 Map<String, ReadStake> stakes = new HashMap<>();
                 texts.forEach(text -> stakes.put(text, ReadStake.of(text)));
                 return stakes;
-            }, Thread::startVirtualThread));
+            }, task -> Thread.ofPlatform().daemon().name("UltiTrade-saved-return").start(task)));
             return;
         }
         int delivered = 0;
