@@ -9,8 +9,6 @@ public final class TradeKeys {
     private static final Map<String, String> KEYS = Map.ofEntries(
             Map.entry("trade_enabled", "trade.trade.enabled"),
             Map.entry("trade_disabled", "trade.trade.disabled"),
-            Map.entry("startup_framework_too_old", "trade.startup.framework_too_old"),
-            Map.entry("startup_version_unknown", "trade.startup.version_unknown"),
             Map.entry("request_timeout", "trade.request.timeout"),
             Map.entry("message_request_sent", "trade.message.request_sent"),
             Map.entry("message_request_received", "trade.message.request_received"),
