@@ -122,6 +122,7 @@ class TradePendingReturnDecodeTest {
         UltiTradeTestHelper.setField(created, "config", config);
         UltiTradeTestHelper.setField(created, "logService", mock(TradeLogService.class));
         UltiTradeTestHelper.setField(created, "pendingReturns", table);
+        UltiTradeTestHelper.setField(created, "returnWriter", (java.util.concurrent.Executor) Runnable::run);
         return created;
     }
 

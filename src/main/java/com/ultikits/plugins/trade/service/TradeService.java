@@ -127,6 +127,12 @@ public class TradeService {
     private final Set<UUID> earlyJoins = new HashSet<>();
     // Saved stakes being read off the server thread, by owner. Used on the server thread only.
     private final Map<UUID, CompletableFuture<Map<String, ReadStake>>> returnReads = new HashMap<>();
+    /** Deleting this row, which never exists, changes nothing but needs a database that takes writes. */
+    static final String WRITE_CHECK_ID = "write-check";
+    private final RetryNotice writeCheckNotice = new RetryNotice("Database check before handing over saved returns", 20);
+    private CompletableFuture<Void> writeCheck;
+    private int writableUntil = -1;
+    private final Set<UUID> toldToWait = new HashSet<>();
     private boolean localPendingStore;
     private final Map<String, StakeTransfer> stakeTransfers = new LinkedHashMap<>();
     private final Map<PlayerDeathEvent, StakeTransfer> deathTransfers = new IdentityHashMap<>();
@@ -136,7 +142,7 @@ public class TradeService {
     private int nextReturnCheck;
     private int returnBackoff;
     private boolean processingReturns;
-    private boolean shuttingDown;
+    private volatile boolean shuttingDown; // also read by a queued write check
     private boolean frameworkUnloading;
 
     /**
@@ -2238,7 +2244,7 @@ public class TradeService {
      * @param player the player who joined
      */
     public void deliverPendingReturns(Player player) {
-        deliverPendingReturns(player, Map.of());
+        deliverPendingReturns(player, null);
     }
 
     /** What reading one stored text gave: its stacks, or why it cannot be read. */
@@ -2264,7 +2270,8 @@ public class TradeService {
      * finds their entries, still unclaimed, at the next join. An owner in a trade waits until it ends: the
      * hand-over saves the player's data, and between a click in the trade window and the save of the changed
      * offer that could store an inventory without the item before the offer that holds it. A dead owner
-     * waits until they respawn, because respawning discards the inventory.
+     * waits until they respawn, because respawning discards the inventory. All wait until the database takes writes
+     * (UltiKits/UltiTrade#145), and their entries stay unclaimed until then.
      *
      * @param online the player the server has for an owner now, or {@code null}
      */
@@ -2275,11 +2282,46 @@ public class TradeService {
             if (!read.isDone() || isTrading(owner) || (player != null && player.isDead())) {
                 continue;
             }
+            if (player != null && !databaseTakesWrites()) {
+                if (writeCheckNotice.failing() && toldToWait.add(owner)) {
+                    tradeText.send(player, "message_pending_return_waiting");
+                }
+                continue;
+            }
             returnReads.remove(owner);
+            toldToWait.remove(owner);
             if (player != null) {
                 deliverPendingReturns(player, read.join());
             }
         }
+    }
+
+    /**
+     * Whether a write went through within the last second, so that a hand-over, which writes on this thread, is not
+     * likely to wait for a lock. If that is not known, one check for all waiting owners is queued off this thread; it
+     * is repeated with a growing delay while it fails. A stop waits for it with the other queued writes.
+     */
+    private boolean databaseTakesWrites() {
+        int now = Bukkit.getCurrentTick();
+        if (now > writableUntil && writeCheck == null && (!writeCheckNotice.failing() || writeCheckNotice.due(now))) {
+            writeCheck = returnWrites.handleAsync((ignored, earlier) -> {
+                if (!shuttingDown) {
+                    pendingReturns.delById(WRITE_CHECK_ID);
+                }
+                return null;
+            }, returnWriter);
+            returnWrites = writeCheck;
+        }
+        if (writeCheck != null && writeCheck.isDone()) {
+            if (writeCheck.isCompletedExceptionally()) {
+                writeCheckNotice.failed(now, plugin.getLogger(), writeCheck.exceptionNow(), "");
+            } else {
+                writeCheckNotice.succeeded(plugin.getLogger());
+                writableUntil = now + 20;
+            }
+            writeCheck = null;
+        }
+        return now <= writableUntil;
     }
 
     Collection<? extends CompletableFuture<?>> returnReads() {
@@ -2290,12 +2332,11 @@ public class TradeService {
     private Set<String> stakesToRead(List<PendingStakeReturn> entries) {
         Set<String> texts = new HashSet<>();
         for (PendingStakeReturn entry : entries) {
-            String token = entry.getDeliveryToken();
-            if (StakeJournal.active(entry) || isOutstandingReturn(entry.getId()) || isClaimMarker(token)) {
+            if (!isUnclaimed(entry)) {
                 continue;
             }
             texts.add(entry.getItems());
-            if (token != null) {
+            if (entry.getDeliveryToken() != null) {
                 texts.add(entry.getAfterDelivery()); // a legacy entry may keep only this part
             }
         }
@@ -2303,6 +2344,12 @@ public class TradeService {
         return texts;
     }
 
+    private boolean isUnclaimed(PendingStakeReturn entry) {
+        return !StakeJournal.active(entry) && !isOutstandingReturn(entry.getId())
+                && !isClaimMarker(entry.getDeliveryToken());
+    }
+
+    /** @param read the items read for this hand-over, or {@code null} when it has only been asked for */
     private void deliverPendingReturns(Player player, Map<String, ReadStake> read) {
         if (recovery != null && !recovery.isDone()) {
             earlyJoins.add(player.getUniqueId());
@@ -2321,7 +2368,7 @@ public class TradeService {
             return;
         }
         Set<String> texts = stakesToRead(entries);
-        if (!read.keySet().containsAll(texts)) {
+        if (read == null ? entries.stream().anyMatch(this::isUnclaimed) : !read.keySet().containsAll(texts)) {
             // Not a virtual thread: a read may compute for many seconds without yielding, and on a host with one CPU
             // the journal could not save or retire a stake until it ended.
             returnReads.put(player.getUniqueId(), CompletableFuture.supplyAsync(() -> {
@@ -2366,6 +2413,10 @@ public class TradeService {
             delivered += outcome[0];
             kept += outcome[1];
             retry |= outcome[2] > 0;
+            if (outcome[2] == LOCKED) {
+                writableUntil = -1;
+                break; // each further entry would hold the server for as long again
+            }
         }
         pruneLegacyDeliveries(player, entries);
         if (held > 0) {
@@ -2745,9 +2796,13 @@ public class TradeService {
         return tokens;
     }
 
+    /** What {@link #handOver} reports for an entry that another writer kept it from claiming. */
+    private static final int LOCKED = 2;
+
     /**
      * Claim one entry and hand over what fits. Returns {items handed over, items kept listed because they
-     * did not fit, 1 if the entry could not be claimed and waits for a later join}.
+     * did not fit, 1 if the entry could not be claimed and waits for a later join, or LOCKED if that was because of
+     * another writer}.
      * <p>
      * The items go into the inventory first, in memory, to learn what fits; nothing can reach the
      * player's saved data before the claim below, as this all runs on the main thread. If the claim does
@@ -2821,7 +2876,7 @@ public class TradeService {
             if (!won) {
                 player.getInventory().removeItem(given.toArray(new ItemStack[0]));
                 plugin.getLogger().error(e, tradeText.log("log_pending_return_mark_failed", arg("player", player.getName()), arg("id", String.valueOf(entry.getId()))));
-                return new int[] {0, 0, 1};
+                return new int[] {0, 0, StakeJournal.busy(e) ? LOCKED : 1};
             }
         }
         if (!won) {

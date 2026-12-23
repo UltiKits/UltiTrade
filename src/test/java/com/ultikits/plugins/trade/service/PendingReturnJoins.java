@@ -1,7 +1,9 @@
 package com.ultikits.plugins.trade.service;
 
+import com.ultikits.plugins.trade.UltiTradeTestHelper;
 import org.bukkit.entity.Player;
 
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
 /** Test support: a join, and the server tick that hands over what the join found. */
@@ -22,7 +24,26 @@ final class PendingReturnJoins {
     /** What follows a join that the test caused itself, for example through the listener. */
     static void finish(TradeService service, Player player) {
         awaitReads(service);
-        service.handOverReadReturns(id -> id.equals(player.getUniqueId()) ? player : null);
+        for (int tick = 0; tick < 2; tick++) { // the first one asks whether the database takes writes
+            service.handOverReadReturns(id -> id.equals(player.getUniqueId()) ? player : null);
+            awaitWriteCheck(service);
+        }
+    }
+
+    private static void awaitWriteCheck(TradeService service) {
+        try {
+            CompletableFuture<?> check = UltiTradeTestHelper.getField(service, "writeCheck");
+            if (check != null) {
+                check.handle((done, failed) -> done).get(10, TimeUnit.SECONDS);
+            }
+        } catch (Exception failure) {
+            throw new AssertionError("The check did not end", failure);
+        }
+    }
+
+    /** Whether a database call is the check, which a test that lets a certain call fail does not mean. */
+    static boolean isWriteCheck(Object[] arguments) {
+        return arguments != null && arguments.length > 0 && TradeService.WRITE_CHECK_ID.equals(arguments[0]);
     }
 
     static void awaitReads(TradeService service) {

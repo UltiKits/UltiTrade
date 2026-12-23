@@ -42,6 +42,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   or slow. The items are saved in the background and stay with the module until the result is known. A stop waits up to
   30 seconds for a save that is still running. ([#143](https://github.com/UltiKits/UltiTrade/issues/143))
   取消交易时若放入物品的玩家已离线，数据库被锁或响应慢不再卡住服务器。物品改在后台保存，结果明确之前一直由模块保管；停服时最多等待 30 秒，让正在进行的保存完成。
+- A player with a saved trade return who joins while the database is locked no longer freezes the server. The module
+  checks in the background whether the database takes writes and hands the items over once it does. The player is told
+  to wait and does not have to rejoin. ([#145](https://github.com/UltiKits/UltiTrade/issues/145))
+  有待退物品的玩家在数据库被锁时进服，不再卡住服务器。本模块先在后台确认数据库能写入，之后再发还物品；玩家会收到等待提示，无需重新进服。
 - While the database keeps refusing the clean-up of returned stakes or the recovery after a restart, the retries now slow
   down, from every second to every 16 seconds and from every 5 to every 80 seconds. The console shows the stack trace
   once, one line for each further failure and one line when it succeeds. The clean-up used to log a stack trace every

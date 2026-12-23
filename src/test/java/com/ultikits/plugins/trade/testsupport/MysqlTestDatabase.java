@@ -45,6 +45,11 @@ public final class MysqlTestDatabase implements AutoCloseable {
         return operator;
     }
 
+    /** Another client of the same database, for example one that holds a lock. */
+    public Connection connect() throws SQLException {
+        return database.getConnection();
+    }
+
     @Override
     public void close() throws SQLException {
         execute("DROP DATABASE " + name);
