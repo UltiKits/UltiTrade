@@ -180,7 +180,7 @@ final class StakeJournal {
             if (buyer == null) {
                 lostStakes.add(id);
             }
-            throw new IllegalStateException("Missing active stake " + id);
+            throw new IllegalStateException("Missing active stake " + stakeId(id));
         }
         if (buyer != null) {
             row.setOwnerUuid(buyer.toString());
@@ -189,7 +189,7 @@ final class StakeJournal {
         row.setItems("");
         row.setDeliveryToken(claim);
         if (!store.updateIf(row, WhereCondition.builder().column("delivery_token").value(token).build())) {
-            throw new IllegalStateException("Cannot hold stake " + id);
+            throw new IllegalStateException("Cannot hold stake " + stakeId(id));
         }
     }
 
@@ -247,7 +247,7 @@ final class StakeJournal {
                 store.insert(next);
             }
         } else if (!token.equals(current.getDeliveryToken()) || store.updateCounted(next) != 1) {
-            throw new IllegalStateException("Cannot update stake " + id);
+            throw new IllegalStateException("Cannot update stake " + stakeId(id));
         }
     }
 }

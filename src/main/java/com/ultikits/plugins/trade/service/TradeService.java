@@ -2028,7 +2028,9 @@ public class TradeService {
         Throwable failure = journal.retirementFailure();
         if (failure != noticedCleanupFailure) {
             noticedCleanupFailure = failure;
-            cleanupNotice.failed(now, plugin.getLogger(), failure, " " + journal.failedRetirements());
+            // The row's own ID: without its prefix it is the ID of the owner's return, which may be unclaimed.
+            cleanupNotice.failed(now, plugin.getLogger(), failure, " "
+                    + journal.failedRetirements().stream().map(StakeJournal::stakeId).sorted().toList());
         } else if (cleanupNotice.failing() && journal.unretiredStakeIds().isEmpty()) {
             cleanupNotice.succeeded(plugin.getLogger());
         }

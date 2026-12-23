@@ -126,6 +126,8 @@ class TradeRepeatedFailureTest {
         assertThat(attempts).containsExactly(0, 1, 3, 7, 15, 31, 47);
         assertThat(traces).singleElement().asString().contains("stakes", "Trying again in 1 second");
         assertThat(lines).hasSize(6).allMatch(line -> line.contains("refused by a trigger") && !line.contains("\n"));
+        assertThat(traces).as("the ID of the row").allMatch(line -> line.contains("[stake_" + key + "]"));
+        assertThat(lines).allMatch(line -> line.contains("[stake_" + key + "]"));
         assertThat(lines.getLast()).contains("Trying again in 16 seconds");
 
         faulty = false;
@@ -136,6 +138,32 @@ class TradeRepeatedFailureTest {
         assertThat(attempts).hasSize(8);
         assertThat(traces).hasSize(1);
         assertThat(lines).singleElement().asString().contains("7 failed tries");
+    }
+
+    /**
+     * Without its prefix the ID of a row saved during the trade is the ID of the owner's return, which may still wait
+     * for the owner. An administrator who deleted the row with that ID would delete the items.
+     */
+    @Test
+    void everyIdInAFailedCleanupIsTheIdOfItsRow() throws Exception {
+        StakeJournal journal = attach(new StakeJournal(store, dir.resolve("server"), Set.of()));
+        UUID owner = UUID.randomUUID();
+        String returnId = UUID.randomUUID() + "_" + owner;
+        journal.save(returnId, owner, "offer", 1).join();
+        PendingStakeReturn changed = table.getById("stake_" + returnId);
+        changed.setDeliveryToken("another server");
+        table.update(changed);
+        journal.save(returnId, owner, "offer", 1).handle((ignored, failure) -> {
+            assertThat(failure).hasStackTraceContaining("stake_" + returnId);
+            return null;
+        }).join();
+
+        journal.retireAll(Set.of(returnId), "claimed|test").handle((ignored, failure) -> null).join();
+        run(journal, 5);
+
+        assertThat(lines).isNotEmpty().allMatch(line -> line.contains("Missing active stake"));
+        assertThat(traces).hasSize(1);
+        assertThat(String.join("\n", traces) + String.join("\n", lines)).doesNotContainPattern("(?<!stake_)" + returnId);
     }
 
     @Test
