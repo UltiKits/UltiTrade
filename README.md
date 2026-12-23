@@ -405,8 +405,9 @@ See [the 6.x to 7.x upgrade guide](docs/migration-6x-to-7x.md) before upgrading.
   players get their items back and the saved copies are removed from the database. If the database cannot be reached,
   the module keeps trying for up to 30 seconds, so allow the server at least a minute to stop before it is killed. If
   the database is still away then, the console prints `Stake cleanup incomplete at shutdown.` with the IDs of the
-  `trade_pending_returns` rows that are left. Check that the players have the items and delete those rows before you
-  start the server again. Items that did not fit in a full inventory lie on the ground where the player stood. Otherwise the players receive the items a second time (UltiKits/UltiTrade#140).
+  `trade_pending_returns` rows that are left. Check that the players have the items; what did not
+  fit in a full inventory lies on the ground where the player stood. Then delete those rows before you start the server
+  again, or the players receive the items a second time (UltiKits/UltiTrade#140).
 - **An empty-row cleanup failure is not a held return.** Its warning says the row lists no items and
   removal will be retried at a later join; it does not appear in `/trade pending list`. A confirmation
   failure still leaves a held return for the administrator to check (UltiKits/UltiTrade#62).
@@ -461,8 +462,8 @@ See [the 6.x to 7.x upgrade guide](docs/migration-6x-to-7x.md) before upgrading.
   但 MySQL 之后仍可能完成这次写入。若 `/trade pending redeliver` 或 `/trade pending void` 提示结果未知，请先用 `/trade pending list` 核对，再重试或手动补发物品。
 - **停服时数据库断线可能使押入的物品退还两次。** 带着进行中的交易停服时，物品会退回玩家背包，数据库里保存的副本随后删除。
   若此时连不上数据库，本模块会在最多 30 秒内反复重试，因此请给服务器至少一分钟的停止时间，不要提前强制结束进程。若到时仍连不上，
-  控制台会打印 `Stake cleanup incomplete at shutdown.` 和 `trade_pending_returns` 表中剩余行的 ID。再次启动服务器前，
-  请确认玩家已持有这些物品，并删除这些行；背包已满时，装不下的物品会掉在玩家脚下。否则玩家会再次收到同样的物品（UltiKits/UltiTrade#140）。
+  控制台会打印 `Stake cleanup incomplete at shutdown.` 和 `trade_pending_returns` 表中剩余行的 ID。请先确认玩家已持有这些物品
+  （背包已满时，装不下的会掉在玩家脚下），再删除这些行，然后启动服务器；不删除，玩家会再次收到同样的物品（UltiKits/UltiTrade#140）。
 - **空条目删除失败不代表暂扣。** 此时警告说明该行不含物品，将在玩家下次进服时重试删除；它不会出现在 `/trade pending list`。确认失败仍会保留暂扣条目，
   需要管理员核对（UltiKits/UltiTrade#62）。
 - **服务器目录名过长会使 MySQL 上的待返还占用失败。** 写入 `trade_pending_returns.delivery_token`（`VARCHAR(255)`）的占用标记
