@@ -184,6 +184,7 @@ class TradePendingReturnClaimStateTest {
         assertThat(rows()).filteredOn(StakeJournal::recovered).hasSize(1);
         for (int tick = 0; tick <= 100; tick++) {
             service.refreshConfirmationCountdowns();
+            server.getScheduler().performOneTick();
         }
         recovery.pending().get(5, java.util.concurrent.TimeUnit.SECONDS);
         service.refreshConfirmationCountdowns();

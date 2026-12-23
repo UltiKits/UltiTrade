@@ -37,6 +37,12 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   ([#140](https://github.com/UltiKits/UltiTrade/issues/140))
   带着进行中的交易停服时若连不上数据库，现在会在最多 30 秒内反复重试删除已退还物品的副本。此前只尝试一次，失败后玩家会在重启后再次收到这些物品。
   若仍然失败，控制台会列出下次启动前需要删除的行。
+- While the database keeps refusing the clean-up of returned stakes or the recovery after a restart, the retries now slow
+  down, from every second to every 16 seconds and from every 5 to every 80 seconds. The console shows the stack trace
+  once, one line for each further failure and one line when it succeeds. The clean-up used to log a stack trace every
+  second. ([#142](https://github.com/UltiKits/UltiTrade/issues/142))
+  数据库持续拒绝清理已退还的物品记录，或重启后的恢复持续失败时，重试间隔现在会逐渐拉长：清理从 1 秒到 16 秒，恢复从 5 秒到 80 秒。
+  控制台只在首次失败时输出完整堆栈，之后每次失败一行，成功时一行；此前清理失败会每秒输出一次堆栈。
 - When storage fails during `/trade pending redeliver`, `/trade pending void` or a trade-settings change, the messages no
   longer say that nothing was changed. On UltiTools-API 7.8.0, MySQL reads time out after 30 seconds by default, and MySQL
   may still store the change afterwards. Check `/trade pending list` before trying again or replacing items.

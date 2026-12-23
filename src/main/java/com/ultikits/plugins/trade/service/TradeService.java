@@ -120,7 +120,9 @@ public class TradeService {
     private StakeJournal journal;
     private final Map<CompletableFuture<Void>, Runnable> settlements = new LinkedHashMap<>();
     private CompletableFuture<Void> recovery;
-    private int recoveryRetryTicks;
+    private final RetryNotice recoveryNotice = new RetryNotice("Stake recovery", 100);
+    private final RetryNotice cleanupNotice = new RetryNotice("Clean-up of trade stakes", 20);
+    private Throwable noticedCleanupFailure;
     private final Set<String> undeliveredOnUnload = new HashSet<>();
     private final Set<UUID> earlyJoins = new HashSet<>();
     // Saved stakes being read off the server thread, by owner. Used on the server thread only.
@@ -1210,13 +1212,15 @@ public class TradeService {
                 settlements.remove(write).run();
             }
         }
-        if (recoveryRetryTicks > 0 && --recoveryRetryTicks == 0) {
+        int now = Bukkit.getCurrentTick();
+        if (recovery == null && recoveryNotice.due(now)) {
             recovery = journal.retryRecovery(Set.copyOf(activeSessions.keySet()));
         }
         if (recovery != null && recovery.isDone()) {
             if (recovery.isCompletedExceptionally()) {
-                plugin.getLogger().error(recovery.exceptionNow(), "Stake recovery incomplete. Retrying in five seconds.");
-                recoveryRetryTicks = 100;
+                recoveryNotice.failed(now, plugin.getLogger(), recovery.exceptionNow(), "");
+            } else {
+                recoveryNotice.succeeded(plugin.getLogger());
             }
             earlyJoins.addAll(journal.recoveredOwners());
             recovery = null;
@@ -1228,6 +1232,7 @@ public class TradeService {
             }
             earlyJoins.clear();
         }
+        noticeCleanup(now);
         handOverReadReturns(Bukkit::getPlayer);
         for (TradeSession trade : activeSessions.values()) {
             if (trade.stakeSaveFailed()) {
@@ -1928,10 +1933,13 @@ public class TradeService {
             plugin.getLogger().error(failure != null ? failure : journal.retirementFailure(),
                     "Stake cleanup incomplete at shutdown. The items of these trade_pending_returns rows were already "
                             + "handed on: " + open + ". Check the players' items, which lie at the player's feet if the "
-                            + "inventory was full, and delete these rows before the next start, or the items can be handed out again. After a start, /trade pending list shows "
-                            + "the rows that are still there.");
+                            + "inventory was full, and delete these rows before the next start, or the items can be "
+                            + "handed out again. After a start, /trade pending list shows the rows that are still "
+                            + "there.");
         } else if (failure != null) {
             plugin.getLogger().error(failure, "Stake cleanup incomplete at shutdown. Check returns before restart.");
+        } else {
+            cleanupNotice.succeeded(plugin.getLogger());
         }
     }
 
@@ -1962,15 +1970,24 @@ public class TradeService {
         }
     }
 
+    /** A failure is logged by {@link #noticeCleanup}, or by {@link #finishStakeCleanup} during a stop. */
     private void retireStakes(Set<String> ids) {
-        var logger = plugin.getLogger();
-        if (ids.isEmpty()) {
+        if (!ids.isEmpty()) {
+            journal.retireAll(ids, newClaimMarker());
+        }
+    }
+
+    private void noticeCleanup(int now) {
+        if (journal == null) {
             return;
         }
-        journal.retireAll(ids, newClaimMarker()).exceptionally(failure -> {
-            logger.error(failure, "Could not retire trade stakes " + ids);
-            return null;
-        });
+        Throwable failure = journal.retirementFailure();
+        if (failure != noticedCleanupFailure) {
+            noticedCleanupFailure = failure;
+            cleanupNotice.failed(now, plugin.getLogger(), failure, " " + journal.failedRetirements());
+        } else if (cleanupNotice.failing() && journal.unretiredStakeIds().isEmpty()) {
+            cleanupNotice.succeeded(plugin.getLogger());
+        }
     }
 
     private void finishTransfer(StakeTransfer transfer) {
@@ -2991,7 +3008,7 @@ public class TradeService {
      */
     @Scheduled(period = 20, async = false)
     public void cleanupExpiredTradeWindows() {
-        if (journal != null && !journal.failedRetirements().isEmpty()) {
+        if (journal != null && !journal.failedRetirements().isEmpty() && cleanupNotice.due(Bukkit.getCurrentTick())) {
             retireStakes(journal.failedRetirements());
         }
         cleanupExpiredTradeWindows(nanoTime.getAsLong());
