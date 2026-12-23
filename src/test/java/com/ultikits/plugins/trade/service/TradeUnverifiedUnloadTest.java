@@ -35,6 +35,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -74,8 +76,7 @@ class TradeUnverifiedUnloadTest {
             fixture.storage().insert(invocation.getArgument(0));
             return null;
         }).when(busy).insert(any(PendingStakeReturn.class));
-        UltiTradeTestHelper.setField(trades, "pendingReturns", busy);
-        UltiTradeTestHelper.setField(trades, "returnWriter", (java.util.concurrent.Executor) Runnable::run);
+        writeReturnsInline(busy);
         disconnectAndCancel(server, fixture);
         fixture.time().advanceTicks(40);
         trades.cleanupExpiredTradeWindows();
@@ -158,6 +159,99 @@ class TradeUnverifiedUnloadTest {
         assertThat(fixture.storage().getById(fixture.sourceId())).isNull();
         assertThat(unregister(fixture)).isEmpty();
         assertThat(countStake(returned)).isEqualTo(fixture.stack().getAmount());
+    }
+
+    /**
+     * A return that is written in the background, behind a write check for somebody else: its failed read-back is
+     * noticed a tick later than an inline one, and so is the next try. The stake stays held until then, and the
+     * scheduled tasks hand it over once, without another join.
+     */
+    @Test
+    void readBackThatFailsInTheBackgroundOnlyDelaysTheHandOver(ServerMock server) throws Exception {
+        var fixture = openTrade(server);
+        var check = new CountDownLatch(1);
+        var ending = new CountDownLatch(1);
+        var fault = new StoreFault(fixture, true);
+        queueWriteCheck(server, fixture, check);
+        var logged = new Handler() {
+            @Override
+            public void publish(LogRecord record) {
+                if (record.getMessage().contains("readback failed: " + fixture.sourceId())) {
+                    await(ending); // the try has failed, but has not ended
+                }
+            }
+
+            @Override
+            public void flush() {
+            }
+
+            @Override
+            public void close() {
+            }
+        };
+        fixture.logger().addHandler(logged);
+        PlayerMock returned;
+        try {
+            disconnectAndCancel(server, fixture);
+            assertThat(fault.reads.get()).as("the write waits for the check").isZero();
+            check.countDown();
+            returned = rejoin(server, fixture);
+            ending.countDown();
+            PendingReturnJoins.awaitWrites(trades);
+        } finally {
+            check.countDown();
+            ending.countDown();
+            fixture.logger().removeHandler(logged);
+        }
+        assertThat(fault.reads.get()).isEqualTo(2);
+
+        fault.readable.set(true);
+        fixture.time().advanceTicks(20);
+        PendingReturnJoins.join(trades, returned);
+        assertThat(countStake(returned)).as("one tick before the next try").isZero();
+        assertHeldInTransit(fixture);
+        assertThat(fixture.storage().getById(fixture.sourceId())).isNotNull();
+
+        fixture.time().advanceTicks(20); // the next clean-up task tries again, and asks for the read
+        PendingReturnJoins.awaitReads(trades);
+        fixture.time().advanceTicks(2);
+        assertThat(countStake(returned)).isEqualTo(fixture.stack().getAmount());
+        assertThat(transfers()).doesNotContainKey(fixture.sourceId());
+        assertThat(fixture.storage().getById(fixture.sourceId())).isNull();
+        PendingReturnJoins.join(trades, returned);
+        assertThat(unregister(fixture)).isEmpty();
+        assertThat(countStake(returned)).isEqualTo(fixture.stack().getAmount());
+    }
+
+    /** Somebody else's saved stake asks whether the database takes writes; the answer waits for {@code gate}. */
+    private void queueWriteCheck(ServerMock server, Fixture fixture, CountDownLatch gate) throws Exception {
+        var waiting = savingPlayer(server, "Waiting" + nextPlayer.incrementAndGet(), UUID.randomUUID());
+        server.addPlayer(waiting);
+        var row = new PendingStakeReturn();
+        row.setOwnerUuid(waiting.getUniqueId().toString());
+        row.setItems(TradeService.serializeStacks(List.of(new ItemStack(Material.DIAMOND))));
+        row.setStackCount(1);
+        row.setCreatedAt(System.currentTimeMillis());
+        fixture.storage().insert(row);
+        UltiTradeTestHelper.setField(trades, "lastWritable", null);
+        Executor writer = UltiTradeTestHelper.getField(trades, "returnWriter");
+        UltiTradeTestHelper.setField(trades, "returnWriter", (Executor) task -> Thread.startVirtualThread(() -> {
+            await(gate);
+            task.run();
+        }));
+        trades.deliverPendingReturns(waiting);
+        PendingReturnJoins.awaitReads(trades);
+        fixture.time().advanceTicks(1);
+        assertThat(UltiTradeTestHelper.<CompletableFuture<?>>getField(trades, "writeCheck")).isNotDone();
+        UltiTradeTestHelper.setField(trades, "returnWriter", writer);
+    }
+
+    private static void await(CountDownLatch gate) {
+        try {
+            assertThat(gate.await(10, TimeUnit.SECONDS)).isTrue();
+        } catch (InterruptedException interrupted) {
+            throw new AssertionError(interrupted);
+        }
     }
 
     enum UncommittedWrite {
@@ -291,6 +385,17 @@ class TradeUnverifiedUnloadTest {
                 module.getDataOperator(PendingStakeReturn.class));
     }
 
+    /**
+     * From now on returns go to {@code store} on the calling thread. A write that is still queued has to end first: a
+     * recovered stake of an earlier test can have a write check under way, and the next return would run behind it on
+     * that thread.
+     */
+    private void writeReturnsInline(DataOperator<PendingStakeReturn> store) throws Exception {
+        PendingReturnJoins.awaitWrites(trades);
+        UltiTradeTestHelper.setField(trades, "pendingReturns", store);
+        UltiTradeTestHelper.setField(trades, "returnWriter", (Executor) Runnable::run);
+    }
+
     private void disconnectAndCancel(ServerMock server, Fixture fixture) {
         server.getPlayerList().disconnectPlayer(fixture.owner());
         assertThat(server.getPlayer(fixture.owner().getUniqueId())).isNull();
@@ -298,14 +403,18 @@ class TradeUnverifiedUnloadTest {
     }
 
     private static PlayerMock rejoin(ServerMock server, Fixture fixture) {
-        var returned = new PlayerMock(server, fixture.owner().getName(), fixture.owner().getUniqueId()) {
+        var returned = savingPlayer(server, fixture.owner().getName(), fixture.owner().getUniqueId());
+        server.addPlayer(returned);
+        assertThat(server.getPlayer(fixture.owner().getUniqueId())).isSameAs(returned);
+        return returned;
+    }
+
+    private static PlayerMock savingPlayer(ServerMock server, String name, UUID id) {
+        return new PlayerMock(server, name, id) {
             @Override
             public void saveData() {
             }
         };
-        server.addPlayer(returned);
-        assertThat(server.getPlayer(fixture.owner().getUniqueId())).isSameAs(returned);
-        return returned;
     }
 
     private Map<String, ?> transfers() throws Exception {
@@ -381,8 +490,7 @@ class TradeUnverifiedUnloadTest {
                 doThrow(new IllegalStateException("simulated failure before commit"))
                         .when(operator).insert(any(PendingStakeReturn.class));
             }
-            UltiTradeTestHelper.setField(trades, "pendingReturns", operator);
-            UltiTradeTestHelper.setField(trades, "returnWriter", (java.util.concurrent.Executor) Runnable::run);
+            writeReturnsInline(operator);
         }
     }
 }

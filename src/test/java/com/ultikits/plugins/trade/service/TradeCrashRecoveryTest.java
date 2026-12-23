@@ -48,6 +48,7 @@ class TradeCrashRecoveryTest {
             Thread.sleep(10);
         }
         assertThat(trade.confirmationSecondsRemaining()).isZero();
+        UltiTradeTestHelper.<StakeJournal>getField(original, "journal").pending().join();
 
         // Start from the same store without stopping, cancelling or copying the original session.
         var restarted = new TradeService();
@@ -56,11 +57,11 @@ class TradeCrashRecoveryTest {
         UltiTradeTestHelper.setField(restarted, "tradeText", original.getText());
         restarted.init();
         assertThat(restarted.getSession(owner.getUniqueId())).isNull();
-        var store = module.getDataOperator(PendingStakeReturn.class);
-        for (int i = 0; i < 300 && store.getAll().stream().noneMatch(row ->
-                row.getOwnerUuid().equals(owner.getUniqueId().toString()) && row.getDeliveryToken() == null); i++) {
-            Thread.sleep(10);
-        }
+        // A join before the recovery has ended is only noted; the released row can be read a little earlier.
+        UltiTradeTestHelper.<StakeJournal>getField(restarted, "journal").pending().join();
+        assertThat(module.getDataOperator(PendingStakeReturn.class).getAll())
+                .filteredOn(row -> row.getOwnerUuid().equals(owner.getUniqueId().toString()))
+                .singleElement().extracting(PendingStakeReturn::getDeliveryToken).isNull();
         var returning = new PlayerMock(server, owner.getName(), owner.getUniqueId()) {
             @Override public void saveData() { }
         };
