@@ -54,7 +54,7 @@ class TradeManagedUnloadTest {
     void paidEscrowGoesToBuyerOnceAcrossExperienceFailureAndUnload(ServerMock server) throws Exception {
         var manager = ((UltiTools) server.getPluginManager().getPlugin("UltiTools")).getPluginManager();
         var module = loadModule(manager);
-        var trades = module.getContext().getBean(TradeService.class);
+        var trades = module.getBeanRegistry().getBean(TradeService.class);
         var seller = server.addPlayer("Seller");
         var buyer = server.addPlayer("Buyer");
         buyer.setLevel(1);
@@ -97,7 +97,7 @@ class TradeManagedUnloadTest {
             @org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
         var manager = ((UltiTools) server.getPluginManager().getPlugin("UltiTools")).getPluginManager();
         var module = loadModule(manager);
-        var trades = module.getContext().getBean(TradeService.class);
+        var trades = module.getBeanRegistry().getBean(TradeService.class);
         var store = module.getDataOperator(PendingStakeReturn.class);
         var closed = new java.util.concurrent.atomic.AtomicBoolean();
         var stopping = new java.util.concurrent.atomic.AtomicBoolean();
@@ -140,7 +140,7 @@ class TradeManagedUnloadTest {
     void activeOfferSurvivesLossOfTheSession(ServerMock server) throws Exception {
         var manager = ((UltiTools) server.getPluginManager().getPlugin("UltiTools")).getPluginManager();
         var module = loadModule(manager);
-        var trades = module.getContext().getBean(TradeService.class);
+        var trades = module.getBeanRegistry().getBean(TradeService.class);
         var store = module.getDataOperator(PendingStakeReturn.class);
         var owner = server.addPlayer("OfferOwner");
         var partner = server.addPlayer("OtherTrader");
@@ -171,7 +171,7 @@ class TradeManagedUnloadTest {
     void provisionalOfferCannotSettleAndAFailedSaveReturnsIt(ServerMock server) throws Exception {
         var manager = ((UltiTools) server.getPluginManager().getPlugin("UltiTools")).getPluginManager();
         var module = loadModule(manager);
-        var trades = module.getContext().getBean(TradeService.class);
+        var trades = module.getBeanRegistry().getBean(TradeService.class);
         var owner = server.addPlayer("SavingOwner");
         owner.setLocale(java.util.Locale.US);
         var partner = server.addPlayer("WaitingTrader");
@@ -209,7 +209,7 @@ class TradeManagedUnloadTest {
         var manager = ((UltiTools) server.getPluginManager().getPlugin("UltiTools")).getPluginManager();
         var module = loadModule(manager);
         module.getConfig(TradeConfig.class).setConfirmThreshold(1);
-        var trades = module.getContext().getBean(TradeService.class);
+        var trades = module.getBeanRegistry().getBean(TradeService.class);
         var clock = new AtomicLong(System.nanoTime());
         UltiTradeTestHelper.setField(trades, "nanoTime", (LongSupplier) clock::get);
         var owner = server.addPlayer("StakeOwner");
@@ -252,7 +252,7 @@ class TradeManagedUnloadTest {
             audit.insert(row);
             return null;
         }).when(auditWrite).insert(any(TradeLogData.class));
-        UltiTradeTestHelper.setField(module.getContext().getBean(TradeLogService.class), "logOperator", auditWrite);
+        UltiTradeTestHelper.setField(module.getBeanRegistry().getBean(TradeLogService.class), "logOperator", auditWrite);
         var operator = module.getDataOperator(PendingStakeReturn.class);
         var buyer = server.addPlayer("StillHere");
         var offline = server.addPlayer("WentOffline");
@@ -324,7 +324,7 @@ class TradeManagedUnloadTest {
     void unregisterAuditsTheLastCommittedEditsWithoutAnotherTick(ServerMock server) throws Exception {
         var manager = ((UltiTools) server.getPluginManager().getPlugin("UltiTools")).getPluginManager();
         var module = loadModule(manager);
-        var trades = module.getContext().getBean(TradeService.class);
+        var trades = module.getBeanRegistry().getBean(TradeService.class);
         var owner = server.addPlayer("LastEditOwner");
         var partner = server.addPlayer("LastEditPartner");
         var time = new TestTime(server);

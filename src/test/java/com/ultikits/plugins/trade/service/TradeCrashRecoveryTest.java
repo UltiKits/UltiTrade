@@ -30,7 +30,7 @@ class TradeCrashRecoveryTest {
     void aFreshServiceReturnsTheWindowOfferOnceWithoutCancellation(ServerMock server) throws Exception {
         var manager = ((UltiTools) server.getPluginManager().getPlugin("UltiTools")).getPluginManager();
         var module = manager.getPluginList().stream().filter(UltiTrade.class::isInstance).findFirst().orElseThrow();
-        var original = module.getContext().getBean(TradeService.class);
+        var original = module.getBeanRegistry().getBean(TradeService.class);
         var owner = server.addPlayer("ReturningTrader");
         var partner = server.addPlayer("OtherTrader");
         var time = new TestTime(server);

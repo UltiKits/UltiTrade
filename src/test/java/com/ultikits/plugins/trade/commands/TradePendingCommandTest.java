@@ -100,6 +100,29 @@ class TradePendingCommandTest {
     }
 
     @Test
+    @DisplayName("a storage error reports an unknown result and names the list command to check")
+    void aStorageErrorReportsAnUnknownResult() {
+        when(tradeService.voidHeld("row-3")).thenReturn(TradeService.HeldResolution.FAILED);
+
+        command.pendingVoid(console, "row-3");
+
+        assertThat(String.join("\n", sent())).contains("row-3", "unknown", "/trade pending list");
+    }
+
+    @Test
+    @DisplayName("no storage-error text claims that nothing was changed: a write that timed out may still be stored")
+    void storageErrorTextsDoNotClaimNothingChanged() {
+        for (String key : List.of("pending_resolve_failed", "log_pending_return_resolve_failed", "settings_not_saved")) {
+            assertThat(CatalogueText.text("en", key)).as("en %s", key).doesNotContain("nothing was changed");
+            assertThat(CatalogueText.text("zh", key)).as("zh %s", key).doesNotContain("未做任何");
+        }
+        for (String key : List.of("pending_resolve_failed", "log_pending_return_resolve_failed")) {
+            assertThat(CatalogueText.text("en", key)).as("en %s", key).contains("unknown", "/trade pending list");
+            assertThat(CatalogueText.text("zh", key)).as("zh %s", key).contains("结果未知", "/trade pending list");
+        }
+    }
+
+    @Test
     @DisplayName("the framework accepts the command class: no method widens the class-level target, so /trade still registers (Codex run 1 P1)")
     void theFrameworkAcceptsTheTargetComposition() {
         assertThat(com.ultikits.ultitools.abstracts.command.validation.CmdTargetComposition.check(TradeCommand.class)).isEmpty();

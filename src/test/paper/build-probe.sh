@@ -4,7 +4,7 @@
 # The probe is not part of the module JAR and not part of `mvn test`: it is a Bukkit plugin loaded by
 # a real server together with the shipped UltiTrade module, so it is compiled against the API of the
 # server it will run on -- once for the old runtime (UltiTools-API 6.3.0 + Paper 1.21.11, JDK 21) that
-# seeds the rows, once for the target runtime (UltiTools-API 7.1.0 + Paper 26.3, JDK 25) that reads
+# seeds the rows, once for the target runtime (UltiTools-API 7.8.0 + Paper 26.3, JDK 25) that reads
 # them back. `probe-plugin.yml` becomes the JAR's own `plugin.yml`.
 #
 # The classpath comes from a throwaway POM that declares only those two artifacts, so neither the
@@ -23,7 +23,7 @@ fi
 repo=$(cd "$(dirname "$0")/../../.." && pwd)
 mvn=${MVN:-$(command -v mvn)}
 api_old=${API_OLD:-6.3.0}
-api_new=${API_NEW:-7.1.0}
+api_new=${API_NEW:-7.8.0}
 paper_old=${PAPER_OLD:-1.21.11-R0.1-SNAPSHOT}
 paper_new=${PAPER_NEW:-26.3.build.258-stable}
 

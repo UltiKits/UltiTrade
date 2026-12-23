@@ -648,8 +648,8 @@ public class TradeLogService {
      * @param player     the player doing the blocking
      * @param targetUuid the player to block
      * @return {@link SettingsWrite#WRITTEN}; {@link SettingsWrite#UNCHANGED} when the stored list already
-     *         holds the target; {@link SettingsWrite#BUSY} or {@link SettingsWrite#FAILED} when nothing
-     *         could be written
+     *         holds the target; {@link SettingsWrite#BUSY} when nothing was written;
+     *         {@link SettingsWrite#FAILED} when the write is not confirmed
      */
     public SettingsWrite block(Player player, UUID targetUuid) {
         String target = targetUuid.toString();
@@ -675,7 +675,7 @@ public class TradeLogService {
          * written, and the player is asked to try again.
          */
         BUSY,
-        /** The storage failed; nothing was written. */
+        /** The storage failed; the write is not confirmed, and one that timed out may still be stored. */
         FAILED
     }
 
@@ -917,8 +917,8 @@ public class TradeLogService {
      * @param player     the player doing the unblocking
      * @param targetUuid the player to unblock
      * @return {@link SettingsWrite#WRITTEN}; {@link SettingsWrite#UNCHANGED} when the stored list does not
-     *         hold the target; {@link SettingsWrite#BUSY} or {@link SettingsWrite#FAILED} when nothing
-     *         could be written
+     *         hold the target; {@link SettingsWrite#BUSY} when nothing was written;
+     *         {@link SettingsWrite#FAILED} when the write is not confirmed
      */
     public SettingsWrite unblock(Player player, UUID targetUuid) {
         String target = targetUuid.toString();

@@ -10,6 +10,10 @@ import org.sqlite.SQLiteDataSource;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.SQLException;
+import java.sql.Statement;
 
 /**
  * Test support: one SQLite database file that several "servers" open, each through its own instance of
@@ -32,7 +36,15 @@ public final class SharedSqliteDatabase {
 
     /** A fresh, empty database file in {@code dir}. */
     public static SharedSqliteDatabase in(Path dir) throws IOException {
-        return new SharedSqliteDatabase(Files.createTempFile(dir, "shared", ".db"));
+        Path file = Files.createTempFile(dir, "shared", ".db");
+        // The framework's SQLite store runs in WAL mode; the mode is kept in the file.
+        try (Connection connection = DriverManager.getConnection("jdbc:sqlite:" + file.toAbsolutePath());
+             Statement statement = connection.createStatement()) {
+            statement.execute("PRAGMA journal_mode=WAL");
+        } catch (SQLException e) {
+            throw new IOException(e);
+        }
+        return new SharedSqliteDatabase(file);
     }
 
     /** What one server opens: a new operator on the shared file. */

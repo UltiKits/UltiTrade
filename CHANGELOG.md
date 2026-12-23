@@ -7,6 +7,22 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- UltiTrade now requires UltiTools-API 7.8.0 or later (`api-version: 780`). Update UltiTools before installing this
+  version. On an older framework the module does not start.
+  UltiTrade 现在需要 UltiTools-API 7.8.0 或更高版本（`api-version: 780`）。安装此版本前请先更新 UltiTools；在更旧的框架上本模块不会启动。
+- UltiTools-API 7.8.0 opens SQLite with `sqlite.synchronous: NORMAL` by default. A crash of the server process loses
+  nothing, but a power loss or operating-system crash can roll back the last few changes, so a saved stake return can
+  be lost or handed over twice. Set `sqlite.synchronous: FULL` in `plugins/UltiTools/config.yml` and restart to sync
+  every change to disk as before.
+  UltiTools-API 7.8.0 默认以 `sqlite.synchronous: NORMAL` 打开 SQLite。仅服务端进程崩溃不会丢数据，但断电或操作系统崩溃可能回滚最后几次改动，
+  使待返还的物品丢失或重复发还。如需像以前一样每次改动都同步到磁盘，请在 `plugins/UltiTools/config.yml` 中设置
+  `sqlite.synchronous: FULL` 并重启服务器。
+- A player without `ultitrade.admin` who runs `/trade pending list` is now told which permission is missing instead of
+  getting the unknown-command reply. No held entries are shown.
+  缺少 `ultitrade.admin` 的玩家执行 `/trade pending list` 时，现在会提示缺少的权限，不再提示未知命令；仍不显示暂扣清单。
+
 ### Fixed
 
 - A player with a saved trade return no longer freezes the server when they join. Items saved in an old format are now
@@ -15,6 +31,16 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   first, the items stay saved for the next join. ([#106](https://github.com/UltiKits/UltiTrade/issues/106))
   有待退物品的玩家进服时不再卡住服务器。旧格式的物品改在后台读取，读完立即发给玩家；届时玩家正在交易或已死亡的，
   等交易结束或重生后再发。读完之前玩家离开或服务器停止，物品仍保留到下次进服。
+- When storage fails during `/trade pending redeliver`, `/trade pending void` or a trade-settings change, the messages no
+  longer say that nothing was changed. On UltiTools-API 7.8.0, MySQL reads time out after 30 seconds by default, and MySQL
+  may still store the change afterwards. Check `/trade pending list` before trying again or replacing items.
+  `/trade pending redeliver`、`/trade pending void` 或交易设置修改遇到存储错误时，提示不再声称未做任何更改。UltiTools-API 7.8.0 默认在 MySQL
+  连续 30 秒未返回数据时超时，而 MySQL 之后仍可能保存这次改动。重试或补发物品前，请先用 `/trade pending list` 核对。
+- On UltiTools-API 7.8.0's SQLite storage, saving or removing a staked-item return is retried when another write
+  commits first. Without the retry, the module could treat such a return as not saved.
+  在 UltiTools-API 7.8.0 的 SQLite 存储上，保存或移除待返还物品时若有其他写入抢先提交，现在会重试；否则模块可能把该条返还当作未保存。
+- UltiTrade no longer triggers the framework's start-up warning about `@Autowired` on a constructor.
+  启动时不再触发框架关于构造方法上 `@Autowired` 的警告。
 
 ## [3.0.0] - 2026-12-07
 

@@ -1,6 +1,6 @@
 # UltiTrade
 
-[![UltiTools-API](https://img.shields.io/badge/UltiTools--API-7.1.0%2B-blue)](https://github.com/UltiKits/UltiTools-Reborn)
+[![UltiTools-API](https://img.shields.io/badge/UltiTools--API-7.8.0%2B-blue)](https://github.com/UltiKits/UltiTools-Reborn)
 
 UltiTrade 是一个功能完整的 Minecraft 玩家间交易系统插件，基于 UltiTools-API 框架开发。支持物品、金币、经验交易，具有完善的安全机制和丰富的用户体验功能。
 
@@ -31,7 +31,7 @@ UltiTrade 是一个功能完整的 Minecraft 玩家间交易系统插件，基�
 ## 📦 安装
 
 1. 安装前置插件：
-   - [UltiTools-API](https://github.com/UltiKits/UltiTools-Reborn) 7.1.0 或更高版本（必需）。本模块声明 `api-version: 710`
+   - [UltiTools-API](https://github.com/UltiKits/UltiTools-Reborn) 7.8.0 或更高版本（必需）。本模块声明 `api-version: 780`
    - [Vault](https://www.spigotmc.org/resources/vault.34315/) (金币交易)
    - [PlaceholderAPI](https://www.spigotmc.org/resources/placeholderapi.6245/) 2.12.3 或更高版本（可选）
 
@@ -56,8 +56,8 @@ UltiTrade 是一个功能完整的 Minecraft 玩家间交易系统插件，基�
 
 **命令别名:** `/t`
 
-UltiTools-API 7.1.0 hides subcommands the player lacks permission to run; for example, `/trade pending list` returns the framework's unknown-command reply and no held entries if the player lacks `ultitrade.admin`.
-UltiTools-API 7.1.0 会隐藏玩家无权执行的子命令；例如缺少 `ultitrade.admin` 时，`/trade pending list` 会提示未知命令，不显示暂扣清单。
+UltiTools-API leaves subcommands the player lacks permission to run out of tab completion. A player without `ultitrade.admin` who runs `/trade pending list` is told that the command requires `ultitrade.admin` and sees no held entries.
+UltiTools-API 不会在命令补全中列出玩家无权执行的子命令。缺少 `ultitrade.admin` 的玩家执行 `/trade pending list` 时，会提示需要 `ultitrade.admin` 权限，不显示暂扣清单。
 
 ## ⚙️ 配置
 
@@ -178,7 +178,7 @@ enable-clickable-buttons: true # 启用聊天可点击按钮
 
 - Added an opt-in fixed trade-window lifetime (`window-timeout`), with localized notices and safe stake return on expiry (#41).
 - Added optional `server-name` for the claim label in `/trade pending list`; the resolved-meanwhile warning now asks for a duplicate check (#95). 新增可选 `server-name`，用于 `/trade pending list` 的服务器标签；“处理期间已被服主处理”的警告现在会提示检查重复物品（#95）。
-- 需要 UltiTools-API 7.1.0 或更高版本（`api-version: 710`）
+- 适配 UltiTools-API 7.1.0（`api-version: 710`）
 
 ### v1.0.0 (2026-02-18)
 
@@ -199,7 +199,7 @@ enable-clickable-buttons: true # 启用聊天可点击按钮
 
 ## 🔧 技术架构
 
-- **框架**: UltiTools-API 7.1.0+
+- **框架**: UltiTools-API 7.8.0+
 - **注解驱动**: `@Service`, `@Autowired`, `@CmdMapping`, `@Table`, `@Scheduled`
 - **数据持久化**: Query DSL + DataOperator ORM
 - **依赖注入**: UltiTools IoC 容器
@@ -207,7 +207,7 @@ enable-clickable-buttons: true # 启用聊天可点击按钮
 
 ### UltiTools-API 6.2.0 起的新特性应用
 
-本插件使用 UltiTools-API 6.2.0 起引入的模式（当前要求 7.1.0 或更高版本）：
+本插件使用 UltiTools-API 6.2.0 起引入的模式（当前要求 7.8.0 或更高版本）：
 
 #### 1. Query DSL (查询构建器)
 
@@ -392,6 +392,20 @@ See [the 6.x to 7.x upgrade guide](docs/migration-6x-to-7x.md) before upgrading.
 - **JSON storage has a crash window.** Pending-return changes reach disk at the framework's next flush
   (`datasource.flushRate` seconds, and at shutdown). A crash before that flush can lose a saved return or
   hand the items over twice, even if the player data was saved. SQLite and MySQL write the row at once.
+- **On SQLite, a power loss or operating-system crash can undo the last writes.** UltiTools-API 7.8.0 opens SQLite
+  with `sqlite.synchronous: NORMAL` by default: a crash of the server process loses nothing, but if the whole machine
+  goes down, the last few changes can be rolled back although the player data was already saved. A saved return can
+  then be lost, or its items handed over twice. To sync every change to disk as before, set
+  `sqlite.synchronous: FULL` in `plugins/UltiTools/config.yml` and restart the server.
+- **On MySQL, a write that times out may still be stored.** UltiTools-API 7.8.0 stops waiting after 30 seconds without
+  data (`mysql.socketTimeout` in `plugins/UltiTools/config.yml`), but MySQL can finish the write afterwards. If
+  `/trade pending redeliver` or `/trade pending void` reports an unknown result, check `/trade pending list` before
+  trying again or replacing items by hand.
+- **Losing the database while the server stops can return a stake twice.** If the server stops normally with a trade
+  open and the write that marks its stakes as returned fails, the players keep the returned items and receive them
+  again when they join after the restart. The console prints `Stake cleanup incomplete at shutdown. Check returns before
+  restart.` Check the `trade_pending_returns` table against the players' items before you start the server again
+  (UltiKits/UltiTrade#140).
 - **An empty-row cleanup failure is not a held return.** Its warning says the row lists no items and
   removal will be retried at a later join; it does not appear in `/trade pending list`. A confirmation
   failure still leaves a held return for the administrator to check (UltiKits/UltiTrade#62).
@@ -439,6 +453,14 @@ See [the 6.x to 7.x upgrade guide](docs/migration-6x-to-7x.md) before upgrading.
   无法解析目录时仅显示地址。这只是诊断标签，不保证全局唯一；请使用不同的服务器目录名，或维护同名后端的外部对照。已有记录保留创建时的标签。
 - **JSON 存储存在崩溃窗口。** 待返还记录在框架下次写盘时才落盘（间隔 `datasource.flushRate` 秒，及正常关服时）。此前崩溃可能丢失待返还记录，
   或在玩家数据已保存后再次发还同样的物品；SQLite 与 MySQL 会立即写入行。
+- **使用 SQLite 时，断电或操作系统崩溃可能撤销最后几次写入。** UltiTools-API 7.8.0 默认以 `sqlite.synchronous: NORMAL` 打开 SQLite：
+  仅服务端进程崩溃不会丢数据；但若整台机器宕机，即使玩家数据已经保存，最后几次改动仍可能被回滚，待返还记录可能丢失，或同样的物品被再次发还。
+  如需像以前一样每次改动都同步到磁盘，请在 `plugins/UltiTools/config.yml` 中设置 `sqlite.synchronous: FULL` 并重启服务器。
+- **使用 MySQL 时，超时的写入仍可能已保存。** UltiTools-API 7.8.0 连续 30 秒未读到数据就停止等待（`plugins/UltiTools/config.yml` 中的 `mysql.socketTimeout`），
+  但 MySQL 之后仍可能完成这次写入。若 `/trade pending redeliver` 或 `/trade pending void` 提示结果未知，请先用 `/trade pending list` 核对，再重试或手动补发物品。
+- **停服时数据库断线可能使押入的物品退还两次。** 若正常停服时仍有进行中的交易，而将其押入物品标记为已退还的写入失败，玩家会保留已退回的物品，
+  并在重启后进服时再次收到。控制台会打印 `Stake cleanup incomplete at shutdown. Check returns before restart.`。再次启动服务器前，
+  请将 `trade_pending_returns` 表与玩家实际持有的物品核对（UltiKits/UltiTrade#140）。
 - **空条目删除失败不代表暂扣。** 此时警告说明该行不含物品，将在玩家下次进服时重试删除；它不会出现在 `/trade pending list`。确认失败仍会保留暂扣条目，
   需要管理员核对（UltiKits/UltiTrade#62）。
 - **服务器目录名过长会使 MySQL 上的待返还占用失败。** 写入 `trade_pending_returns.delivery_token`（`VARCHAR(255)`）的占用标记

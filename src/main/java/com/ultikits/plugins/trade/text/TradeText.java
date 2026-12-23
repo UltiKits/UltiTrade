@@ -1,6 +1,5 @@
 package com.ultikits.plugins.trade.text;
 
-import com.ultikits.ultitools.annotations.Autowired;
 import com.ultikits.ultitools.annotations.Service;
 import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.Messages;
@@ -21,7 +20,6 @@ public class TradeText {
 
     private final Messages messages;
 
-    @Autowired
     public TradeText(Messages messages) {
         this.messages = messages;
     }
