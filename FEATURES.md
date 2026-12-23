@@ -199,7 +199,7 @@ persisted `PlayerTradeSettings`, so it reflects the value as of the player's las
 
 | ID | Behaviour | Kind | Trigger | Permission | Target | Tier | Manual | Source |
 |---|---|---|---|---|---|---|---|---|
-| ultitrade.compatibility.refuse-old-framework | The module declares `api-version: 780`, so UltiTools-API older than 7.8.0 refuses to load it before any of its start-up code runs. The module has no version check of its own (`UltiKits/UltiTrade#138`). | event | module activation | n/a | n/a | admin | brief | plugin.yml |
+| ultitrade.compatibility.refuse-old-framework | The module declares `api-version: 780`, so UltiTools-API older than 7.8.0 refuses to load it before calling `UltiTrade#registerSelf()`. The module has no version check of its own (`UltiKits/UltiTrade#138`). | event | module activation | n/a | n/a | admin | brief | plugin.yml |
 | ultitrade.compatibility.start-current-server | On the target runtime, activation logs `UltiTrade enabled!` in English, no warning about the running versions, and registers `/trade` and `/t`. Vault and PlaceholderAPI remain optional. | event | module activation | n/a | n/a | admin | brief | UltiTrade#registerSelf, TradeCommand |
 
 ## Lifecycle Hooks
