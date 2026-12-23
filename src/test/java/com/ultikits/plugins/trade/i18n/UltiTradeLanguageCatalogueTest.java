@@ -19,6 +19,7 @@ import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
@@ -78,6 +79,9 @@ class UltiTradeLanguageCatalogueTest {
         }
     }
 
+    private static final Set<String> STORAGE_RESULT_UNKNOWN = Set.of("trade.settings.not_saved",
+            "trade.pending.resolve_failed", "trade.log.pending_return_resolve_failed");
+
     @Test
     void eachMigrationRowKeepsTheOriginalTextAndNamedPlaceholders() throws Exception {
         var keys = new HashSet<>(TradeKeys.all().values());
@@ -95,6 +99,15 @@ class UltiTradeLanguageCatalogueTest {
                 if (row.group(1).equals("trade.removed.key_reason_moved")) {
                     assertThat(zh.get(row.group(1))).contains("<entry>");
                     assertThat(en.get(row.group(1))).contains("<entry>");
+                    continue;
+                }
+                // Reworded after the migration: a write that times out may still be stored, so these no longer
+                // say that nothing was changed. TradePendingCommandTest checks the new wording.
+                if (STORAGE_RESULT_UNKNOWN.contains(row.group(1))) {
+                    if (row.group(2).contains("{ID}")) {
+                        assertThat(zh.get(row.group(1))).contains("<id>");
+                        assertThat(en.get(row.group(1))).contains("<id>");
+                    }
                     continue;
                 }
                 assertSameRendering(row.group(1), row.group(2), zh.get(row.group(1)));

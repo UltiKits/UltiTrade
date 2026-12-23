@@ -47,8 +47,8 @@ public class TradeCommand extends BaseCommandExecutor {
 
     /**
      * Tell the player when a settings change was not saved, and say whether it was. A change is saved
-     * when it was written or the stored settings already held it; otherwise nothing changed anywhere and
-     * the success reply would be false (UltiKits/UltiTrade#54): a row another server kept changing gets
+     * when it was written or the stored settings already held it; otherwise the change is not
+     * confirmed and the success reply could be false (UltiKits/UltiTrade#54): a row another server kept changing gets
      * the try-again reply, a storage failure the not-saved reply (the console line names the cause).
      *
      * @return whether the change is in the stored settings

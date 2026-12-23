@@ -45,7 +45,7 @@ Paper `5ffef465eeeb5f2a3c23a24419d97c51afd7dbb4923ff42df9a3f58bba1ccfba`.
 ## Read back on the target runtime
 
 Stage an unmodified copy of the fixture in the same backend on a fresh Paper `26.3` build `258` server
-with UltiTools-API `7.1.0`, the new packaged module and the separately packaged probe. Run the same
+with UltiTools-API `7.8.0`, the new packaged module and the separately packaged probe. Run the same
 command with `verify` and that backend. The probe looks up records by primary key and recipient,
 checks the preference and audit rows, and checks exact items, amounts, metadata and nested stacks
 via the module's decoder. `verify mysql` also exercises a conditional update with stale/current
