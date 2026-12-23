@@ -144,6 +144,9 @@ public class TradeService {
     /** How long a stop waits for the stake rows to be cleaned up. A test shortens it. */
     private java.time.Duration stakeCleanupLimit = java.time.Duration.ofSeconds(30);
 
+    /** A clean-up that takes longer than this has the returned items saved while it goes on. */
+    private static final long QUICK_CLEANUP_NANOS = java.time.Duration.ofSeconds(2).toNanos();
+
     // Economy integration. Callers read the provider once per operation. Held as Object, not Economy: this
     // module declares NEITHER a hard depend NOR a softdepend on Vault in plugin.yml, so nothing
     // guarantees Vault is present when the framework autowires this @Service bean and scans it for
@@ -1879,64 +1882,83 @@ public class TradeService {
      * Waits until the stake rows of returned items are cleaned up, and tries again while that fails, because a row that
      * stays is handed over again after the restart (UltiKits/UltiTrade#140). Rows still open at the limit are named in
      * the console.
+     * <p>
+     * The server saves players and worlds only after this returns. If the process is killed during a long wait, a
+     * cleaned-up row must not have been the only record of its items, so they are saved before another try.
      */
     private void finishStakeCleanup() {
         long deadline = System.nanoTime() + stakeCleanupLimit.toNanos();
         long pause = 100;
-        boolean saved = false;
-        Exception failure;
-        while (true) {
-            failure = null;
-            try {
-                journal.pending().get(Math.max(0, deadline - System.nanoTime()), java.util.concurrent.TimeUnit.NANOSECONDS);
-            } catch (java.util.concurrent.ExecutionException failed) {
-                failure = failed;
-            } catch (java.util.concurrent.TimeoutException timeout) {
-                failure = timeout;
-                break;
-            } catch (InterruptedException interrupted) {
-                Thread.currentThread().interrupt();
-                failure = interrupted;
-                break;
-            }
-            Set<String> failed = journal.failedRetirements();
-            long remaining = java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime());
-            if (failed.isEmpty() || remaining <= 0) {
-                break;
-            }
-            if (!saved) {
-                // The server saves players only after this returns. If the process is killed while this still
-                // waits, a cleaned-up row must not be the only record of items that are in no saved inventory.
-                saved = true;
-                for (Player player : Bukkit.getOnlinePlayers()) {
-                    try {
-                        player.saveData();
-                    } catch (RuntimeException unsaved) {
-                        plugin.getLogger().warn(unsaved, "Could not save " + player.getName() + " while the stop waits "
-                                + "for the database");
+        Boolean saved = null; // null: not tried
+        Exception failure = null;
+        try {
+            while (true) {
+                long left = Math.max(0, deadline - System.nanoTime());
+                try {
+                    failure = null;
+                    journal.pending().get(saved != null ? left : Math.min(left, QUICK_CLEANUP_NANOS),
+                            java.util.concurrent.TimeUnit.NANOSECONDS);
+                } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException unfinished) {
+                    failure = unfinished;
+                }
+                boolean running = failure instanceof java.util.concurrent.TimeoutException;
+                if (!running && journal.retryableRetirements().isEmpty() || deadline - System.nanoTime() <= 0) {
+                    break;
+                }
+                if (saved == null) {
+                    saved = saveReturnedItems();
+                }
+                if (!running) {
+                    if (!saved || deadline - System.nanoTime() <= 0) {
+                        break;
                     }
+                    Thread.sleep(Math.min(pause, java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(
+                            Math.max(0, deadline - System.nanoTime()))));
+                    pause = Math.min(pause * 2, 2000);
+                    // One at a time, so that a row that cannot be changed does not keep the others.
+                    journal.retryableRetirements().forEach(id -> journal.retireAll(Set.of(id), newClaimMarker()));
                 }
             }
-            try {
-                Thread.sleep(Math.min(pause, remaining));
-            } catch (InterruptedException interrupted) {
-                Thread.currentThread().interrupt();
-                failure = interrupted;
-                break;
-            }
-            pause = Math.min(pause * 2, 2000);
-            // One at a time, so that a row that cannot be changed does not keep the others.
-            failed.forEach(id -> journal.retireAll(Set.of(id), newClaimMarker()));
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            failure = interrupted;
         }
         List<String> open = journal.unretiredStakeIds();
         if (!open.isEmpty()) {
             plugin.getLogger().error(failure != null ? failure : journal.retirementFailure(),
                     "Stake cleanup incomplete at shutdown. The items of these trade_pending_returns rows were already "
-                            + "handed on: " + open + ". Check the players' items and delete these rows before the next "
-                            + "start, or the items can be handed out again. After a start, /trade pending list shows "
+                            + "handed on: " + open + ". Check the players' items, which lie at the player's feet if the "
+                            + "inventory was full, and delete these rows before the next start, or the items can be handed out again. After a start, /trade pending list shows "
                             + "the rows that are still there.");
         } else if (failure != null) {
             plugin.getLogger().error(failure, "Stake cleanup incomplete at shutdown. Check returns before restart.");
+        }
+    }
+
+    /**
+     * Saves the players and then the worlds, as the server's own stop does; an inventory that was full had its items
+     * dropped. The rows are still there in between, so a kill there cannot lose the returned items.
+     *
+     * @return whether everything was saved; the server logs, but does not report, a file it could not write
+     */
+    private boolean saveReturnedItems() {
+        boolean saved = true;
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            saved &= savedWhileStopping(player.getName(), player::saveData);
+        }
+        for (World world : Bukkit.getWorlds()) {
+            saved &= savedWhileStopping(world.getName(), () -> world.save(true));
+        }
+        return saved;
+    }
+
+    private boolean savedWhileStopping(String name, Runnable save) {
+        try {
+            save.run();
+            return true;
+        } catch (RuntimeException unsaved) {
+            plugin.getLogger().warn(unsaved, "Could not save " + name + " while the stop waits for the database");
+            return false;
         }
     }
 

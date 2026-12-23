@@ -27,6 +27,8 @@ final class StakeJournal {
     private final Set<String> edited = ConcurrentHashMap.newKeySet();
     private final Set<String> queuedRetirements = ConcurrentHashMap.newKeySet();
     private final Set<String> failedRetirements = ConcurrentHashMap.newKeySet();
+    // Rows that somebody else changed: this server's claim on them can never succeed.
+    private final Set<String> lostStakes = ConcurrentHashMap.newKeySet();
     private volatile Throwable retirementFailure;
     private CompletableFuture<Void> tail;
     private final Set<UUID> recoveredOwners = new HashSet<>();
@@ -134,6 +136,13 @@ final class StakeJournal {
         return Set.copyOf(failedRetirements);
     }
 
+    /** The failed retirements that may succeed when tried again. */
+    Set<String> retryableRetirements() {
+        var ids = new HashSet<>(failedRetirements);
+        ids.removeAll(lostStakes);
+        return ids;
+    }
+
     CompletableFuture<Void> retireAll(Set<String> ids, String claim) {
         var keys = new HashSet<>(ids);
         keys.retainAll(edited);
@@ -168,6 +177,9 @@ final class StakeJournal {
             return;
         }
         if (row == null || !token.equals(row.getDeliveryToken())) {
+            if (buyer == null) {
+                lostStakes.add(id);
+            }
             throw new IllegalStateException("Missing active stake " + id);
         }
         if (buyer != null) {
