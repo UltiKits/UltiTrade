@@ -26,10 +26,18 @@ jobs:
         run: mvn -B clean verify
   real-paper:
     name: Packaged module on real Paper
-    if: vars.ULTITOOLS_ACCEPT_MOJANG_EULA == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
+      # A skipped job counts as passing, so a missing variable has to fail here.
+      - name: Require Minecraft EULA acceptance
+        env:
+          EULA_ACCEPTED: ${{ vars.ULTITOOLS_ACCEPT_MOJANG_EULA }}
+        run: |
+          if [ "$EULA_ACCEPTED" != true ]; then
+            echo "::error::The packaged module was not tested on Paper: the repository variable ULTITOOLS_ACCEPT_MOJANG_EULA is not 'true' for this run."
+            exit 1
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
