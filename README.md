@@ -39,6 +39,24 @@ UltiTrade 是一个功能完整的 Minecraft 玩家间交易系统插件，基�
 
 3. 重启服务器（`/ul reload` 只重载配置，不会加载新的模块 JAR）
 
+### Upgrading from 3.0.0 / 从 3.0.0 升级
+
+1. Finish all trades and stop every server that shares the database.
+   结束所有交易，停止共用数据库的全部服务器。
+2. Back up the database, the player data and, if it exists, `plugins/UltiTools/UltiTrade/server-id`.
+   备份数据库、玩家数据，以及已有的 `plugins/UltiTools/UltiTrade/server-id`。
+3. If you already use MySQL, run [docs/mysql-trade-log.sql](docs/mysql-trade-log.sql) once; running it again is
+   harmless. Without it, a trade whose item summary for one player exceeds 65,535 bytes still completes but is missing
+   from the trade log and the statistics, or its summary is cut off if MySQL is not in strict mode. SQLite and JSON need
+   nothing.
+   已在使用 MySQL 的，执行一次 [docs/mysql-trade-log.sql](docs/mysql-trade-log.sql)，重复执行无害。不执行时，单个玩家的物品摘要
+   超过 65,535 字节的交易仍会完成，但不会写入交易日志和统计；MySQL 未启用严格模式时，存下的是被截断的摘要。SQLite 和 JSON 无需处理。
+4. Update UltiTools-API to 7.8.0 and UltiTrade on every server, then start them.
+   在每台服务器上更新 UltiTools-API 到 7.8.0 和 UltiTrade，再启动。
+
+To go back to 3.0.0, finish all trades and stop normally first. After a crash, start 4.0.0 once more so it can recover
+the items. 如需换回 3.0.0，请先结束所有交易并正常停服；发生过崩溃的，先再启动一次 4.0.0 让它找回物品。
+
 从 6.x 升级时，按[文案迁移对照表](docs/migration-6x-to-7x.md#moving-customized-messages)把自定义文案移到
 `plugins/UltiTools/pluginConfig/UltiTrade/messages/<locale>.yml`。旧语言文件不会自动导入。
 
@@ -174,6 +192,11 @@ enable-clickable-buttons: true # 启用聊天可点击按钮
 
 ## 📝 更新日志
 
+### v4.0.0 (2026-12-24)
+
+- 需要 UltiTools-API 7.8.0 或更高版本；完整内容见 [CHANGELOG.md](CHANGELOG.md)。Requires UltiTools-API 7.8.0 or later. See
+  [CHANGELOG.md](CHANGELOG.md) for everything in this version.
+
 ### v3.0.0 (2026-12-07)
 
 - Added an opt-in fixed trade-window lifetime (`window-timeout`), with localized notices and safe stake return on expiry (#41).
@@ -270,6 +293,19 @@ private String guiTitle = "&6与 {PLAYER} 交易";
 | `PlayerTradeSettings` | 玩家交易设置和统计 |
 | `SerializedItemStack` | 物品序列化 (JSON) |
 | `TradeSession` | 活跃交易会话 |
+
+## Trades cut short by a crash / 因崩溃中断的交易
+
+Items offered in an open trade are saved as they change. After a crash, the next start turns them into pending returns:
+players receive them when they join, and `/trade pending list` shows them. The server recognises its own trades by
+`plugins/UltiTools/UltiTrade/server-id`, so keep that file and never copy it to another server. A crash at the very moment
+items change hands can still duplicate them or bring back the previous offer. If the crash came while a trade was being
+paid out, its items stay held in the list: check both the payment and the inventories before you release or void them.
+
+进行中的交易里放入的物品会随改动保存。崩溃后再次启动时，它们会变成待领取记录：玩家进服时收到，`/trade pending list` 也会列出。
+服务器靠 `plugins/UltiTools/UltiTrade/server-id` 识别自己的交易，请保留该文件，不要复制到其他服务器。
+恰好在物品转手时崩溃，仍可能多出一份物品，或退回的是上一次的报价。如果崩溃发生在付款结算过程中，物品会留在暂扣清单里：
+请先核对付款和双方背包，再决定重发或作废。
 
 ## Cancelled-trade item returns / 取消交易后的物品返还
 
@@ -464,7 +500,7 @@ See [the 6.x to 7.x upgrade guide](docs/migration-6x-to-7x.md) before upgrading.
   会清除暂扣条目的标记与已交付物品记录，只留下空行；升级后的服务器会在玩家下次进服时删除该行。这会抹去恢复记录，而不是重新发还。
 - **只处理已中断的发还，不要处理仍在进行的发还。** 使用 `/trade pending redeliver` 或 `/trade pending void` 前，先在所有共享数据库的服务器上停止该玩家的发还
   （例如全部停服，再只启动恢复所用的服务器，期间不让玩家进服），核对占用服务器上保存的玩家背包与末影箱。在发还进行中重新发还，可能让玩家已收到物品又排队再领一次；
-  日志提示服主在发还过程中处理了条目时，应在玩家再次进服前复核是否可能重复。新占用记录显示 `<服务器目录名>@<绑定IP>:<端口>`（如 `survival@*:25565`），
+  日志提示服主在发还过程中处理了条目时，应在玩家再次进服前复核是否可能重复。`config/trade.yml` 设置了 `server-name` 时，新占用记录显示 `<server-name>@<绑定IP>:<端口>`，否则显示 `<服务器目录名>@<绑定IP>:<端口>`（如 `survival@*:25565`），
   无法解析目录时仅显示地址。这只是诊断标签，不保证全局唯一；请使用不同的服务器目录名，或维护同名后端的外部对照。已有记录保留创建时的标签。
 - **JSON 存储存在崩溃窗口。** 待返还记录在框架下次写盘时才落盘（间隔 `datasource.flushRate` 秒，及正常关服时）。此前崩溃可能丢失待返还记录，
   或在玩家数据已保存后再次发还同样的物品；SQLite 与 MySQL 会立即写入行。
