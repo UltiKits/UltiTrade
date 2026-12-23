@@ -17,6 +17,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.ServerMock;
 import org.mockbukkit.mockbukkit.entity.PlayerMock;
@@ -38,8 +41,10 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.BooleanSupplier;
+import java.util.function.LongSupplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.AdditionalAnswers.delegatesTo;
@@ -71,6 +76,11 @@ class TradeJoinWhileDatabaseLockedTest {
     private volatile boolean refuseChecks;
     private volatile boolean refuseClaims;
     private volatile CountDownLatch held;
+    /** Every tick takes 50 milliseconds on this clock. */
+    private final AtomicLong clock = new AtomicLong();
+    /** The writes of a hand-over, and the number of the first one that meets a lock. */
+    private final AtomicInteger writes = new AtomicInteger();
+    private int lockedFrom = Integer.MAX_VALUE;
 
     @BeforeEach
     void setUp() throws Exception {
@@ -117,7 +127,11 @@ class TradeJoinWhileDatabaseLockedTest {
                 if (refuseChecks) {
                     throw busy();
                 }
-            } else if (call.equals("transaction")) {
+            } else if (List.of("transaction", "updateIf", "delById").contains(call)
+                    && writes.incrementAndGet() >= lockedFrom) {
+                throw busy();
+            }
+            if (call.equals("transaction")) {
                 claims.incrementAndGet();
                 if (refuseClaims) {
                     throw busy();
@@ -147,6 +161,7 @@ class TradeJoinWhileDatabaseLockedTest {
         UltiTradeTestHelper.setField(created, "config", config);
         UltiTradeTestHelper.setField(created, "logService", mock(TradeLogService.class));
         UltiTradeTestHelper.setField(created, "pendingReturns", store);
+        UltiTradeTestHelper.setField(created, "nanoTime", (LongSupplier) clock::get);
         return created;
     }
 
@@ -155,14 +170,21 @@ class TradeJoinWhileDatabaseLockedTest {
     }
 
     private void save(PlayerMock player, int amount) {
+        save(player, amount, null);
+    }
+
+    private void save(PlayerMock player, int amount, String token) {
         PendingStakeReturn row = new PendingStakeReturn();
         row.setOwnerUuid(player.getUniqueId().toString());
-        row.setItems(TradeService.serializeStacks(List.of(new ItemStack(Material.DIAMOND, amount))));
-        row.setStackCount(1);
+        row.setItems(amount == 0 ? ""
+                : TradeService.serializeStacks(List.of(new ItemStack(Material.DIAMOND, amount))));
+        row.setStackCount(amount == 0 ? 0 : 1);
+        row.setDeliveryToken(token);
         table.insert(row);
     }
 
     private void tick() {
+        clock.addAndGet(TimeUnit.MILLISECONDS.toNanos(50));
         service.refreshConfirmationCountdowns();
         server.getScheduler().performOneTick();
     }
@@ -212,16 +234,17 @@ class TradeJoinWhileDatabaseLockedTest {
         return UltiTradeTestHelper.getField(service, "returnWrites");
     }
 
+    private Connection connectAgain() throws Exception {
+        try (var files = Files.newDirectoryStream(dir, "*.db")) {
+            return DriverManager.getConnection("jdbc:sqlite:" + files.iterator().next());
+        }
+    }
+
     @Test
     void aLockedDatabaseDoesNotHoldTheServerThread() throws Exception {
         save(owner, 3);
         save(owner, 4);
-        Path file;
-        try (var files = Files.newDirectoryStream(dir, "*.db")) {
-            file = files.iterator().next();
-        }
-        try (Connection other = DriverManager.getConnection("jdbc:sqlite:" + file);
-             Statement lock = other.createStatement()) {
+        try (Connection other = connectAgain(); Statement lock = other.createStatement()) {
             lock.execute("BEGIN IMMEDIATE");
             Duration longest = timed(() -> service.deliverPendingReturns(owner));
             for (int tick = 0; tick < 100; tick++) {
@@ -381,6 +404,85 @@ class TradeJoinWhileDatabaseLockedTest {
 
         refuseChecks = false;
         tickUntil(() -> diamonds(owner) == 7);
+    }
+
+    /**
+     * The check for an owner who no longer waits went through. That says nothing about a lock that is there when the
+     * owner comes back, or when the server goes on after a long tick.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"quit", "death", "long tick"})
+    void anOldCheckIsNotUsedForALaterLock(String meanwhile) throws Exception {
+        save(owner, 7);
+        service.deliverPendingReturns(owner);
+        PendingReturnJoins.awaitReads(service);
+        tick();
+        writes().get(10, TimeUnit.SECONDS);
+        assertThat(checks).hasValue(1);
+        switch (meanwhile) {
+            case "quit" -> owner.disconnect();
+            case "death" -> owner.setHealth(0);
+            default -> clock.addAndGet(TimeUnit.SECONDS.toNanos(5));
+        }
+        if (!meanwhile.equals("long tick")) {
+            ticks(200);
+        }
+        try (Connection other = connectAgain(); Statement lock = other.createStatement()) {
+            lock.execute("BEGIN IMMEDIATE");
+            if (meanwhile.equals("quit")) {
+                owner.reconnect();
+                service.deliverPendingReturns(owner);
+                PendingReturnJoins.awaitReads(service);
+            } else if (meanwhile.equals("death")) {
+                owner.respawn();
+            }
+            for (int tick = 0; tick < 20; tick++) {
+                assertThat(timed(this::tick)).isLessThan(Duration.ofSeconds(1));
+            }
+            assertThat(claims).hasValue(0);
+            assertUnclaimed(1);
+            lock.execute("ROLLBACK");
+        }
+        tickUntil(() -> diamonds(owner) == 7);
+        assertThat(table.getAll()).isEmpty();
+    }
+
+    @Test
+    void anOldFailureIsNotToldToAnOwnerWhoJoinsLater() throws Exception {
+        save(owner, 7);
+        refuseChecks = true;
+        service.deliverPendingReturns(owner);
+        tickUntil(() -> !messages(owner).isEmpty());
+        owner.disconnect();
+        ticks(400);
+
+        refuseChecks = false;
+        owner.reconnect();
+        service.deliverPendingReturns(owner);
+        tickUntil(() -> diamonds(owner) == 7);
+        assertThat(messages(owner)).singleElement().asString().contains("have been returned");
+        assertThat(traces).hasSize(1);
+    }
+
+    /** Whatever write meets the lock, it is the last one, and the player is told only if items are left. */
+    @ParameterizedTest
+    @CsvSource({"3 old, 4 old, 1, 0, 7", "0, 0, 1, 0, 0", "0, 7, 1, 0, 7", "3, 3, 3, 3, 3"})
+    void theFirstLockedWriteIsTheLast(String first, String second, int locked, int received, int left) throws Exception {
+        for (String row : List.of(first, second)) {
+            save(owner, Integer.parseInt(row.split(" ")[0]), row.endsWith("old") ? "token of an old version" : null);
+        }
+        lockedFrom = locked;
+        service.deliverPendingReturns(owner);
+        tickUntil(() -> writes.get() > 0);
+        ticks(30);
+
+        assertThat(writes).hasValue(locked);
+        assertThat(diamonds(owner)).isEqualTo(received);
+        assertThat(messages(owner).stream().anyMatch(text -> text.contains("Rejoin to receive them"))).isEqualTo(left > 0);
+
+        lockedFrom = Integer.MAX_VALUE;
+        service.deliverPendingReturns(owner);
+        tickUntil(() -> diamonds(owner) == received + left && service.returnReads().isEmpty());
     }
 
     /** The lock came between the check and the claim: the server waits for one claim, not for each. */

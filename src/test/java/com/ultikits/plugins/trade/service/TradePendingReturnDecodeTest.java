@@ -194,6 +194,12 @@ class TradePendingReturnDecodeTest {
                 .filter(row -> owner.getUniqueId().toString().equals(row.getOwnerUuid())).toList();
     }
 
+    /** One tick asks whether the database takes writes, the next one takes the answer. */
+    private void handOver() {
+        service.refreshConfirmationCountdowns();
+        service.refreshConfirmationCountdowns();
+    }
+
     private void finishTheRead() {
         SlowItem.release.countDown();
         PendingReturnJoins.awaitReads(service);
@@ -213,11 +219,11 @@ class TradePendingReturnDecodeTest {
 
         assertThat(SlowItem.reader).isNotSameAs(Thread.currentThread());
         assertThat(SlowItem.reader.isDaemon()).as("a read never keeps the server process alive").isTrue();
-        service.refreshConfirmationCountdowns();
+        handOver();
         assertUnclaimed();
 
         finishTheRead();
-        service.refreshConfirmationCountdowns();
+        handOver();
         assertThat(diamonds(owner)).isEqualTo(7);
         assertThat(table.getAll()).isEmpty();
     }
@@ -229,18 +235,18 @@ class TradePendingReturnDecodeTest {
         service.deliverPendingReturns(owner);
         assertThat(service.returnReads()).singleElement().as("one read at a time").isSameAs(firstRead);
         owner.disconnect();
-        service.refreshConfirmationCountdowns();
+        handOver();
         owner.reconnect();
         service.deliverPendingReturns(owner);
         assertUnclaimed();
 
         finishTheRead();
         for (int tick = 0; tick < 3; tick++) {
-            service.refreshConfirmationCountdowns();
+            handOver();
         }
         service.deliverPendingReturns(owner);
         PendingReturnJoins.awaitReads(service);
-        service.refreshConfirmationCountdowns();
+        handOver();
         assertThat(diamonds(owner)).isEqualTo(7);
         assertThat(table.getAll()).isEmpty();
     }
@@ -250,7 +256,7 @@ class TradePendingReturnDecodeTest {
         joinAndWaitForTheRead();
         owner.disconnect();
         finishTheRead();
-        service.refreshConfirmationCountdowns();
+        handOver();
         assertUnclaimed();
 
         owner.reconnect();
@@ -291,7 +297,7 @@ class TradePendingReturnDecodeTest {
             assertThat(row.getDeliveryToken()).isNull();
         });
         finishTheRead();
-        service.refreshConfirmationCountdowns();
+        handOver();
         assertThat(diamonds(owner)).isZero();
 
         TradeService restarted = newService();
@@ -313,7 +319,7 @@ class TradePendingReturnDecodeTest {
         table.update(row);
 
         finishTheRead();
-        service.refreshConfirmationCountdowns();
+        handOver();
         assertThat(diamonds(owner)).isZero();
         assertThat(table.getAll()).singleElement().matches(held -> TradeService.isClaimMarker(held.getDeliveryToken()));
     }
@@ -328,12 +334,12 @@ class TradePendingReturnDecodeTest {
         TradeSession trade = openTrade();
 
         finishTheRead();
-        service.refreshConfirmationCountdowns();
+        handOver();
         assertUnclaimed();
         assertThat(trade.snapshotStake(owner.getUniqueId())).containsExactly(new ItemStack(Material.EMERALD, 3));
 
         service.cancelTrade(trade, Text.plain("test"));
-        service.refreshConfirmationCountdowns();
+        handOver();
         assertThat(diamonds(owner)).isEqualTo(7);
         assertThat(owner.getInventory().contains(Material.EMERALD, 3)).isTrue();
         assertThat(table.getAll()).isEmpty();
@@ -345,11 +351,11 @@ class TradePendingReturnDecodeTest {
         joinAndWaitForTheRead();
         owner.setHealth(0);
         finishTheRead();
-        service.refreshConfirmationCountdowns();
+        handOver();
         assertUnclaimed();
 
         owner.respawn();
-        service.refreshConfirmationCountdowns();
+        handOver();
         assertThat(diamonds(owner)).isEqualTo(7);
         assertThat(table.getAll()).isEmpty();
     }

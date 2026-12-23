@@ -130,8 +130,8 @@ public class TradeService {
     /** Deleting this row, which never exists, changes nothing but needs a database that takes writes. */
     static final String WRITE_CHECK_ID = "write-check";
     private final RetryNotice writeCheckNotice = new RetryNotice("Database check before handing over saved returns", 20);
-    private CompletableFuture<Void> writeCheck;
-    private int writableUntil = -1;
+    private CompletableFuture<Long> writeCheck;
+    private Long lastWritable; // when the latest check went through; null once a write has met a lock
     private final Set<UUID> toldToWait = new HashSet<>();
     private boolean localPendingStore;
     private final Map<String, StakeTransfer> stakeTransfers = new LinkedHashMap<>();
@@ -2278,6 +2278,7 @@ public class TradeService {
      * @param online the player the server has for an owner now, or {@code null}
      */
     void handOverReadReturns(java.util.function.Function<UUID, Player> online) {
+        takeWriteCheck();
         for (UUID owner : List.copyOf(returnReads.keySet())) {
             var read = returnReads.get(owner);
             Player player = online.apply(owner);
@@ -2285,7 +2286,7 @@ public class TradeService {
                 continue;
             }
             if (player != null && !databaseTakesWrites()) {
-                if (writeCheckNotice.failing() && toldToWait.add(owner)) {
+                if (writeCheck == null && toldToWait.add(owner)) {
                     tradeText.send(player, "message_pending_return_waiting");
                 }
                 continue;
@@ -2304,26 +2305,41 @@ public class TradeService {
      * is repeated with a growing delay while it fails. A stop waits for it with the other queued writes.
      */
     private boolean databaseTakesWrites() {
-        int now = Bukkit.getCurrentTick();
-        if (now > writableUntil && writeCheck == null && (!writeCheckNotice.failing() || writeCheckNotice.due(now))) {
+        if (lastWritable != null && nanoTime.getAsLong() - lastWritable <= 1_000_000_000L) {
+            return true;
+        }
+        if (writeCheck == null
+                && (!writeCheckNotice.failing() || writeCheckNotice.due(Bukkit.getCurrentTick()))) {
             writeCheck = returnWrites.handleAsync((ignored, earlier) -> {
                 if (!shuttingDown) {
                     pendingReturns.delById(WRITE_CHECK_ID);
                 }
-                return null;
+                return nanoTime.getAsLong();
             }, returnWriter);
-            returnWrites = writeCheck;
+            returnWrites = writeCheck.thenAccept(done -> { });
         }
-        if (writeCheck != null && writeCheck.isDone()) {
-            if (writeCheck.isCompletedExceptionally()) {
-                writeCheckNotice.failed(now, plugin.getLogger(), writeCheck.exceptionNow(), "");
-            } else {
-                writeCheckNotice.succeeded(plugin.getLogger());
-                writableUntil = now + 20;
-            }
-            writeCheck = null;
+        return false;
+    }
+
+    /** Takes the result of a check in the tick after it ended, whether or not anybody still waits for it. */
+    private void takeWriteCheck() {
+        if (writeCheck == null || !writeCheck.isDone()) {
+            return;
         }
-        return now <= writableUntil;
+        if (writeCheck.isCompletedExceptionally()) {
+            writeCheckNotice.failed(Bukkit.getCurrentTick(), plugin.getLogger(), writeCheck.exceptionNow(), "");
+        } else {
+            writeCheckNotice.succeeded(plugin.getLogger());
+            lastWritable = writeCheck.resultNow();
+        }
+        writeCheck = null;
+    }
+
+    /** After a write that met a lock no other one is tried: each would hold the server for as long again. */
+    private void noteLock(Exception failure) {
+        if (StakeJournal.busy(failure)) {
+            lastWritable = null;
+        }
     }
 
     Collection<? extends CompletableFuture<?>> returnReads() {
@@ -2396,6 +2412,10 @@ public class TradeService {
                 plugin.getLogger().info(tradeText.log("log_pending_return_held_skipped", arg("player", player.getName()), arg("id", String.valueOf(entry.getId()))));
                 continue;
             }
+            if (lastWritable == null) {
+                retry |= !stakesToRead(List.of(entry)).isEmpty();
+                continue;
+            }
             if (entry.getDeliveryToken() != null && !settleLegacy(player, entry, read)) {
                 retry = true;
                 continue;
@@ -2415,10 +2435,6 @@ public class TradeService {
             delivered += outcome[0];
             kept += outcome[1];
             retry |= outcome[2] > 0;
-            if (outcome[2] == LOCKED) {
-                writableUntil = -1;
-                break; // each further entry would hold the server for as long again
-            }
         }
         pruneLegacyDeliveries(player, entries);
         if (held > 0) {
@@ -2754,6 +2770,7 @@ public class TradeService {
             won = pendingReturns.updateIf(settled, WhereCondition.builder()
                     .column("items").value(entry.getItems()).build());
         } catch (RuntimeException e) {
+            noteLock(e);
             plugin.getLogger().error(e, tradeText.log("log_pending_return_mark_failed", arg("player", player.getName()), arg("id", String.valueOf(entry.getId()))));
             return false;
         }
@@ -2798,13 +2815,9 @@ public class TradeService {
         return tokens;
     }
 
-    /** What {@link #handOver} reports for an entry that another writer kept it from claiming. */
-    private static final int LOCKED = 2;
-
     /**
      * Claim one entry and hand over what fits. Returns {items handed over, items kept listed because they
-     * did not fit, 1 if the entry could not be claimed and waits for a later join, or LOCKED if that was because of
-     * another writer}.
+     * did not fit, 1 if the entry could not be claimed and waits for a later join}.
      * <p>
      * The items go into the inventory first, in memory, to learn what fits; nothing can reach the
      * player's saved data before the claim below, as this all runs on the main thread. If the claim does
@@ -2877,8 +2890,9 @@ public class TradeService {
             won = carriesMarker(entry.getId(), marker);
             if (!won) {
                 player.getInventory().removeItem(given.toArray(new ItemStack[0]));
+                noteLock(e);
                 plugin.getLogger().error(e, tradeText.log("log_pending_return_mark_failed", arg("player", player.getName()), arg("id", String.valueOf(entry.getId()))));
-                return new int[] {0, 0, StakeJournal.busy(e) ? LOCKED : 1};
+                return new int[] {0, 0, 1};
             }
         }
         if (!won) {
@@ -2916,6 +2930,7 @@ public class TradeService {
                     arg("uuid", player.getUniqueId().toString()),
                     arg("items", summary))));
         } catch (RuntimeException e) {
+            noteLock(e);
             plugin.getLogger().warn(e, tradeText.log("log_pending_return_remove_failed", arg("player", player.getName()), arg("id", String.valueOf(entry.getId()))));
         }
         return new int[] {givenCount, keptCount, 0};
@@ -2939,6 +2954,7 @@ public class TradeService {
         try {
             pendingReturns.delById(entry.getId());
         } catch (RuntimeException e) {
+            noteLock(e);
             plugin.getLogger().warn(e, tradeText.log("log_pending_return_empty_remove_failed", arg("player", player.getName()), arg("id", String.valueOf(entry.getId()))));
         }
     }
