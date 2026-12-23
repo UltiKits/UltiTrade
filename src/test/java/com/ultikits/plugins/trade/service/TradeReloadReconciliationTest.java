@@ -6,7 +6,6 @@ import com.ultikits.plugins.trade.config.TradeConfig;
 import com.ultikits.plugins.trade.entity.TradeRequest;
 import com.ultikits.plugins.trade.entity.TradeSession;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
-import com.ultikits.ultitools.context.SimpleContainer;
 import com.ultikits.ultitools.ui.Grid;
 import com.ultikits.ultitools.ui.GridSession;
 
@@ -123,10 +122,8 @@ class TradeReloadReconciliationTest {
         UltiTradeTestHelper.setField(tradeService, "scheduler", tasks);
         UltiTradeTestHelper.setField(logService, "scheduler", tasks);
 
-        SimpleContainer context = mock(SimpleContainer.class);
-        when(context.getBean(TradeService.class)).thenReturn(tradeService);
-        when(context.getBean(TradeLogService.class)).thenReturn(logService);
-        doReturn(context).when(plugin).getContext();
+        UltiTradeTestHelper.setField(plugin, "tradeService", tradeService);
+        UltiTradeTestHelper.setField(plugin, "logService", logService);
         doReturn(UltiTradeTestHelper.getMockLogger()).when(plugin).getLogger();
     }
 

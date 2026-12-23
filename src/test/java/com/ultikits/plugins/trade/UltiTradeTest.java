@@ -45,7 +45,7 @@ class UltiTradeTest {
         PluginLogger logger = mock(PluginLogger.class);
         SimpleContainer context = mock(SimpleContainer.class);
         when(plugin.getLogger()).thenReturn(logger);
-        when(plugin.getContext()).thenReturn(context);
+        when(plugin.getBeanRegistry()).thenReturn(context);
         com.ultikits.plugins.trade.i18n.CatalogueText.install(plugin, "zh");
         when(plugin.registerSelf()).thenCallRealMethod();
 
@@ -73,10 +73,11 @@ class UltiTradeTest {
             com.ultikits.plugins.trade.i18n.TradeSeams.speak(tradeService, "zh");
             logService = mock(TradeLogService.class);
             when(plugin.getLogger()).thenReturn(logger);
-            when(plugin.getContext()).thenReturn(context);
+            when(plugin.getBeanRegistry()).thenReturn(context);
             when(context.getBean(TradeService.class)).thenReturn(tradeService);
             when(context.getBean(TradeLogService.class)).thenReturn(logService);
             com.ultikits.plugins.trade.i18n.CatalogueText.install(plugin, "zh");
+            started(plugin, tradeService, logService);
             doCallRealMethod().when(plugin).onUnregister();
         }
 
@@ -159,8 +160,7 @@ class UltiTradeTest {
         @Test
         @DisplayName("onReload with neither service bean present does nothing and does not throw")
         void onReloadWithoutBeans() {
-            when(plugin.getContext().getBean(TradeService.class)).thenReturn(null);
-            when(plugin.getContext().getBean(TradeLogService.class)).thenReturn(null);
+            started(plugin, null, null);
             assertThatCode(() -> reload(plugin)).doesNotThrowAnyException();
         }
 
@@ -330,10 +330,11 @@ class UltiTradeTest {
             com.ultikits.plugins.trade.i18n.TradeSeams.speak(tradeService, "zh");
             logService = mock(TradeLogService.class);
             when(plugin.getLogger()).thenReturn(logger);
-            when(plugin.getContext()).thenReturn(context);
+            when(plugin.getBeanRegistry()).thenReturn(context);
             when(context.getBean(TradeService.class)).thenReturn(tradeService);
             when(context.getBean(TradeLogService.class)).thenReturn(logService);
             com.ultikits.plugins.trade.i18n.CatalogueText.install(plugin, "en");
+            started(plugin, tradeService, logService);
             when(plugin.operatorConfigFile()).thenReturn(file);
             return plugin;
         }
@@ -457,6 +458,16 @@ class UltiTradeTest {
             throw e;
         }
         return report;
+    }
+
+    /** The services {@code registerSelf()} resolves and the later hooks use. */
+    private static void started(UltiTrade plugin, TradeService trades, TradeLogService logs) {
+        try {
+            UltiTradeTestHelper.setField(plugin, "tradeService", trades);
+            UltiTradeTestHelper.setField(plugin, "logService", logs);
+        } catch (Exception e) {
+            throw new AssertionError(e);
+        }
     }
 
     @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // seeds the private expansion field registerSelf would set

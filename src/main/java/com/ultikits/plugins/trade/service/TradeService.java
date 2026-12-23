@@ -2184,9 +2184,9 @@ public class TradeService {
     // ==================== Hand-over state in the database (maintainer decision of 2026-10-04) ====================
     //
     // 数据库记状态，用命令交给服主: a hand-over's state lives in the entry itself, never in a log an
-    // operator has to pair up. The existing columns carry it, because the framework creates a table once
-    // and never adds a column to it (measured on SQLite: an insert naming a column the table lacks fails),
-    // so a new column would break every table an earlier build created:
+    // operator has to pair up. The existing columns carry it, because the framework of the builds that created
+    // these tables never added a column to an existing table. The encoding stays, so rows those builds wrote
+    // keep their meaning:
     //   delivery_token  NULL                      unclaimed: the next join may hand it over
     //                   "claimed|<claim id>|<epoch ms>|<server>"
     //                                             CLAIMED by a hand-over not yet confirmed; never handed

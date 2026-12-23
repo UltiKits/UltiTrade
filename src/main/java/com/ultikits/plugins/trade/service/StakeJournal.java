@@ -201,9 +201,12 @@ final class StakeJournal {
         }
     }
 
+    /** Whether SQLite refused a write because of another writer, so nothing was committed and a retry can succeed. */
     static boolean busy(Throwable failure) {
         for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
-            if (cause instanceof java.sql.SQLException && String.valueOf(cause.getMessage()).contains("[SQLITE_BUSY]")) {
+            // Also SQLITE_BUSY_SNAPSHOT: in WAL mode a transaction that read before another writer
+            // committed cannot write any more and has to start again.
+            if (cause instanceof java.sql.SQLException && String.valueOf(cause.getMessage()).contains("[SQLITE_BUSY")) {
                 return true;
             }
         }

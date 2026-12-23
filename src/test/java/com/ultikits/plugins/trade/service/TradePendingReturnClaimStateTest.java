@@ -6,6 +6,7 @@ import com.ultikits.plugins.trade.UltiTrade;
 import com.ultikits.plugins.trade.UltiTradeTestHelper;
 import com.ultikits.plugins.trade.config.TradeConfig;
 import com.ultikits.plugins.trade.entity.PendingStakeReturn;
+import com.ultikits.plugins.trade.entity.TradeLogData;
 import com.ultikits.plugins.trade.entity.TradeSession;
 import com.ultikits.plugins.trade.i18n.CatalogueText;
 import com.ultikits.plugins.trade.testsupport.SharedSqliteDatabase;
@@ -148,6 +149,25 @@ class TradePendingReturnClaimStateTest {
     }
 
     @Test
+    void aStakeWriteIsRetriedWhenAnotherWriterCommitsBetweenItsReadAndItsWrite() throws Exception {
+        var otherWriter = database.openAs(TradeLogData.class);
+        var log = new TradeLogData();
+        log.setTradeId("other writer");
+        // SQLite refuses the journal's write once: its transaction read a snapshot this insert replaced.
+        var contended = around(table, "getById", NOTHING, () -> otherWriter.insert(log));
+        var journal = new StakeJournal(contended, dir.resolve("server"), Set.of());
+        String key = UUID.randomUUID() + "_" + awayId;
+
+        journal.save(key, awayId, "offer", 1).join();
+
+        assertThat(otherWriter.getAll()).as("control: the other writer committed").hasSize(1);
+        assertThat(rows()).singleElement().satisfies(row -> {
+            assertThat(row.getId()).isEqualTo(StakeJournal.stakeId(key));
+            assertThat(row.getItems()).isEqualTo("offer");
+        });
+    }
+
+    @Test
     void recoveryRetriesOneFailedRowAndStillReleasesTheOther() throws Exception {
         var identity = dir.resolve("origin");
         var journal = new StakeJournal(table, identity, Set.of());
@@ -214,8 +234,15 @@ class TradePendingReturnClaimStateTest {
         var row = rows().getFirst();
         assertThat(row.getId()).matches("[a-zA-Z0-9_-]+");
         table.delById(row.getId());
-        row.setId("stake:" + key);
-        table.insert(row);
+        // A loaded row keeps its stored key, so the row an earlier build wrote needs its own instance.
+        var legacy = new PendingStakeReturn();
+        legacy.setId("stake:" + key);
+        legacy.setOwnerUuid(row.getOwnerUuid());
+        legacy.setItems(row.getItems());
+        legacy.setStackCount(row.getStackCount());
+        legacy.setCreatedAt(row.getCreatedAt());
+        legacy.setDeliveryToken(row.getDeliveryToken());
+        table.insert(legacy);
         new StakeJournal(table, identity, Set.of()).pending().join();
         assertThat(rows()).singleElement().matches(StakeJournal::recovered);
         stakeIsPending(server());

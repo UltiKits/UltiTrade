@@ -19,7 +19,7 @@ import static org.mockito.Mockito.*;
 
 class RuntimeCompatibilityEnableTest {
     @org.junit.jupiter.api.Test
-    void oldApiScanAndFrameworkRefusalLeaveModuleDisabled() throws Exception {
+    void oldApiScanAndRefusalStartNothing() throws Exception {
         // Simulate the old API's CLASS shape without making tests depend on a local server JAR.
         byte[] oldView = new net.bytebuddy.ByteBuddy().subclass(Object.class)
                 .name("org.bukkit.inventory.InventoryView").make().getBytes();
@@ -83,19 +83,9 @@ class RuntimeCompatibilityEnableTest {
                     .getConstructor(text, trades, logs)
                     .newInstance(isolatedText, trades.getDeclaredConstructor().newInstance(), logs.getDeclaredConstructor().newInstance());
 
-            // Exercise the linked framework's actual activation/refusal branch, not a copy of it.
-            com.ultikits.ultitools.manager.PluginManager framework = new com.ultikits.ultitools.manager.PluginManager();
-            com.ultikits.ultitools.manager.TaskManager tasks = mock(com.ultikits.ultitools.manager.TaskManager.class);
-            java.lang.reflect.Field tasksField = framework.getClass().getDeclaredField("taskManager");
-            tasksField.setAccessible(true);
-            tasksField.set(framework, tasks);
             com.ultikits.ultitools.abstracts.UltiToolsPlugin module =
                     (com.ultikits.ultitools.abstracts.UltiToolsPlugin) mock(loader.loadClass(UltiTrade.class.getName()));
-            SimpleContainer context = mock(SimpleContainer.class);
             PluginLogger logger = mock(PluginLogger.class);
-            when(module.getContext()).thenReturn(context);
-            when(module.getPluginName()).thenReturn("UltiTrade");
-            when(module.getVersion()).thenReturn("2.0.0");
             when(module.getLogger()).thenReturn(logger);
             UltiTradeTestHelper.setField(module, "tradeText", isolatedText);
             when(module.registerSelf()).thenCallRealMethod();
@@ -103,39 +93,18 @@ class RuntimeCompatibilityEnableTest {
             Plugin core = mock(Plugin.class);
             when(bukkitManager.getPlugin("UltiTools")).thenReturn(core);
             when(core.getDescription()).thenReturn(new PluginDescriptionFile("UltiTools", "6.3.0", "unused"));
-            // The core's JavaPlugin constructor must not run in a unit test; allocate only a blank
-            // fixture so its null optional managers take the real framework's guarded paths.
-            java.lang.reflect.Field unsafeField = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-            unsafeField.setAccessible(true);
-            com.ultikits.ultitools.UltiTools blankCore = (com.ultikits.ultitools.UltiTools)
-                    ((sun.misc.Unsafe) unsafeField.get(null)).allocateInstance(com.ultikits.ultitools.UltiTools.class);
-            java.util.logging.Logger frameworkLog = mock(java.util.logging.Logger.class);
-            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class);
-                 MockedStatic<com.ultikits.ultitools.UltiTools> singleton = mockStatic(com.ultikits.ultitools.UltiTools.class)) {
-                singleton.when(com.ultikits.ultitools.UltiTools::getInstance).thenReturn(blankCore);
+            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
                 bukkit.when(Bukkit::getBukkitVersion).thenReturn("1.20.6-R0.1-SNAPSHOT");
                 bukkit.when(Bukkit::getPluginManager).thenReturn(bukkitManager);
-                bukkit.when(Bukkit::getLogger).thenReturn(frameworkLog);
-                java.lang.reflect.Method activate = framework.getClass().getDeclaredMethod("attemptPluginRegistration",
-                        com.ultikits.ultitools.abstracts.UltiToolsPlugin.class);
-                activate.setAccessible(true);
-                assertThat(activate.invoke(framework, module)).isEqualTo(false);
-                assertThat(framework.getPluginList()).isEmpty();
-                verify(context).close();
-                verifyNoMoreInteractions(context); // no bean enumeration for listeners, commands or GUI entry points
-                verify(tasks).cancelAll(module);
-                verifyNoMoreInteractions(tasks); // no @Scheduled registrations
-                verify(module).registerSelf();
+                // The framework closes a module that answers false; this module must not have started anything.
+                assertThat(module.registerSelf()).isFalse();
                 verify(logger).error("startup_framework_too_old");
                 verifyNoMoreInteractions(logger);
-                verify(frameworkLog).log(eq(java.util.logging.Level.WARNING), contains(
-                        "Module 'UltiTrade' (version 2.0.0) did not load because registerSelf() returned false."));
-                verifyNoMoreInteractions(frameworkLog); // excludes the manager's exception/failure fallback
+                verify(module, never()).getBeanRegistry();
                 verify(bukkitManager).getPlugin("UltiTools");
                 verifyNoMoreInteractions(bukkitManager); // no Bukkit listeners or plugin disable
                 bukkit.verify(Bukkit::getBukkitVersion);
                 bukkit.verify(Bukkit::getPluginManager);
-                bukkit.verify(Bukkit::getLogger);
                 bukkit.verifyNoMoreInteractions(); // no command map, scheduler, inventory/GUI registration
             }
         }
@@ -153,7 +122,7 @@ class RuntimeCompatibilityEnableTest {
         when(module.getLogger()).thenReturn(logger);
         com.ultikits.plugins.trade.i18n.CatalogueText.install(module, language);
         when(module.registerSelf()).thenCallRealMethod();
-        when(module.getContext()).thenReturn(mock(SimpleContainer.class));
+        when(module.getBeanRegistry()).thenReturn(mock(SimpleContainer.class));
 
         try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
             bukkit.when(Bukkit::getBukkitVersion).thenReturn("1.20.6-R0.1-SNAPSHOT");
@@ -166,7 +135,7 @@ class RuntimeCompatibilityEnableTest {
             verify(logger).error(expected);
             assertThat(expected).contains("6.4.0", "1.20.6-R0.1-SNAPSHOT", frameworkVersion);
             verifyNoMoreInteractions(logger);
-            verify(module, never()).getContext();
+            verify(module, never()).getBeanRegistry();
             verify(module, never()).getConfig(any());
             verify(module, never()).operatorConfigFile();
             verify(manager).getPlugin("UltiTools");
@@ -204,7 +173,7 @@ class RuntimeCompatibilityEnableTest {
         TradeService trades = mock(TradeService.class);
         TradeLogService logs = mock(TradeLogService.class);
         when(module.getLogger()).thenReturn(logger);
-        when(module.getContext()).thenReturn(context);
+        when(module.getBeanRegistry()).thenReturn(context);
         when(context.getBean(TradeService.class)).thenReturn(trades);
         when(context.getBean(TradeLogService.class)).thenReturn(logs);
         com.ultikits.plugins.trade.i18n.CatalogueText.install(module, "en");

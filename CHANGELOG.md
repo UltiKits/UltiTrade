@@ -5,6 +5,29 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 本文件记录本项目的所有重要更改，格式基于 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)。
 
+## [Unreleased]
+
+### Changed
+
+- UltiTrade now requires UltiTools-API 7.8.0 or later (`api-version: 780`). Update UltiTools before installing this
+  version. On an older framework the module does not start.
+  UltiTrade 现在需要 UltiTools-API 7.8.0 或更高版本（`api-version: 780`）。安装此版本前请先更新 UltiTools；在更旧的框架上本模块不会启动。
+- UltiTools-API 7.8.0 opens SQLite with `sqlite.synchronous: NORMAL` by default. A crash of the server process loses
+  nothing, but a power loss or operating-system crash can roll back the last few changes, so a saved stake return can
+  be lost or handed over twice. Set `sqlite.synchronous: FULL` in `plugins/UltiTools/config.yml` and restart to sync
+  every change to disk as before.
+  UltiTools-API 7.8.0 默认以 `sqlite.synchronous: NORMAL` 打开 SQLite。仅服务端进程崩溃不会丢数据，但断电或操作系统崩溃可能回滚最后几次改动，
+  使待返还的物品丢失或重复发还。如需像以前一样每次改动都同步到磁盘，请在 `plugins/UltiTools/config.yml` 中设置
+  `sqlite.synchronous: FULL` 并重启服务器。
+
+### Fixed
+
+- On UltiTools-API 7.8.0's SQLite storage, saving or removing a staked-item return is retried when another write
+  commits first. Without the retry, the module could treat such a return as not saved.
+  在 UltiTools-API 7.8.0 的 SQLite 存储上，保存或移除待返还物品时若有其他写入抢先提交，现在会重试；否则模块可能把该条返还当作未保存。
+- UltiTrade no longer triggers the framework's start-up warning about `@Autowired` on a constructor.
+  启动时不再触发框架关于构造方法上 `@Autowired` 的警告。
+
 ## [3.0.0] - 2026-12-07
 
 ### Changed

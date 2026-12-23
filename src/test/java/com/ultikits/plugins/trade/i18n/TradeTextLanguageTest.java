@@ -403,7 +403,7 @@ class TradeTextLanguageTest {
             UltiTrade module = mock(UltiTrade.class);
             PluginLogger logger = mock(PluginLogger.class);
             when(module.getLogger()).thenReturn(logger);
-            when(module.getContext()).thenReturn(mock(SimpleContainer.class));
+            when(module.getBeanRegistry()).thenReturn(mock(SimpleContainer.class));
             com.ultikits.plugins.trade.i18n.CatalogueText.install(module, "en");
             when(module.registerSelf()).thenCallRealMethod();
 

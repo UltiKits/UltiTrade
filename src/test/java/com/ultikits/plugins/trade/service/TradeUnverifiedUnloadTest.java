@@ -23,6 +23,8 @@ import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.inventory.ItemStack;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockbukkit.mockbukkit.ServerMock;
@@ -59,15 +61,17 @@ class TradeUnverifiedUnloadTest {
     private TradeService trades;
     private static final AtomicInteger nextPlayer = new AtomicInteger();
 
-    @Test
+    @ParameterizedTest
+    @ValueSource(strings = {"[SQLITE_BUSY] database is locked",
+            "[SQLITE_BUSY_SNAPSHOT] Another database connection has already written to the database"})
     @SuppressWarnings("unchecked")
-    void busyConversionRetriesWithoutRedirectingTheOwnersOffer(ServerMock server) throws Exception {
+    void busyConversionRetriesWithoutRedirectingTheOwnersOffer(String refusal, ServerMock server) throws Exception {
         var fixture = openTrade(server);
         DataOperator<PendingStakeReturn> busy = mock(DataOperator.class, delegatesTo(fixture.storage()));
         var attempts = new AtomicInteger();
         doAnswer(invocation -> {
             if (attempts.incrementAndGet() == 1) {
-                throw new IllegalStateException(new java.sql.SQLException("[SQLITE_BUSY] database is locked"));
+                throw new IllegalStateException(new java.sql.SQLException(refusal));
             }
             fixture.storage().insert(invocation.getArgument(0));
             return null;
@@ -265,7 +269,7 @@ class TradeUnverifiedUnloadTest {
             assertThat(manager.register(UltiTrade.class)).isTrue();
         }
         var module = manager.getPluginList().stream().filter(UltiTrade.class::isInstance).findFirst().orElseThrow();
-        trades = module.getContext().getBean(TradeService.class);
+        trades = module.getBeanRegistry().getBean(TradeService.class);
         int number = nextPlayer.incrementAndGet();
         var partner = server.addPlayer("StakePartner" + number);
         var owner = server.addPlayer("ReturnOwner" + number);

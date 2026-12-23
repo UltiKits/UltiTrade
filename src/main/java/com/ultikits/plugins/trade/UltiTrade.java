@@ -12,6 +12,7 @@ import com.ultikits.ultitools.abstracts.ReloadReport;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.annotations.Autowired;
 import com.ultikits.ultitools.annotations.UltiToolsModule;
+import com.ultikits.ultitools.context.BeanRegistry;
 
 import org.bukkit.Bukkit;
 import org.bukkit.plugin.Plugin;
@@ -56,6 +57,10 @@ public class UltiTrade extends UltiToolsPlugin {
     // below, where the cast is resolved lazily at first execution -- never on a server without
     // PlaceholderAPI, because those branches never run there.
     private Object placeholderExpansion;
+
+    // Resolved while the module starts: the bean registry must not be used once teardown has begun.
+    private TradeService tradeService;
+    private TradeLogService logService;
 
     @Override
     public boolean registerSelf() {
@@ -127,7 +132,6 @@ public class UltiTrade extends UltiToolsPlugin {
     protected void onReload(ReloadReport report) {
         warnAboutRemovedConfigKeys();
 
-        TradeLogService logService = getContext().getBean(TradeLogService.class);
         if (logService != null) {
             try {
                 logService.reloadCleanupTask();
@@ -137,7 +141,6 @@ public class UltiTrade extends UltiToolsPlugin {
             }
         }
 
-        TradeService tradeService = getContext().getBean(TradeService.class);
         if (tradeService != null) {
             // Held hand-overs (claimed, never confirmed) are named again at each reload; advisory, not a
             // reload step (UltiKits/UltiTrade#55, maintainer decision of 2026-10-04).
@@ -219,12 +222,12 @@ public class UltiTrade extends UltiToolsPlugin {
      * Services are retrieved from the IoC container and initialized in order.
      */
     private void initializeServices() {
-        TradeLogService logService = getContext().getBean(TradeLogService.class);
+        BeanRegistry beans = getBeanRegistry();
+        logService = beans.getBean(TradeLogService.class);
+        tradeService = beans.getBean(TradeService.class);
         if (logService != null) {
             logService.init();
         }
-
-        TradeService tradeService = getContext().getBean(TradeService.class);
         if (tradeService != null) {
             tradeService.init();
         }
@@ -234,12 +237,9 @@ public class UltiTrade extends UltiToolsPlugin {
      * Shutdown all services in reverse order.
      */
     private void shutdownServices() {
-        TradeService tradeService = getContext().getBean(TradeService.class);
         if (tradeService != null) {
             tradeService.shutdown();
         }
-
-        TradeLogService logService = getContext().getBean(TradeLogService.class);
         if (logService != null) {
             logService.shutdown();
         }
@@ -253,9 +253,6 @@ public class UltiTrade extends UltiToolsPlugin {
             getLogger().info(tradeText.log("log_placeholderapi_missing"));
             return;
         }
-
-        TradeService tradeService = getContext().getBean(TradeService.class);
-        TradeLogService logService = getContext().getBean(TradeLogService.class);
 
         TradePlaceholderExpansion expansion = new TradePlaceholderExpansion(tradeService, logService);
         boolean registered = expansion.register();
