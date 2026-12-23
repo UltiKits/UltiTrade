@@ -207,6 +207,7 @@ trade.log.pending_return_claim_lost: "<player> 保存的交易物品 <id> 在本
 trade.log.pending_return_kept: "<player> 有 <count> 个已保存的交易物品因背包已满未能发还；继续保留在列表中，待其之后进服发还"
 trade.message.pending_return_partial: "<yellow>已取消交易中还有 <count> 个物品因背包已满未能发还，仍为你保留。请腾出背包空间后重新进服领取。"
 trade.message.pending_return_retry: "<yellow>已取消交易中的物品仍为你保留，但暂时无法发还。请重新进服领取。"
+trade.message.pending_return_waiting: "<yellow>已取消交易中的物品仍为你保留。数据库正忙，恢复后会自动发给你，无需重新进服。"
 trade.message.pending_return_held: "<yellow>已取消交易中有 <count> 笔待返还物品正在等待管理员核对；核对完成后会发放给你。"
 trade.message.pending_return_delivered: "<green>已取消交易中为你保留的物品已发还给你。"
 trade.message.pending_return_redirected: "<yellow>无法为对方保存押物且无法取得其位置；其押入的物品已返还给你。"

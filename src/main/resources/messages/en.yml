@@ -207,6 +207,7 @@ trade.log.pending_return_claim_lost: "<player>'s saved trade stake <id> was clai
 trade.log.pending_return_kept: "<player> has <count> saved trade item(s) that did not fit in their inventory; they stay in the list for a later join"
 trade.message.pending_return_partial: "<yellow><count> item(s) from a cancelled trade did not fit in your inventory and are still kept for you. Free some space and rejoin to receive them."
 trade.message.pending_return_retry: "<yellow>Items from a cancelled trade are kept for you but could not be handed over right now. Rejoin to receive them."
+trade.message.pending_return_waiting: "<yellow>Items from a cancelled trade are kept for you. The database is busy; you will receive them without rejoining."
 trade.message.pending_return_held: "<yellow><count> return(s) of items from a cancelled trade are waiting for an administrator to check them; you will receive them once that check is done."
 trade.message.pending_return_delivered: "<green>Items kept for you from a cancelled trade have been returned to you."
 trade.message.pending_return_redirected: "<yellow>The other trader's staked items could not be saved for them and their location is unavailable; the items have been returned to you."

@@ -430,7 +430,7 @@ class TradePendingReturnClaimStateTest {
         boolean[] ran = {false};
         return (DataOperator<PendingStakeReturn>) java.lang.reflect.Proxy.newProxyInstance(
                 DataOperator.class.getClassLoader(), new Class<?>[] {DataOperator.class}, (proxy, method, args) -> {
-                    boolean hook = method.getName().equals(methodName) && !ran[0];
+                    boolean hook = method.getName().equals(methodName) && !PendingReturnJoins.isWriteCheck(args) && !ran[0];
                     if (hook) {
                         ran[0] = true;
                         before.run();
@@ -455,7 +455,7 @@ class TradePendingReturnClaimStateTest {
         int[] calls = {0};
         return (DataOperator<PendingStakeReturn>) java.lang.reflect.Proxy.newProxyInstance(
                 DataOperator.class.getClassLoader(), new Class<?>[] {DataOperator.class}, (proxy, method, args) -> {
-                    boolean hook = method.getName().equals(methodName) && ++calls[0] == n;
+                    boolean hook = method.getName().equals(methodName) && !PendingReturnJoins.isWriteCheck(args) && ++calls[0] == n;
                     if (hook) {
                         before.run();
                     }

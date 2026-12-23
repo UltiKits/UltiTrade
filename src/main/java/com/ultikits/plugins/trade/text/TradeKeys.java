@@ -216,6 +216,7 @@ public final class TradeKeys {
             Map.entry("log_pending_return_kept", "trade.log.pending_return_kept"),
             Map.entry("message_pending_return_partial", "trade.message.pending_return_partial"),
             Map.entry("message_pending_return_retry", "trade.message.pending_return_retry"),
+            Map.entry("message_pending_return_waiting", "trade.message.pending_return_waiting"),
             Map.entry("message_pending_return_held", "trade.message.pending_return_held"),
             Map.entry("message_pending_return_delivered", "trade.message.pending_return_delivered"),
             Map.entry("message_pending_return_redirected", "trade.message.pending_return_redirected"),

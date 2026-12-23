@@ -373,7 +373,7 @@ class TradePendingReturnClaimTest {
                     String name = method.getName();
                     boolean write = name.equals("update") || name.equals("updateCounted") || name.equals("updateIf")
                             || name.equals("delById") || name.equals("del");
-                    if (write && !ran[0]) {
+                    if (write && !PendingReturnJoins.isWriteCheck(args) && !ran[0]) {
                         ran[0] = true;
                         hook.run();
                     }
