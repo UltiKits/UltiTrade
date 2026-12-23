@@ -52,7 +52,7 @@ The table keeps the old text for reference. Do not copy these retired keys:
 - `trade.log.success_particle_missing`, `trade.log.fail_particle_missing`: effects use the target
   platform's native particles rather than compatibility aliases.
 - `trade.log.cleanup_not_scheduled`: the framework owns the cleanup task and cancels it on unload.
-- `trade.startup.framework_too_old`, `trade.startup.version_unknown`: removed after 3.0.0 with the module's own
+- `trade.startup.framework_too_old`, `trade.startup.version_unknown`: removed in 4.0.0 with the module's own
   version check. The framework refuses a module whose `api-version` it does not meet.
 
 | New key | Placeholders | Old Chinese | Old English |
