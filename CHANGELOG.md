@@ -35,6 +35,16 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   在 UltiTools-API 7.8.0 的 SQLite 存储上，保存或移除待返还物品时若有其他写入抢先提交，现在会重试；否则模块可能把该条返还当作未保存。
 - UltiTrade no longer triggers the framework's start-up warning about `@Autowired` on a constructor.
   启动时不再触发框架关于构造方法上 `@Autowired` 的警告。
+- Starting on Paper 26.x no longer logs `UltiTrade could not parse the running versions` (UltiKits/UltiTrade#138).
+  在 Paper 26.x 上启动时，不再记录「UltiTrade 无法解析当前版本」警告（UltiKits/UltiTrade#138）。
+
+### Removed
+
+- The module's own version check at start-up, with its messages `trade.startup.framework_too_old` and
+  `trade.startup.version_unknown`. UltiTools-API already refuses to load the module on a version older than
+  `api-version` requires. Translations of these two keys have no effect and can be deleted (UltiKits/UltiTrade#138).
+  移除模块自己的启动版本检查及其文案 `trade.startup.framework_too_old`、`trade.startup.version_unknown`。UltiTools-API 低于
+  `api-version` 要求的版本时，框架本来就会拒绝加载本模块。这两条文案的自定义翻译不再生效，可以删除（UltiKits/UltiTrade#138）。
 
 ## [3.0.0] - 2026-12-07
 

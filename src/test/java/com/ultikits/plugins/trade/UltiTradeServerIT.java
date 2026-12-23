@@ -27,7 +27,9 @@ class UltiTradeServerIT {
         assertThat(server.console("papi list")).contains("ultitrade");
         assertThat(Files.readString(server.consoleLog()))
                 .containsAnyOf("No Vault economy provider is registered", "没有注册任何 Vault 经济服务")
-                .doesNotContain("Vault not found!", "未找到 Vault");
+                .containsAnyOf("UltiTrade enabled!", "UltiTrade 已启用！")
+                .doesNotContain("Vault not found!", "未找到 Vault")
+                .doesNotContain("could not parse the running versions", "无法解析当前版本");
         server.assertNoErrors();
     }
 }

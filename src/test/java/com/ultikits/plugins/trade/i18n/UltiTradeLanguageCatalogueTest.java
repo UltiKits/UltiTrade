@@ -39,7 +39,7 @@ class UltiTradeLanguageCatalogueTest {
     @Test
     void bothCataloguesContainExactlyTheRegisteredKeys() {
         var keys = TradeKeys.all().values();
-        assertThat(keys).hasSize(253 + NEW_KEYS.size()).containsAll(NEW_KEYS).doesNotHaveDuplicates()
+        assertThat(keys).hasSize(251 + NEW_KEYS.size()).containsAll(NEW_KEYS).doesNotHaveDuplicates()
                 .allMatch(key -> key.matches("trade\\.[a-z0-9_.]+"));
         for (String locale : List.of("en", "zh")) {
             assertThat(CatalogueText.catalogue(locale).keySet()).containsExactlyInAnyOrderElementsOf(keys);
@@ -86,7 +86,7 @@ class UltiTradeLanguageCatalogueTest {
     void eachMigrationRowKeepsTheOriginalTextAndNamedPlaceholders() throws Exception {
         var keys = new HashSet<>(TradeKeys.all().values());
         keys.removeAll(NEW_KEYS);
-        assertThat(keys).hasSize(253);
+        assertThat(keys).hasSize(251);
         var en = CatalogueText.catalogue("en");
         var zh = CatalogueText.catalogue("zh");
         var rows = Pattern.compile("^\\| `(trade\\.[a-z0-9_.]+)` \\| .*? \\| `(.*)` \\| `(.*)` \\|$");
