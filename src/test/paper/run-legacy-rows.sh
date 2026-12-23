@@ -23,6 +23,11 @@ if ! grep -qx 'server-ip=127.0.0.1' "$server/server.properties" ||
     echo 'This test requires a loopback server on ports 25901–25909 with RCON and query disabled.' >&2
     exit 2
 fi
+if ! grep -qx 'enable-trade-log: false' "$server/plugins/UltiTools/pluginConfig/UltiTrade/config/trade.yml"; then
+    echo 'This test requires enable-trade-log: false in UltiTrade'"'"'s config/trade.yml: the rows have fixed dates, and' \
+        'the log cleanup that runs one second after startup deletes them once they are older than log-retention-days.' >&2
+    exit 2
+fi
 
 send_commands() {
     local deadline=$((SECONDS + 275))

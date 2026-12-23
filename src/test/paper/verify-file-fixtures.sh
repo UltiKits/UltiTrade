@@ -22,10 +22,14 @@ port=25905
 for backend in sqlite json; do
     server="$output/$backend"
     module="$server/plugins/UltiTools"
-    mkdir -p "$module/plugins"
+    config="$module/pluginConfig/UltiTrade/config"
+    mkdir -p "$module/plugins" "$config"
     cp "$framework" "$output/probe/UltiTradePaperProbe-new.jar" "$server/plugins/"
     cp "$module_jar" "$module/plugins/"
     printf 'datasource:\n  type: "%s"\n  flushRate: 10\nlanguage: "en"\n' "$backend" > "$module/config.yml"
+    # The fixtures keep the dates they were written with. Without a trade log no cleanup is scheduled,
+    # so the module cannot delete the expired log row before the probe reads it.
+    printf 'enable-trade-log: false\n' > "$config/trade.yml"
     if [[ $backend == sqlite ]]; then
         cp -R "$fixtures/sqliteDB" "$module/"
     else
