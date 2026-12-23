@@ -27,6 +27,7 @@ final class StakeJournal {
     private final Set<String> edited = ConcurrentHashMap.newKeySet();
     private final Set<String> queuedRetirements = ConcurrentHashMap.newKeySet();
     private final Set<String> failedRetirements = ConcurrentHashMap.newKeySet();
+    private volatile Throwable retirementFailure;
     private CompletableFuture<Void> tail;
     private final Set<UUID> recoveredOwners = new HashSet<>();
 
@@ -118,8 +119,15 @@ final class StakeJournal {
         return enqueue(token -> write(id, count == 0 ? null : row, token));
     }
 
-    java.util.List<String> queuedStakeIds() {
-        return queuedRetirements.stream().map(StakeJournal::stakeId).sorted().toList();
+    /** The rows whose retirement failed or has not finished. */
+    java.util.List<String> unretiredStakeIds() {
+        return java.util.stream.Stream.concat(queuedRetirements.stream(), failedRetirements.stream())
+                .map(StakeJournal::stakeId).distinct().sorted().toList();
+    }
+
+    /** Why the latest failed retirement failed. */
+    Throwable retirementFailure() {
+        return retirementFailure;
     }
 
     Set<String> failedRetirements() {
@@ -139,12 +147,13 @@ final class StakeJournal {
         enqueue(token -> keys.forEach(id -> hold(id, token, claim, null)));
         tail = tail.thenRunAsync(() -> transaction(() -> keys.forEach(id -> store.delById(stakeId(id)))),
                 Thread::startVirtualThread).whenComplete((ignored, failure) -> {
-            queuedRetirements.removeAll(keys);
             if (failure == null) {
                 edited.removeAll(keys);
             } else {
+                retirementFailure = failure;
                 failedRetirements.addAll(keys);
             }
+            queuedRetirements.removeAll(keys);
         });
         return tail;
     }

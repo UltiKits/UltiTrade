@@ -31,6 +31,12 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   first, the items stay saved for the next join. ([#106](https://github.com/UltiKits/UltiTrade/issues/106))
   有待退物品的玩家进服时不再卡住服务器。旧格式的物品改在后台读取，读完立即发给玩家；届时玩家正在交易或已死亡的，
   等交易结束或重生后再发。读完之前玩家离开或服务器停止，物品仍保留到下次进服。
+- When the database cannot be reached while the server stops with a trade open, removing the saved copies of the
+  returned items is now tried again for up to 30 seconds. It was tried once, and the players received the items a second
+  time after the restart. If it still fails, the console names the rows to delete before the next start.
+  ([#140](https://github.com/UltiKits/UltiTrade/issues/140))
+  带着进行中的交易停服时若连不上数据库，现在会在最多 30 秒内反复重试删除已退还物品的副本。此前只尝试一次，失败后玩家会在重启后再次收到这些物品。
+  若仍然失败，控制台会列出下次启动前需要删除的行。
 - When storage fails during `/trade pending redeliver`, `/trade pending void` or a trade-settings change, the messages no
   longer say that nothing was changed. On UltiTools-API 7.8.0, MySQL reads time out after 30 seconds by default, and MySQL
   may still store the change afterwards. Check `/trade pending list` before trying again or replacing items.

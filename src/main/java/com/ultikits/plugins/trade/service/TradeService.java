@@ -141,6 +141,9 @@ public class TradeService {
      */
     private java.util.function.LongSupplier nanoTime = System::nanoTime;
 
+    /** How long a stop waits for the stake rows to be cleaned up. A test shortens it. */
+    private java.time.Duration stakeCleanupLimit = java.time.Duration.ofSeconds(30);
+
     // Economy integration. Callers read the provider once per operation. Held as Object, not Economy: this
     // module declares NEITHER a hard depend NOR a softdepend on Vault in plugin.yml, so nothing
     // guarantees Vault is present when the framework autowires this @Service bean and scans it for
@@ -244,19 +247,9 @@ public class TradeService {
         processReturns(null, true);
         // onUnregister is the last synchronous hook before the framework closes storage.
         if (journal != null) {
-            try {
-                journal.pending().get(30, java.util.concurrent.TimeUnit.SECONDS);
-            } catch (java.util.concurrent.TimeoutException timeout) {
-                plugin.getLogger().error(timeout, "Stake cleanup timed out after 30 seconds. Queued stake IDs: "
-                        + journal.queuedStakeIds() + ". Use /trade pending list to review held entries after restart.");
-            } catch (InterruptedException interrupted) {
-                Thread.currentThread().interrupt();
-                plugin.getLogger().error(interrupted, "Interrupted while closing the stake journal");
-            } catch (java.util.concurrent.ExecutionException failure) {
-                plugin.getLogger().error(failure, "Stake cleanup incomplete at shutdown. Check returns before restart.");
-            }
+            finishStakeCleanup();
         }
-        
+
         // Cleanup BossBars
         for (BossBar bar : requestBossBars.values()) {
             bar.removeAll();
@@ -1879,6 +1872,71 @@ public class TradeService {
                     deliverPendingReturns(player);
                 }
             }
+        }
+    }
+
+    /**
+     * Waits until the stake rows of returned items are cleaned up, and tries again while that fails, because a row that
+     * stays is handed over again after the restart (UltiKits/UltiTrade#140). Rows still open at the limit are named in
+     * the console.
+     */
+    private void finishStakeCleanup() {
+        long deadline = System.nanoTime() + stakeCleanupLimit.toNanos();
+        long pause = 100;
+        boolean saved = false;
+        Exception failure;
+        while (true) {
+            failure = null;
+            try {
+                journal.pending().get(Math.max(0, deadline - System.nanoTime()), java.util.concurrent.TimeUnit.NANOSECONDS);
+            } catch (java.util.concurrent.ExecutionException failed) {
+                failure = failed;
+            } catch (java.util.concurrent.TimeoutException timeout) {
+                failure = timeout;
+                break;
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                failure = interrupted;
+                break;
+            }
+            Set<String> failed = journal.failedRetirements();
+            long remaining = java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime());
+            if (failed.isEmpty() || remaining <= 0) {
+                break;
+            }
+            if (!saved) {
+                // The server saves players only after this returns. If the process is killed while this still
+                // waits, a cleaned-up row must not be the only record of items that are in no saved inventory.
+                saved = true;
+                for (Player player : Bukkit.getOnlinePlayers()) {
+                    try {
+                        player.saveData();
+                    } catch (RuntimeException unsaved) {
+                        plugin.getLogger().warn(unsaved, "Could not save " + player.getName() + " while the stop waits "
+                                + "for the database");
+                    }
+                }
+            }
+            try {
+                Thread.sleep(Math.min(pause, remaining));
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                failure = interrupted;
+                break;
+            }
+            pause = Math.min(pause * 2, 2000);
+            // One at a time, so that a row that cannot be changed does not keep the others.
+            failed.forEach(id -> journal.retireAll(Set.of(id), newClaimMarker()));
+        }
+        List<String> open = journal.unretiredStakeIds();
+        if (!open.isEmpty()) {
+            plugin.getLogger().error(failure != null ? failure : journal.retirementFailure(),
+                    "Stake cleanup incomplete at shutdown. The items of these trade_pending_returns rows were already "
+                            + "handed on: " + open + ". Check the players' items and delete these rows before the next "
+                            + "start, or the items can be handed out again. After a start, /trade pending list shows "
+                            + "the rows that are still there.");
+        } else if (failure != null) {
+            plugin.getLogger().error(failure, "Stake cleanup incomplete at shutdown. Check returns before restart.");
         }
     }
 
