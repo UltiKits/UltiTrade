@@ -5,6 +5,17 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 本文件记录本项目的所有重要更改，格式基于 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)。
 
+## [Unreleased]
+
+### Fixed
+
+- A player with a saved trade return no longer freezes the server when they join. Items saved in an old format are now
+  read in the background, and the player receives them as soon as they are ready. If the player is in a trade or dead at
+  that moment, the items follow when the trade ends or the player respawns. If the player leaves or the server stops
+  first, the items stay saved for the next join. ([#106](https://github.com/UltiKits/UltiTrade/issues/106))
+  有待退物品的玩家进服时不再卡住服务器。旧格式的物品改在后台读取，读完立即发给玩家；届时玩家正在交易或已死亡的，
+  等交易结束或重生后再发。读完之前玩家离开或服务器停止，物品仍保留到下次进服。
+
 ## [3.0.0] - 2026-12-07
 
 ### Changed

@@ -28,6 +28,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
 final class LegacyTradeProbe {
@@ -197,7 +199,7 @@ final class LegacyTradeProbe {
     }
 
     private void checkStacks(String label, List<ItemStack> expected, Object yaml) throws ReflectiveOperationException {
-        List<?> stacks = (List<?>) deserialize.invoke(null, yaml);
+        List<?> stacks = readOffTheServerThread(yaml);
         expect(label + " stack count", expected.size(), stacks.size());
         for (int index = 0; index < expected.size(); index++) {
             ItemStack item = (ItemStack) stacks.get(index);
@@ -221,6 +223,17 @@ final class LegacyTradeProbe {
                 expect(slot + " nested stack", new ItemStack(Material.EMERALD, 11), box.getInventory().getItem(5));
             }
         }
+    }
+
+    /** The module reads saved stakes on a virtual thread; this fails if the server needs its own thread for it. */
+    private List<?> readOffTheServerThread(Object yaml) {
+        return CompletableFuture.supplyAsync(() -> {
+            try {
+                return (List<?>) deserialize.invoke(null, yaml);
+            } catch (ReflectiveOperationException failure) {
+                throw new IllegalStateException(failure);
+            }
+        }, Thread::startVirtualThread).orTimeout(60, TimeUnit.SECONDS).join();
     }
 
     private void checkSummaries(Object json, List<String> types, List<Integer> amounts) throws ReflectiveOperationException {

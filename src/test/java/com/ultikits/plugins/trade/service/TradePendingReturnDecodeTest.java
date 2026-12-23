@@ -170,7 +170,9 @@ class TradePendingReturnDecodeTest {
     @Test
     void askingAgainWhileTheStakeIsReadDeliversItOnce() throws Exception {
         joinAndWaitForTheRead();
+        var firstRead = service.returnReads().iterator().next();
         service.deliverPendingReturns(owner);
+        assertThat(service.returnReads()).singleElement().as("one read at a time").isSameAs(firstRead);
         owner.disconnect();
         service.refreshConfirmationCountdowns();
         owner.reconnect();
