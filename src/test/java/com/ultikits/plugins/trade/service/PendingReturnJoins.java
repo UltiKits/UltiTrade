@@ -23,8 +23,9 @@ final class PendingReturnJoins {
 
     /** What follows a join that the test caused itself, for example through the listener. */
     static void finish(TradeService service, Player player) {
-        awaitReads(service);
-        for (int tick = 0; tick < 2; tick++) { // the first one asks whether the database takes writes
+        // One tick may repeat a look-up that began before the return was saved, one asks whether the database takes writes.
+        for (int tick = 0; tick < 3; tick++) {
+            awaitReads(service);
             service.handOverReadReturns(id -> id.equals(player.getUniqueId()) ? player : null);
             awaitWriteCheck(service);
         }
