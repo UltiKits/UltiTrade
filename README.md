@@ -373,14 +373,16 @@ See [the 6.x to 7.x upgrade guide](docs/migration-6x-to-7x.md) before upgrading.
 - **The settings lock budget is not a database timeout.** A `/trade block`, `/trade unblock` or trade request
   (including shift+right-click) shares about 50 ms across its settings-lock attempts, rather than waiting 50 ms
   again at each check. A free lock can still be acquired after that budget expires. Database calls themselves
-  are not timed out by this budget; a slow database can still delay the server thread.
+  are not timed out by this budget; a slow database can still delay the server thread. A join does not wait for the
+  database, but trade commands, trade requests and placeholders that need settings which are not loaded still do
+  (UltiKits/UltiTrade#147).
 - **Completed-trade statistics can be skipped silently in a disabled-core fallback.** Normal completed-trade
   logging runs in the background and waits for the player's settings write. If the UltiTools core is no longer
   enabled, logging runs inline instead; if that is on the server thread while an earlier same-player write is
   still holding the lock beyond its allowance, that statistics increment is skipped without a warning.
   Do not initiate trades while disabling the core; finish active trades before stopping or unloading it.
 - **Another plugin must not interrupt the server thread.** While its interrupt flag is set, settings-lock
-  attempts immediately fail: settings commands may answer the busy reply, joins skip caching, and uncached
+  attempts immediately fail: settings commands may answer the busy reply, and uncached
   reads do not fill the cache. UltiTrade preserves that flag instead of clearing another plugin's signal.
   Remove or repair the plugin causing the interrupt and restart the server; retrying the command alone does
   not clear the flag.
@@ -408,6 +410,10 @@ See [the 6.x to 7.x upgrade guide](docs/migration-6x-to-7x.md) before upgrading.
 - **Held entries in an old item format are read on the server thread.** After a server version upgrade, the first
   startup, reload or `/trade pending` that reads such an entry can pause the server for several seconds. Returns
   handed over at a join are read in the background (UltiKits/UltiTrade#106).
+- **Saved returns can arrive late after a database outage.** If the list of saved returns cannot be read at a join, the
+  console names the player once and the module tries again after 5 seconds, then with a growing delay of up to
+  80 seconds while the player is online. The player is not told, because it is not known whether anything is saved
+  (UltiKits/UltiTrade#147).
 - **All servers sharing one database must run the same UltiTrade version.** Stop them all, upgrade, then
   start them: a server still running a build from before UltiKits/UltiTrade#55 does not know the CLAIMED
   state. It clears the held entry's marker and saved hand-over items, leaving an empty row; an upgraded
@@ -454,7 +460,9 @@ See [the 6.x to 7.x upgrade guide](docs/migration-6x-to-7x.md) before upgrading.
   hand-over, at most about a second later, is not seen: SQLite then holds the server thread for up to 3 seconds. The
   module stops at that write, and the player gets the other items at the next join. If the lock starts between the
   claim and its confirmation, the return stays held for `/trade pending`. On MySQL the check notices a server that
-  does not answer and a lock on the whole table, but not a lock on a single row. While a check has no answer yet, the
+  does not answer and a lock on the whole table, but not a lock on a single row. A MySQL server that stops answering
+  between the check and the hand-over holds the server thread until the read or write times out, by default after up
+  to 30 seconds (`mysql.socketTimeout`). While a check has no answer yet, the
   player is not told to wait. Do not let backup or database tools hold a write lock while players are online
   (UltiKits/UltiTrade#145).
 - **An empty-row cleanup failure is not a held return.** Its warning says the row lists no items and
@@ -496,6 +504,8 @@ See [the 6.x to 7.x upgrade guide](docs/migration-6x-to-7x.md) before upgrading.
   条目被暂扣期间，玩家每次进服都会收到一条提示：有待返还物品正在等待管理员核对（含笔数）。
 - **旧格式的暂扣条目仍在服务器主线程读取。** 升级服务端版本后，首次启动、重载或执行 `/trade pending` 读到这类条目时，服务器可能停顿数秒。
   玩家进服时发还的物品在后台读取（UltiKits/UltiTrade#106）。
+- **数据库故障后，待退还物品可能晚一些到。** 玩家进服时若读不到待退还列表，控制台会写明一次该玩家的名字；玩家在线期间，本模块在 5 秒后重试，
+  之后间隔逐渐延长，最长 80 秒。此时无法确定是否有物品待退还，因此不会提示玩家（UltiKits/UltiTrade#147）。
 - **共享同一数据库的所有服务器必须运行同一版本的 UltiTrade。** 请全部停服、升级后再启动：仍运行 UltiKits/UltiTrade#55 之前版本的服务器不认识「已占用」状态，
   会清除暂扣条目的标记与已交付物品记录，只留下空行；升级后的服务器会在玩家下次进服时删除该行。这会抹去恢复记录，而不是重新发还。
 - **只处理已中断的发还，不要处理仍在进行的发还。** 使用 `/trade pending redeliver` 或 `/trade pending void` 前，先在所有共享数据库的服务器上停止该玩家的发还
@@ -518,6 +528,7 @@ See [the 6.x to 7.x upgrade guide](docs/migration-6x-to-7x.md) before upgrading.
 - **发还待退物品的瞬间若数据库被锁，服务器仍可能短暂卡顿。** 发还前，本模块会先在后台确认数据库能写入。若锁恰好出现在确认之后、发还之前
   （最多约 1 秒的间隙），就无法提前发现，SQLite 最多会让服务器主线程等待 3 秒；本模块随即停止发还，其余物品在玩家下次进服时发还。
   若锁出现在占用与确认之间，该条目会暂扣，需用 `/trade pending` 处理。在 MySQL 上，后台确认能发现服务器无响应和整表锁，但发现不了单行锁。
+  若 MySQL 恰好在确认之后、发还之前停止响应，服务器主线程会一直等到读写超时，默认最长 30 秒（`mysql.socketTimeout`）。
   后台确认尚无结果时，玩家不会收到等待提示。有玩家在线时，请勿让备份或数据库工具长时间占用写锁（UltiKits/UltiTrade#145）。
 - **空条目删除失败不代表暂扣。** 此时警告说明该行不含物品，将在玩家下次进服时重试删除；它不会出现在 `/trade pending list`。确认失败仍会保留暂扣条目，
   需要管理员核对（UltiKits/UltiTrade#62）。

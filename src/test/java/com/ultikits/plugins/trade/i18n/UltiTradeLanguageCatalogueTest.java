@@ -29,7 +29,7 @@ class UltiTradeLanguageCatalogueTest {
     private static final List<String> NEW_KEYS = List.of("trade.gui.confirm_countdown", "trade.input.offer_changed",
             "trade.input.unsupported", "trade.input.timed_out", "trade.cancel.reason_player_died",
             "trade.cancel.reason_stake_save", "trade.pending.recovered",
-            "trade.message.pending_return_waiting");
+            "trade.message.pending_return_waiting", "trade.log.settings_load_failed");
 
     @Test
     void deathNamesThePlayerInBothLanguages() {
@@ -109,6 +109,12 @@ class UltiTradeLanguageCatalogueTest {
                         assertThat(zh.get(row.group(1))).contains("<id>");
                         assertThat(en.get(row.group(1))).contains("<id>");
                     }
+                    continue;
+                }
+                // Reworded after the migration: a failed look-up is also repeated while the player is online.
+                if (row.group(1).equals("trade.log.pending_return_lookup_failed")) {
+                    assertThat(zh.get(row.group(1))).contains("<player>", "在线期间");
+                    assertThat(en.get(row.group(1))).contains("<player>", "while the player is online");
                     continue;
                 }
                 assertSameRendering(row.group(1), row.group(2), zh.get(row.group(1)));
