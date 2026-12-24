@@ -370,12 +370,26 @@ See [the 6.x to 7.x upgrade guide](docs/migration-6x-to-7x.md) before upgrading.
   框架接管卸载退还时也受此限制（[UltiTools-Reborn #1215](https://github.com/UltiKits/UltiTools-Reborn/issues/1215)）。
 - **待退领取失败时，是否撤错背包格尚未证实。** 回撤按匹配物品移除，不保证移除刚放入的格位；未做故障对照，正常领取不变。
   升级前请阅读[迁移说明](docs/migration-6x-to-7x.md)。
+- **交易命令和占位符仍可能等待数据库。** 玩家进服不再等待数据库（UltiKits/UltiTrade#147），但 `/trade toggle`、`/trade block`
+  和 `/trade unblock` 每次都在服务器主线程读写玩家设置（UltiKits/UltiTrade#154）。交易请求和占位符在设置未加载时也在主线程读取；
+  玩家还没有已保存的设置时，每次都会读取（UltiKits/UltiTrade#155）。MySQL 无响应时，以上操作都可能让服务器卡住，直到读写超时。
+- **MySQL 无响应时，大量玩家同时进服可能用完数据库连接。** 每次进服都在后台读取，并占用一个连接，直到得到响应或超时。所有 UltiTools
+  模块共用一个连接池，默认 8 个连接（`plugins/UltiTools/config.yml` 中的 `mysql.maximumPoolSize`）。连接用完后，其他读写会在约 3 秒后失败
+  （`mysql.connectionTimeout`），直到有连接空出来。待退还列表读取失败后，UltiTrade 会自动重试。
 - **The settings lock budget is not a database timeout.** A `/trade block`, `/trade unblock` or trade request
   (including shift+right-click) shares about 50 ms across its settings-lock attempts, rather than waiting 50 ms
   again at each check. A free lock can still be acquired after that budget expires. Database calls themselves
-  are not timed out by this budget; a slow database can still delay the server thread. A join does not wait for the
-  database, but trade commands, trade requests and placeholders that need settings which are not loaded still do
-  (UltiKits/UltiTrade#147).
+  are not timed out by this budget; a slow database can still delay the server thread.
+- **Trade commands and placeholders can still wait for the database.** A join does not wait for it
+  (UltiKits/UltiTrade#147), but `/trade toggle`, `/trade block` and `/trade unblock` always read and write the player's
+  settings on the server thread (UltiKits/UltiTrade#154). Trade requests and placeholders read them there when they are
+  not loaded, and for a player who has no stored settings yet that is every time (UltiKits/UltiTrade#155). While MySQL
+  does not answer, each of these can hold the server until the call times out.
+- **Many joins while MySQL does not answer can use up its connections.** Each join reads in the background and holds a
+  connection until the read is answered or times out. All UltiTools modules share one pool of 8 connections by default
+  (`mysql.maximumPoolSize` in `plugins/UltiTools/config.yml`). Once they are all in use, other reads and writes fail
+  after about 3 seconds (`mysql.connectionTimeout`) until a connection is free again. UltiTrade repeats a failed
+  look-up of saved returns.
 - **Completed-trade statistics can be skipped silently in a disabled-core fallback.** Normal completed-trade
   logging runs in the background and waits for the player's settings write. If the UltiTools core is no longer
   enabled, logging runs inline instead; if that is on the server thread while an earlier same-player write is
