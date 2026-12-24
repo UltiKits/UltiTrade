@@ -5,6 +5,17 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 本文件记录本项目的所有重要更改，格式基于 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)。
 
+## [Unreleased]
+
+### Fixed
+
+- A joining player no longer freezes the server while a MySQL server does not answer. The trade settings and the list
+  of saved returns are now read in the background. If the list cannot be read, the module tries again while the player
+  is online and hands the items over once the database answers, without another join
+  ([#147](https://github.com/UltiKits/UltiTrade/issues/147)).
+  MySQL 无响应时，玩家进服不再卡住服务器：交易设置和待退还物品列表改为在后台读取。列表读取失败时，本模块会在玩家在线期间重试，
+  数据库恢复后自动发还物品，无需重新进服。
+
 ## [4.0.0] - 2026-12-24
 
 ### Upgrade notes

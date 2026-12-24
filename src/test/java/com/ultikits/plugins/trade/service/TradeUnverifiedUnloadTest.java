@@ -226,13 +226,13 @@ class TradeUnverifiedUnloadTest {
     /** Somebody else's saved stake asks whether the database takes writes; the answer waits for {@code gate}. */
     private void queueWriteCheck(ServerMock server, Fixture fixture, CountDownLatch gate) throws Exception {
         var waiting = savingPlayer(server, "Waiting" + nextPlayer.incrementAndGet(), UUID.randomUUID());
-        server.addPlayer(waiting);
         var row = new PendingStakeReturn();
         row.setOwnerUuid(waiting.getUniqueId().toString());
         row.setItems(TradeService.serializeStacks(List.of(new ItemStack(Material.DIAMOND))));
         row.setStackCount(1);
         row.setCreatedAt(System.currentTimeMillis());
         fixture.storage().insert(row);
+        server.addPlayer(waiting); // after the insert, so that the look-up of the join already finds the row
         // An earlier test's check has ended by now, but its result would still count as fresh when it is taken.
         UltiTradeTestHelper.setField(trades, "writeCheck", null);
         UltiTradeTestHelper.setField(trades, "lastWritable", null);

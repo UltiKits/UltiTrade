@@ -47,6 +47,8 @@ public class TradeLogService {
     
     // Player settings cache
     private final Map<UUID, PlayerTradeSettings> settingsCache = new ConcurrentHashMap<>();
+    /** The current join of each player whose settings are, or have been, loaded; a new object for every join. */
+    private final Map<UUID, Object> joins = new ConcurrentHashMap<>();
 
     /**
      * Per-player write order on this server. Every settings write -- a command's change on the main thread, the
@@ -196,6 +198,7 @@ public class TradeLogService {
             cleanupTask.cancel();
             cleanupTask = null;
         }
+        joins.clear(); // first, so that a load that is still running adds nothing afterwards
         settingsCache.clear();
     }
     
@@ -395,7 +398,9 @@ public class TradeLogService {
      */
 
     /**
-     * Load a joining player's stored settings into the cache. A player with no stored row is not
+     * Load a joining player's stored settings into the cache, off the server thread: a database that does not
+     * answer must not hold the server (UltiKits/UltiTrade#147). A read of the settings that comes earlier goes to
+     * the database itself, and so does the first one after a load that failed. A player with no stored row is not
      * cached (their first change creates the row). When the stored name differs from the player's
      * current name, the name is written through {@link #change}, so nothing else in the row is touched.
      *
@@ -403,24 +408,56 @@ public class TradeLogService {
      */
     public void playerJoined(Player player) {
         UUID playerUuid = player.getUniqueId();
-        PlayerLock held = acquire(playerUuid);
-        if (held == null) {
-            // A write of this player is in progress beyond the main thread's wait: skip the cache. A read published now
-            // could be older than that write; the player's first read once it is done caches the stored row.
+        String playerName = player.getName();
+        Object join = new Object();
+        joins.put(playerUuid, join);
+        Runnable load = () -> {
+            try {
+                loadSettings(playerUuid, playerName, join);
+            } catch (RuntimeException e) {
+                plugin.getLogger().warn(e, tradeText.log("log_settings_load_failed", arg("player", playerName)));
+            }
+        };
+        if (scheduler == null) {
+            load.run();
             return;
         }
         try {
+            scheduler.async().run(load);
+        } catch (RejectedExecutionException stopped) {
+            // The module is being unloaded: nobody needs the settings any more.
+        }
+    }
+
+    private void loadSettings(UUID playerUuid, String playerName, Object join) {
+        PlayerLock held = acquire(playerUuid);
+        if (held == null) {
+            // Main thread only: a write of this player is in progress beyond its wait. Skip the cache: a read published
+            // now could be older than that write; the player's first read once it is done caches the stored row.
+            return;
+        }
+        try {
+            if (joins.get(playerUuid) != join) {
+                return; // the player left while this load waited
+            }
             PlayerTradeSettings row = readStoredRow(playerUuid);
             if (row == null) {
                 return;
             }
-            if (!player.getName().equals(row.getPlayerName())) {
-                ChangeResult renamed = change(playerUuid, player.getName(), unchanged -> false);
+            if (!playerName.equals(row.getPlayerName())) {
+                ChangeResult renamed = change(playerUuid, playerName, unchanged -> false);
                 if (renamed.row != null) {
                     row = renamed.row;
                 }
             }
-            settingsCache.put(playerUuid, row);
+            PlayerTradeSettings loaded = row;
+            // One step with the removal in playerQuit, so that no entry is added after the player left.
+            joins.computeIfPresent(playerUuid, (uuid, current) -> {
+                if (current == join) {
+                    settingsCache.put(uuid, loaded);
+                }
+                return current;
+            });
         } finally {
             release(playerUuid, held);
         }
@@ -433,6 +470,7 @@ public class TradeLogService {
      * @param playerUuid the player who quit
      */
     public void playerQuit(UUID playerUuid) {
+        joins.remove(playerUuid); // first: a load that is still running then adds nothing
         settingsCache.remove(playerUuid);
     }
 
@@ -487,6 +525,10 @@ public class TradeLogService {
             return stored != null ? stored : createSettings(playerUuid, playerName);
         }
         try {
+            cached = settingsCache.get(playerUuid);
+            if (cached != null) {
+                return cached; // loaded or written while this thread waited for the lock
+            }
             PlayerTradeSettings settings = readStoredRow(playerUuid);
             if (settings == null) {
                 settings = createSettings(playerUuid, playerName);
@@ -525,6 +567,10 @@ public class TradeLogService {
             return readStoredRow(playerUuid);
         }
         try {
+            cached = settingsCache.get(playerUuid);
+            if (cached != null) {
+                return cached; // loaded or written while this thread waited for the lock
+            }
             PlayerTradeSettings settings = readStoredRow(playerUuid);
             cacheIfOnline(playerUuid, settings);
             return settings;

@@ -125,8 +125,8 @@ public class TradeService {
     private Throwable noticedCleanupFailure;
     private final Set<String> undeliveredOnUnload = new HashSet<>();
     private final Set<UUID> earlyJoins = new HashSet<>();
-    // Saved stakes being read off the server thread, by owner. Used on the server thread only.
-    private final Map<UUID, CompletableFuture<Map<String, ReadStake>>> returnReads = new HashMap<>();
+    // Saved stakes being looked up and read off the server thread, by owner. Used on the server thread only.
+    private final Map<UUID, ReturnRead> returnReads = new HashMap<>();
     /** Deleting this row, which never exists, changes nothing but needs a database that takes writes. */
     static final String WRITE_CHECK_ID = "write-check";
     private final RetryNotice writeCheckNotice = new RetryNotice("Database check before handing over saved returns", 20);
@@ -2237,16 +2237,89 @@ public class TradeService {
      * entries and lets the operator, after checking the player, redeliver or void each one. Nothing is
      * dropped at the join, and nothing is ever handed over twice by the module itself.
      * <p>
-     * <b>Reading the items</b> (UltiKits/UltiTrade#106). The first read of an item stored by an older Minecraft
-     * version runs the server's data upgrade, which can take many seconds. The stored text is therefore turned into
-     * items off the server thread, and {@link #handOverReadReturns} comes back here with them. Until then
-     * nothing is claimed, given or written; the entries are looked up again before the claim, so an entry
-     * that changed meanwhile is handled as it is then.
+     * <b>Reading the entries</b> (UltiKits/UltiTrade#106, #147). A database that does not answer can hold a read for
+     * many seconds, and so can the first read of an item stored by an older Minecraft version, which runs the server's
+     * data upgrade. Both therefore happen off the server thread, and {@link #handOverReadReturns} goes on with
+     * the result. Until then nothing is claimed, given or written; the entries are looked up again before the claim, so
+     * an entry that changed meanwhile is handled as it is then.
      *
      * @param player the player who joined
      */
     public void deliverPendingReturns(Player player) {
-        deliverPendingReturns(player, null);
+        UUID owner = player.getUniqueId();
+        if (isRecovering()) {
+            earlyJoins.add(owner);
+            return;
+        }
+        processReturns(null, owner, false);
+        if (pendingReturns == null) {
+            return;
+        }
+        ReturnRead running = returnReads.get(owner);
+        if (running == null) {
+            returnReads.put(owner, new ReturnRead(readReturns(owner)));
+        } else {
+            running.askedAgain = true;
+        }
+    }
+
+    /** Whether the stakes of the last run are being released; their owners are then looked up again. */
+    private boolean isRecovering() {
+        return recovery != null && !recovery.isDone();
+    }
+
+    /** Looks up a player's entries and turns their texts into items, both off the server thread. */
+    private CompletableFuture<SavedReturns> readReturns(UUID owner) {
+        return CompletableFuture.supplyAsync(() -> pendingReturns.getAll(WhereCondition.builder()
+                        .column("owner_uuid").value(owner.toString()).build()), Thread::startVirtualThread)
+                // Not a virtual thread: a read may compute for many seconds without yielding, and on a host with one
+                // CPU the journal could not save or retire a stake until it ended.
+                .thenApplyAsync(entries -> {
+                    Map<String, ReadStake> stakes = new HashMap<>();
+                    stakesToRead(entries).forEach(text -> stakes.put(text, ReadStake.of(text)));
+                    return new SavedReturns(entries, stakes);
+                }, task -> Thread.ofPlatform().daemon().name("UltiTrade-saved-return").start(task));
+    }
+
+    /** A player's entries as they were when they were looked up, and their texts as items. */
+    private record SavedReturns(List<PendingStakeReturn> entries, Map<String, ReadStake> stakes) {}
+
+    /** The reading of one player's entries. */
+    private static final class ReturnRead {
+        CompletableFuture<SavedReturns> result;
+        /** Whether an entry may have been saved after the running look-up saw the list. */
+        boolean askedAgain;
+        /** The delay before the failed look-up is repeated, in ticks; zero while none has failed. */
+        int delay;
+        int next;
+
+        ReturnRead(CompletableFuture<SavedReturns> result) {
+            this.result = result;
+        }
+
+        void repeat(CompletableFuture<SavedReturns> again) {
+            result = again;
+            askedAgain = false;
+            next = 0;
+        }
+    }
+
+    /**
+     * What is saved for the player is not known after a failed look-up, so it is repeated while they are online, after
+     * five seconds first and with a growing delay. The console names the player once.
+     */
+    private void repeatFailedRead(Player player, ReturnRead read) {
+        int now = Bukkit.getCurrentTick();
+        if (read.next == 0) {
+            if (read.delay == 0) {
+                plugin.getLogger().error(read.result.exceptionNow(),
+                        tradeText.log("log_pending_return_lookup_failed", arg("player", player.getName())));
+            }
+            read.delay = Math.clamp(read.delay * 2L, 100, 1600);
+            read.next = now + read.delay;
+        } else if (now - read.next >= 0) {
+            read.repeat(readReturns(player.getUniqueId()));
+        }
     }
 
     /** What reading one stored text gave: its stacks, or why it cannot be read. */
@@ -2268,35 +2341,59 @@ public class TradeService {
     }
 
     /**
-     * Hands over the stakes whose reading has finished; runs on the server thread every tick. An owner who left
+     * Goes on with the players whose reading has finished; runs on the server thread every tick. An owner who left
      * finds their entries, still unclaimed, at the next join. An owner in a trade waits until it ends: the
      * hand-over saves the player's data, and between a click in the trade window and the save of the changed
      * offer that could store an inventory without the item before the offer that holds it. A dead owner
      * waits until they respawn, because respawning discards the inventory. All wait until the database takes writes
-     * (UltiKits/UltiTrade#145), and their entries stay unclaimed until then.
+     * (UltiKits/UltiTrade#145), and their entries stay unclaimed until then. They also wait while the stakes of the
+     * last run are released: that writes in the background, and a claim could wait for its lock on this thread.
      *
      * @param online the player the server has for an owner now, or {@code null}
      */
     void handOverReadReturns(java.util.function.Function<UUID, Player> online) {
         takeWriteCheck();
         for (UUID owner : List.copyOf(returnReads.keySet())) {
-            var read = returnReads.get(owner);
-            Player player = online.apply(owner);
-            if (!read.isDone() || isTrading(owner) || (player != null && player.isDead())) {
+            ReturnRead read = returnReads.get(owner);
+            if (!read.result.isDone()) {
                 continue;
             }
-            if (player != null && !databaseTakesWrites()) {
+            Player player = online.apply(owner);
+            if (player == null) {
+                forgetRead(owner);
+                continue;
+            }
+            if (read.result.isCompletedExceptionally()) {
+                repeatFailedRead(player, read);
+                continue;
+            }
+            SavedReturns found = read.result.resultNow();
+            if (found.entries().stream().noneMatch(this::isUnclaimed)) {
+                if (read.askedAgain) {
+                    read.repeat(readReturns(owner));
+                } else {
+                    forgetRead(owner);
+                    handOverEntries(player, found.entries(), found.stakes());
+                }
+                continue;
+            }
+            if (isTrading(owner) || player.isDead() || isRecovering()) {
+                continue;
+            }
+            if (!databaseTakesWrites()) {
                 if (writeCheck == null && toldToWait.add(owner)) {
                     tradeText.send(player, "message_pending_return_waiting");
                 }
                 continue;
             }
-            returnReads.remove(owner);
-            toldToWait.remove(owner);
-            if (player != null) {
-                deliverPendingReturns(player, read.join());
-            }
+            forgetRead(owner);
+            handOverReturns(player, read, found.stakes());
         }
+    }
+
+    private void forgetRead(UUID owner) {
+        returnReads.remove(owner);
+        toldToWait.remove(owner);
     }
 
     /**
@@ -2343,14 +2440,14 @@ public class TradeService {
     }
 
     Collection<? extends CompletableFuture<?>> returnReads() {
-        return List.copyOf(returnReads.values());
+        return returnReads.values().stream().map(read -> read.result).toList();
     }
 
-    /** The stored texts a hand-over of {@code entries} needs as items. */
-    private Set<String> stakesToRead(List<PendingStakeReturn> entries) {
+    /** The stored texts a hand-over of {@code entries} needs as items. Also called off the server thread. */
+    private static Set<String> stakesToRead(List<PendingStakeReturn> entries) {
         Set<String> texts = new HashSet<>();
         for (PendingStakeReturn entry : entries) {
-            if (!isUnclaimed(entry)) {
+            if (StakeJournal.active(entry) || isClaimMarker(entry.getDeliveryToken())) {
                 continue;
             }
             texts.add(entry.getItems());
@@ -2367,35 +2464,32 @@ public class TradeService {
                 && !isClaimMarker(entry.getDeliveryToken());
     }
 
-    /** @param read the items read for this hand-over, or {@code null} when it has only been asked for */
-    private void deliverPendingReturns(Player player, Map<String, ReadStake> read) {
-        if (recovery != null && !recovery.isDone()) {
-            earlyJoins.add(player.getUniqueId());
-            return;
-        }
-        processReturns(null, player.getUniqueId(), false);
-        if (pendingReturns == null || returnReads.containsKey(player.getUniqueId())) {
-            return;
-        }
+    /**
+     * Hands over what the database holds for the player now. It answered a write within the last second.
+     *
+     * @param read   the reading that has finished; it goes on, with the delay it had reached, if this one fails
+     * @param stakes the items read for this hand-over
+     */
+    private void handOverReturns(Player player, ReturnRead read, Map<String, ReadStake> stakes) {
+        UUID owner = player.getUniqueId();
+        processReturns(null, owner, false);
         List<PendingStakeReturn> entries;
         try {
-            entries = pendingReturns.getAll(WhereCondition.builder()
-                    .column("owner_uuid").value(player.getUniqueId().toString()).build());
+            entries = pendingReturns.getAll(WhereCondition.builder().column("owner_uuid").value(owner.toString()).build());
         } catch (RuntimeException e) {
-            plugin.getLogger().error(e, tradeText.log("log_pending_return_lookup_failed", arg("player", player.getName())));
+            read.repeat(CompletableFuture.failedFuture(e));
+            returnReads.put(owner, read);
             return;
         }
-        Set<String> texts = stakesToRead(entries);
-        if (read == null ? entries.stream().anyMatch(this::isUnclaimed) : !read.keySet().containsAll(texts)) {
-            // Not a virtual thread: a read may compute for many seconds without yielding, and on a host with one CPU
-            // the journal could not save or retire a stake until it ended.
-            returnReads.put(player.getUniqueId(), CompletableFuture.supplyAsync(() -> {
-                Map<String, ReadStake> stakes = new HashMap<>();
-                texts.forEach(text -> stakes.put(text, ReadStake.of(text)));
-                return stakes;
-            }, task -> Thread.ofPlatform().daemon().name("UltiTrade-saved-return").start(task)));
+        if (!stakes.keySet().containsAll(stakesToRead(entries))) {
+            read.repeat(readReturns(owner));
+            returnReads.put(owner, read);
             return;
         }
+        handOverEntries(player, entries, stakes);
+    }
+
+    private void handOverEntries(Player player, List<PendingStakeReturn> entries, Map<String, ReadStake> read) {
         int delivered = 0;
         int kept = 0;
         int held = 0;

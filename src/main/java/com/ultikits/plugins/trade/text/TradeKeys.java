@@ -228,6 +228,7 @@ public final class TradeKeys {
             Map.entry("log_success_particle_missing", "trade.log.success_particle_missing"),
             Map.entry("log_fail_particle_missing", "trade.log.fail_particle_missing"),
             Map.entry("log_cleanup_not_scheduled", "trade.log.cleanup_not_scheduled"),
+            Map.entry("log_settings_load_failed", "trade.log.settings_load_failed"),
             Map.entry("log_settings_save_failed", "trade.log.settings_save_failed"),
             Map.entry("log_trade_write_failed", "trade.log.trade_write_failed"),
             Map.entry("log_cancelled_trade_write_failed", "trade.log.cancelled_trade_write_failed"),
