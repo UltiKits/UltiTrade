@@ -24,7 +24,9 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -48,6 +50,7 @@ class TradeJoinWhileDatabaseSilentTest {
     Path dir;
 
     private final Thread serverThread = Thread.currentThread();
+    /** The look-ups that have seen the list; their answer may still be held back. */
     private final AtomicInteger lookUps = new AtomicInteger();
     private final AtomicInteger readsOnTheServerThread = new AtomicInteger();
     private final List<String> errors = new ArrayList<>();
@@ -91,10 +94,10 @@ class TradeJoinWhileDatabaseSilentTest {
                 return delegate.answer(invocation);
             }
             boolean onTheServerThread = Thread.currentThread() == serverThread;
-            (onTheServerThread ? readsOnTheServerThread : lookUps).incrementAndGet();
             boolean refused = refuse || (onTheServerThread && refuseOnTheServerThread);
             Object rows = refused ? null : delegate.answer(invocation);
             CountDownLatch unanswered = silent;
+            (onTheServerThread ? readsOnTheServerThread : lookUps).incrementAndGet();
             if (unanswered != null) {
                 unanswered.await(onTheServerThread ? 3 : 30, TimeUnit.SECONDS);
             }
@@ -252,6 +255,38 @@ class TradeJoinWhileDatabaseSilentTest {
     }
 
     @Test
+    void aReadThatKeepsFailingBeforeTheHandOverIsRepeatedLessAndLessOften() throws Exception {
+        save(7, null);
+        refuseOnTheServerThread = true;
+        service.deliverPendingReturns(owner);
+        ticks(1000);
+        assertThat(readsOnTheServerThread).as("after about 0, 5, 15 and 35 seconds").hasValue(4);
+        assertThat(errors).hasSize(1);
+        assertUnclaimed();
+
+        refuseOnTheServerThread = false;
+        tickUntil(() -> diamonds() > 0);
+        assertReceivedOnce(7);
+    }
+
+    /** The recovery writes in the background, and a hand-over on the server thread could wait for its lock. */
+    @Test
+    void savedItemsWaitWhileTheStakesOfTheLastRunAreReleased() throws Exception {
+        save(7, null);
+        joinAndWaitForTheLookUp();
+        var recovery = new CompletableFuture<Void>();
+        UltiTradeTestHelper.setField(service, "recovery", recovery);
+        UltiTradeTestHelper.setField(service, "journal", new StakeJournal(table, dir.resolve("server-id"), Set.of()));
+        PendingReturnJoins.awaitReads(service);
+        ticks(60);
+        assertUnclaimed();
+
+        recovery.complete(null);
+        tickUntil(() -> diamonds() > 0);
+        assertReceivedOnce(7);
+    }
+
+    @Test
     void nothingIsLookedUpForAPlayerWhoLeft() throws Exception {
         save(7, null);
         refuse = true;
@@ -275,7 +310,6 @@ class TradeJoinWhileDatabaseSilentTest {
     void aReturnSavedAfterTheLookUpReadTheListIsFoundByTheNextJoin() throws Exception {
         goSilent();
         joinAndWaitForTheLookUp();
-        Thread.sleep(200); // the look-up has read the empty list and has not come back yet
         owner.disconnect();
         ticks(2);
         save(7, null);
@@ -296,7 +330,6 @@ class TradeJoinWhileDatabaseSilentTest {
         save(7, null);
         goSilent();
         joinAndWaitForTheLookUp();
-        Thread.sleep(200);
         table.delById(table.getAll().getFirst().getId());
 
         answer();

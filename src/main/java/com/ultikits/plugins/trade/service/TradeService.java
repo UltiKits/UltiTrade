@@ -2346,7 +2346,8 @@ public class TradeService {
      * hand-over saves the player's data, and between a click in the trade window and the save of the changed
      * offer that could store an inventory without the item before the offer that holds it. A dead owner
      * waits until they respawn, because respawning discards the inventory. All wait until the database takes writes
-     * (UltiKits/UltiTrade#145), and their entries stay unclaimed until then.
+     * (UltiKits/UltiTrade#145), and their entries stay unclaimed until then. They also wait while the stakes of the
+     * last run are released: that writes in the background, and a claim could wait for its lock on this thread.
      *
      * @param online the player the server has for an owner now, or {@code null}
      */
@@ -2386,7 +2387,7 @@ public class TradeService {
                 continue;
             }
             forgetRead(owner);
-            handOverReturns(player, found.stakes());
+            handOverReturns(player, read, found.stakes());
         }
     }
 
@@ -2466,23 +2467,26 @@ public class TradeService {
     /**
      * Hands over what the database holds for the player now. It answered a write within the last second.
      *
-     * @param read the items read for this hand-over
+     * @param read   the reading that has finished; it goes on, with the delay it had reached, if this one fails
+     * @param stakes the items read for this hand-over
      */
-    private void handOverReturns(Player player, Map<String, ReadStake> read) {
+    private void handOverReturns(Player player, ReturnRead read, Map<String, ReadStake> stakes) {
         UUID owner = player.getUniqueId();
         processReturns(null, owner, false);
         List<PendingStakeReturn> entries;
         try {
             entries = pendingReturns.getAll(WhereCondition.builder().column("owner_uuid").value(owner.toString()).build());
         } catch (RuntimeException e) {
-            returnReads.put(owner, new ReturnRead(CompletableFuture.failedFuture(e)));
+            read.repeat(CompletableFuture.failedFuture(e));
+            returnReads.put(owner, read);
             return;
         }
-        if (!read.keySet().containsAll(stakesToRead(entries))) {
-            returnReads.put(owner, new ReturnRead(readReturns(owner)));
+        if (!stakes.keySet().containsAll(stakesToRead(entries))) {
+            read.repeat(readReturns(owner));
+            returnReads.put(owner, read);
             return;
         }
-        handOverEntries(player, entries, read);
+        handOverEntries(player, entries, stakes);
     }
 
     private void handOverEntries(Player player, List<PendingStakeReturn> entries, Map<String, ReadStake> read) {

@@ -525,6 +525,10 @@ public class TradeLogService {
             return stored != null ? stored : createSettings(playerUuid, playerName);
         }
         try {
+            cached = settingsCache.get(playerUuid);
+            if (cached != null) {
+                return cached; // loaded or written while this thread waited for the lock
+            }
             PlayerTradeSettings settings = readStoredRow(playerUuid);
             if (settings == null) {
                 settings = createSettings(playerUuid, playerName);
@@ -563,6 +567,10 @@ public class TradeLogService {
             return readStoredRow(playerUuid);
         }
         try {
+            cached = settingsCache.get(playerUuid);
+            if (cached != null) {
+                return cached; // loaded or written while this thread waited for the lock
+            }
             PlayerTradeSettings settings = readStoredRow(playerUuid);
             cacheIfOnline(playerUuid, settings);
             return settings;

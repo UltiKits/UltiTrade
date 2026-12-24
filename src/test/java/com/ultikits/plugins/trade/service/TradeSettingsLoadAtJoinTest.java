@@ -4,6 +4,7 @@ import com.ultikits.plugins.trade.UltiTradeTestHelper;
 import com.ultikits.plugins.trade.entity.PlayerTradeSettings;
 import com.ultikits.plugins.trade.i18n.CatalogueText;
 import com.ultikits.plugins.trade.testsupport.SharedSqliteDatabase;
+import com.ultikits.plugins.trade.util.SettingsWaitBudget;
 import com.ultikits.ultitools.interfaces.DataOperator;
 import com.ultikits.ultitools.scheduling.Scheduler;
 import com.ultikits.ultitools.scheduling.TaskContext;
@@ -15,7 +16,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
+import java.lang.reflect.Field;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -25,6 +29,7 @@ import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -45,6 +50,7 @@ class TradeSettingsLoadAtJoinTest {
     private final Thread serverThread = Thread.currentThread();
     private final List<Thread> tasks = new ArrayList<>();
     private final CountDownLatch reading = new CountDownLatch(1);
+    private final AtomicInteger readsOnTheServerThread = new AtomicInteger();
     /** While set, a read waits for it; one on the server thread waits for three seconds. */
     private volatile CountDownLatch silent;
     private volatile RuntimeException refused;
@@ -71,6 +77,9 @@ class TradeSettingsLoadAtJoinTest {
         DataOperator<PlayerTradeSettings> store = mock(DataOperator.class, invocation -> {
             if (invocation.getMethod().getName().equals("query")) {
                 RuntimeException failure = refused;
+                if (Thread.currentThread() == serverThread) {
+                    readsOnTheServerThread.incrementAndGet();
+                }
                 reading.countDown();
                 if (silent != null) {
                     silent.await(Thread.currentThread() == serverThread ? 3 : 30, TimeUnit.SECONDS);
@@ -130,6 +139,31 @@ class TradeSettingsLoadAtJoinTest {
 
         answer();
         assertThat(cache().get(playerUuid).isTradeEnabled()).isFalse();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void aUseThatWaitedForTheLoadTakesItsResult(boolean orCreate) throws Exception {
+        joinWhileSilent();
+        Field deadline = SettingsWaitBudget.class.getDeclaredField("DEADLINE");
+        deadline.setAccessible(true);
+        @SuppressWarnings("unchecked")
+        var budget = (ThreadLocal<Long>) deadline.get(null);
+        budget.set(System.nanoTime() + TimeUnit.SECONDS.toNanos(20)); // instead of 50 ms, for a slow test host
+        try {
+            Thread answering = Thread.ofVirtual().start(() -> {
+                while (serverThread.getState() != Thread.State.TIMED_WAITING) {
+                    Thread.onSpinWait();
+                }
+                silent.countDown();
+            });
+            assertThat(orCreate ? service.getOrCreateSettings(playerUuid, "Visitor") : service.getSettings(playerUuid))
+                    .isSameAs(cache().get(playerUuid)).isNotNull();
+            assertThat(answering.join(Duration.ofSeconds(10))).isTrue();
+        } finally {
+            budget.remove();
+        }
+        assertThat(readsOnTheServerThread).hasValue(0);
     }
 
     @Test
