@@ -69,7 +69,8 @@ public class PendingStakeReturn extends BaseDataEntity<String> {
     /**
      * While CLAIMED: the stacks that hand-over gave, in the form of {@link #items} ({@link #items} is then
      * empty). After them, a settlement keeps what was agreed under the key {@code trade}, and a hand-over to somebody
-     * else than the original owner puts {@code hand-over: true}. On a legacy token row: the stacks that stay listed once that earlier hand-over is confirmed.
+     * else than the original owner puts {@code hand-over: true}. On a legacy token row: the stacks that stay listed
+     * once that earlier hand-over is confirmed.
      */
     @Column(value = "after_delivery", type = "LONGTEXT")
     private String afterDelivery;
