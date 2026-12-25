@@ -1355,8 +1355,8 @@ public class TradeService {
             cancelSettlement(session, tradeText.text("cancel_reason_player_offline"));
             return;
         }
-        // The respawn discards the experience and the items a dead player is given. Their death did not end the trade
-        // itself, because it came while the offers were being reserved for the settlement.
+        // The respawn discards the experience a dead player is given. Their death did not end the trade itself, because
+        // it came while the offers were being reserved for the settlement.
         if (player1.isDead() || player2.isDead()) {
             cancelSettlement(session, deathReason(player1.isDead() ? player1 : player2));
             return;
@@ -2057,8 +2057,8 @@ public class TradeService {
     /**
      * Puts the items into the player's inventory and drops the rest at their feet, where only they can pick it up. The
      * transfer ends when nothing is left; what another plugin does not let drop stays in it and is stored for the player
-     * (UltiKits/UltiTrade#156). So is the rest of a player who is leaving, and everything for a dead player, because
-     * respawning discards the inventory.
+     * (UltiKits/UltiTrade#156). So is the rest of a player who is leaving, and everything for a dead player, who
+     * receives it after the respawn.
      */
     private void deliverStake(StakeTransfer transfer, Player player) {
         transfer.take();
@@ -2393,7 +2393,7 @@ public class TradeService {
      * finds their entries, still unclaimed, at the next join. An owner in a trade waits until it ends: the
      * hand-over saves the player's data, and between a click in the trade window and the save of the changed
      * offer that could store an inventory without the item before the offer that holds it. A dead owner
-     * waits until they respawn, because respawning discards the inventory. All wait until the database takes writes
+     * waits until they respawn. All wait until the database takes writes
      * (UltiKits/UltiTrade#145), and their entries stay unclaimed until then. They also wait while the stakes of the
      * last run are released: that writes in the background, and a claim could wait for its lock on this thread.
      *

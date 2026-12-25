@@ -698,7 +698,7 @@ class TradeRefusedDropTest {
         assertThat(trades.getTotalExperience(partner)).isEqualTo(30);
     }
 
-    /** A payout that has begun goes on when a trader dies, but respawning discards the inventory. */
+    /** A payout that has begun goes on when a trader dies, but a dead buyer gets nothing before the respawn. */
     @ParameterizedTest(name = "the save ends at once: {0}")
     @ValueSource(booleans = {true, false})
     void aBuyerWhoDiesDuringThePayoutGetsTheItemsAfterTheRespawn(boolean atOnce, ServerMock server) throws Exception {
@@ -1074,7 +1074,7 @@ class TradeRefusedDropTest {
                 setExp(progress);
             }
 
-            /** Without {@code keepInventory} a server discards what a dead player was given. */
+            /** Shows whether a dead player was given anything. A server takes only the experience, not the items. */
             @Override
             public PlayerRespawnEvent respawn() {
                 if (!Boolean.TRUE.equals(getWorld().getGameRuleValue(GameRule.KEEP_INVENTORY))) {

@@ -345,7 +345,7 @@ class TradePendingReturnDecodeTest {
         assertThat(table.getAll()).isEmpty();
     }
 
-    /** The inventory of a dead player is discarded at respawn, so a stake added to it would be lost. */
+    /** Nothing is put into the inventory of a dead player. */
     @Test
     void aDeadOwnerReceivesTheStakeAfterRespawning() throws Exception {
         joinAndWaitForTheRead();
