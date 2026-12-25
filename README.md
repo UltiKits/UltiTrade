@@ -489,7 +489,8 @@ See [the 6.x to 7.x upgrade guide](docs/migration-6x-to-7x.md) before upgrading.
   again, or the players receive the items a second time (UltiKits/UltiTrade#140).
 - **Do not kill a server that stops slowly because the database does not answer.** The module waits up to 30 seconds
   for the return of an offline player that is being saved, and then up to 30 seconds for the clean-up above; a database
-  that only times out can add to that. Set the stop timeout of your panel, container or service to at least two minutes.
+  that only times out can add to that: a completed trade that is not yet in the trade log and the statistics waits for up
+  to three failed tries. Set the stop timeout of your panel, container or service to at least two minutes.
   If the server is killed earlier, the saved copies are still in the database: an offline player receives the items
   once at the next join, but a player who already got them back can receive them a second time
   (UltiKits/UltiTrade#143).
@@ -563,7 +564,7 @@ See [the 6.x to 7.x upgrade guide](docs/migration-6x-to-7x.md) before upgrading.
   若此时连不上数据库，本模块会在最多 30 秒内反复重试。若到时仍连不上，控制台会打印 `Stake cleanup incomplete at shutdown.` 和 `trade_pending_returns` 表中剩余行的 ID。请先确认玩家已持有这些物品
   （背包已满时，装不下的会掉在玩家脚下），再删除这些行，然后启动服务器；不删除，玩家会再次收到同样的物品（UltiKits/UltiTrade#140）。
 - **数据库无响应时停服会变慢，请不要强制结束进程。** 本模块最多等待 30 秒，让正在保存的离线玩家退还物品写完，随后最多再用 30 秒完成上述清理；
-  数据库若一直等到超时才报错，还会更久。请把面板、容器或系统服务的停止超时设为至少两分钟。若提前被强制结束，数据库里仍有保存的副本：
+  数据库若一直等到超时才报错，还会更久：每笔已完成但尚未写入交易日志和统计的交易，最多要等三次失败的写入尝试。请把面板、容器或系统服务的停止超时设为至少两分钟。若提前被强制结束，数据库里仍有保存的副本：
   离线玩家下次进服时会收到一次物品，但已经拿回物品的玩家可能再收到一次（UltiKits/UltiTrade#143）。
 - **发还待退物品的瞬间若数据库被锁，服务器仍可能短暂卡顿。** 发还前，本模块会先在后台确认数据库能写入。若锁恰好出现在确认之后、发还之前
   （最多约 1 秒的间隙），就无法提前发现，SQLite 最多会让服务器主线程等待 3 秒；本模块随即停止发还，其余物品在玩家下次进服时发还。
