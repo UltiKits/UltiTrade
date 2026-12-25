@@ -29,7 +29,7 @@ import static org.mockito.Mockito.when;
 /**
  * The operator command for hand-overs a crash left held (maintainer decision of 2026-10-04, "UltiTrade
  * pending-return crash reconciliation"; UltiKits/UltiTrade#55): {@code /trade pending list},
- * {@code /trade pending redeliver <id>}, {@code /trade pending void <id>}.
+ * {@code /trade pending redeliver <id>}, {@code /trade pending return <id>}, {@code /trade pending void <id>}.
  */
 @DisplayName("/trade pending: list and resolve held hand-overs (UltiTrade#55)")
 class TradePendingCommandTest {
@@ -115,6 +115,64 @@ class TradePendingCommandTest {
     }
 
     @Test
+    @DisplayName("list tells for an interrupted settlement who offered the items, who is to receive them and what to do (UltiTrade#173)")
+    void listTellsWhatToDoWithAnInterruptedSettlement() {
+        when(tradeService.heldClaims(org.mockito.ArgumentMatchers.any())).thenReturn(List.of(new TradeService.HeldClaim(
+                "row-1", "11111111-1111-1111-1111-111111111111", "Buyer", "DIAMOND x10", 1759550400000L, "server-a",
+                null, "22222222-2222-2222-2222-222222222222", "Seller"),
+                new TradeService.HeldClaim("row-2", "33333333-3333-3333-3333-333333333333", "Other", "DIRT x1",
+                        1759550400000L, "server-a")));
+
+        command.pendingList(console);
+
+        List<String> lines = sent().stream().map(line -> line.replaceAll("§.", "")).toList();
+        assertThat(lines).hasSize(5);
+        assertThat(lines.get(2)).contains("Offered by Seller (22222222-2222-2222-2222-222222222222)",
+                "recipient of the entry: Buyer (11111111-1111-1111-1111-111111111111)", "balances and inventories");
+        assertThat(lines.get(3)).contains("/trade pending redeliver row-1 gives the items to Buyer",
+                "/trade pending return row-1 gives them back to Seller", "/trade pending void row-1");
+        assertThat(lines.get(4)).startsWith("row-2 Other");
+    }
+
+    @Test
+    @DisplayName("return reports the outcome and why an entry was refused")
+    void returnReportsTheOutcome() {
+        when(tradeService.returnHeld("row-1")).thenReturn(TradeService.HeldResolution.DONE);
+        when(tradeService.returnHeld("row-2")).thenReturn(TradeService.HeldResolution.NOT_HELD);
+        when(tradeService.returnHeld("row-3")).thenReturn(TradeService.HeldResolution.NOT_SETTLEMENT);
+        when(tradeService.returnHeld("row-4")).thenReturn(TradeService.HeldResolution.OWNER_UNKNOWN);
+        when(tradeService.returnHeld("row-5")).thenReturn(TradeService.HeldResolution.FAILED);
+
+        for (int row = 1; row <= 5; row++) {
+            command.pendingReturn(console, "row-" + row);
+        }
+
+        List<String> lines = sent();
+        assertThat(lines).hasSize(5);
+        assertThat(lines.get(0)).contains("row-1", "next join", "offered the items");
+        assertThat(lines.get(1)).contains("row-2", "not held");
+        assertThat(lines.get(2)).contains("row-3", "not left by an interrupted settlement", "not changed");
+        assertThat(lines.get(3)).contains("row-4", "does not say who offered", "not changed");
+        assertThat(lines.get(4)).contains("row-5", "unknown", "/trade pending list");
+    }
+
+    @Test
+    @DisplayName("the return subcommand is declared, which is what completion is built from, and help shows it to an administrator only")
+    void declaredAndInTheHelpOfAnAdministrator() {
+        var administrator = mock(org.bukkit.entity.Player.class);
+        when(administrator.hasPermission("ultitrade.admin")).thenReturn(true);
+        var player = mock(org.bukkit.entity.Player.class);
+
+        assertThat(command.getMappings()).containsKeys("pending list", "pending redeliver <id>", "pending return <id>",
+                "pending void <id>");
+
+        command.help(administrator);
+        command.help(player);
+        verify(administrator).sendMessage(org.mockito.ArgumentMatchers.contains("/trade pending"));
+        verify(player, org.mockito.Mockito.never()).sendMessage(org.mockito.ArgumentMatchers.contains("/trade pending"));
+    }
+
+    @Test
     @DisplayName("a storage error reports an unknown result and names the list command to check")
     void aStorageErrorReportsAnUnknownResult() {
         when(tradeService.voidHeld("row-3")).thenReturn(TradeService.HeldResolution.FAILED);
@@ -160,7 +218,7 @@ class TradePendingCommandTest {
     @Test
     @DisplayName("every pending subcommand is permission-gated and usable from the console")
     void gatedAndConsoleUsable() {
-        for (String name : Arrays.asList("pendingList", "pendingRedeliver", "pendingVoid")) {
+        for (String name : Arrays.asList("pendingList", "pendingRedeliver", "pendingReturn", "pendingVoid")) {
             Method method = Arrays.stream(TradeCommand.class.getDeclaredMethods())
                     .filter(m -> m.getName().equals(name)).findFirst().orElseThrow(AssertionError::new);
             assertThat(method.getAnnotation(CmdMapping.class).permission()).as(name).isEqualTo("ultitrade.admin");

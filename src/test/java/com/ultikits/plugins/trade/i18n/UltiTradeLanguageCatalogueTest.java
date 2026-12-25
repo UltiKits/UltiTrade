@@ -31,7 +31,9 @@ class UltiTradeLanguageCatalogueTest {
             "trade.cancel.reason_stake_save", "trade.pending.recovered",
             "trade.pending.list_terms", "trade.message.pending_return_waiting", "trade.log.settings_load_failed",
             "trade.settings.loading", "trade.command.help.status_loading", "trade.log.settings_unfinished",
-            "trade.log.settings_work_broken");
+            "trade.log.settings_work_broken", "trade.pending.list_offered", "trade.pending.list_decide",
+            "trade.pending.returned", "trade.pending.not_settlement", "trade.pending.owner_unknown",
+            "trade.log.pending_return_returned", "trade.command.help.pending");
 
     @Test
     void deathNamesThePlayerInBothLanguages() {

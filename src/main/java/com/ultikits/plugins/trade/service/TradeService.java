@@ -2685,6 +2685,8 @@ public class TradeService {
         private final long claimedAt;
         private final String server;
         private final TradeTerms terms;
+        private final String originalOwnerUuid;
+        private final String originalOwnerName;
 
         public HeldClaim(String id, String ownerUuid, String ownerName, String items, long claimedAt, String server) {
             this(id, ownerUuid, ownerName, items, claimedAt, server, null);
@@ -2692,6 +2694,11 @@ public class TradeService {
 
         public HeldClaim(String id, String ownerUuid, String ownerName, String items, long claimedAt, String server,
                          TradeTerms terms) {
+            this(id, ownerUuid, ownerName, items, claimedAt, server, terms, null, null);
+        }
+
+        public HeldClaim(String id, String ownerUuid, String ownerName, String items, long claimedAt, String server,
+                         TradeTerms terms, String originalOwnerUuid, String originalOwnerName) {
             this.id = id;
             this.ownerUuid = ownerUuid;
             this.ownerName = ownerName;
@@ -2699,6 +2706,8 @@ public class TradeService {
             this.claimedAt = claimedAt;
             this.server = server;
             this.terms = terms;
+            this.originalOwnerUuid = originalOwnerUuid;
+            this.originalOwnerName = originalOwnerName;
         }
 
         public String getId() {
@@ -2729,6 +2738,16 @@ public class TradeService {
         public TradeTerms getTerms() {
             return terms;
         }
+
+        /** Who offered the items of an entry left by an interrupted settlement; {@code null} for any other entry. */
+        public String getOriginalOwnerUuid() {
+            return originalOwnerUuid;
+        }
+
+        /** Their name, or {@code "?"}; {@code null} for an entry that no interrupted settlement left. */
+        public String getOriginalOwnerName() {
+            return originalOwnerName;
+        }
     }
 
     /** The outcome of resolving a held row. */
@@ -2737,6 +2756,10 @@ public class TradeService {
         DONE,
         /** No such entry, or it is not held (already resolved, possibly from another server). */
         NOT_HELD,
+        /** Held, but not by an interrupted settlement, so there is nobody to return the items to. Nothing was changed. */
+        NOT_SETTLEMENT,
+        /** The id of the held entry does not say who offered the items. Nothing was changed. */
+        OWNER_UNKNOWN,
         /** A storage error; the result is unknown, because a write that timed out may still be stored. */
         FAILED
     }
@@ -2773,12 +2796,6 @@ public class TradeService {
             // shown as 0: the marker was written by this class, so this does not happen in practice
         }
         String server = parts.length > 3 ? parts[3] : "?";
-        String name;
-        try {
-            name = Bukkit.getOfflinePlayer(UUID.fromString(entry.getOwnerUuid())).getName();
-        } catch (RuntimeException e) {
-            name = null;
-        }
         String items = "?";
         TradeTerms terms = null;
         try {
@@ -2788,8 +2805,25 @@ public class TradeService {
         } catch (RuntimeException e) {
             // listed without what cannot be read
         }
-        return new HeldClaim(entry.getId(), entry.getOwnerUuid(), name == null ? "?" : name, items, claimedAt, server,
-                terms);
+        String originalUuid = null;
+        String originalName = null;
+        if (StakeJournal.leftBySettlement(entry)) {
+            originalUuid = StakeJournal.originalOwner(entry.getId()).toString();
+            originalName = terms != null && originalUuid.equals(terms.otherUuid()) ? terms.otherName()
+                    : nameOf(originalUuid);
+        }
+        return new HeldClaim(entry.getId(), entry.getOwnerUuid(), nameOf(entry.getOwnerUuid()), items, claimedAt, server,
+                terms, originalUuid, originalName);
+    }
+
+    private static String nameOf(String uuid) {
+        String name = null;
+        try {
+            name = Bukkit.getOfflinePlayer(UUID.fromString(uuid)).getName();
+        } catch (RuntimeException ignored) {
+            // listed without the name; the UUID still identifies the player
+        }
+        return name == null ? "?" : name;
     }
 
     /**
@@ -2804,7 +2838,41 @@ public class TradeService {
         if (entry == null) {
             return HeldResolution.NOT_HELD;
         }
+        return release(entry, entry.getOwnerUuid(), held -> tradeText.log("log_pending_return_released",
+                arg("id", held.getId()),
+                arg("player", held.getOwnerName()),
+                arg("uuid", held.getOwnerUuid()),
+                arg("items", held.getItems())));
+    }
+
+    /**
+     * Give the items of an entry that an interrupted settlement left back to the player who offered them. The
+     * settlement had already reserved them for the other trader, so {@link #redeliverHeld} would hand them to that
+     * player although nobody paid (UltiKits/UltiTrade#173). Only the recipient and the claim change; what follows is
+     * the hand-over of {@link #redeliverHeld}, and so is the condition under which the write applies.
+     */
+    public HeldResolution returnHeld(String id) {
+        PendingStakeReturn entry = readHeld(id);
+        if (entry == null) {
+            return HeldResolution.NOT_HELD;
+        }
+        if (!StakeJournal.leftBySettlement(entry)) {
+            return StakeJournal.stakeKey(id) && StakeJournal.originalOwner(id) == null
+                    ? HeldResolution.OWNER_UNKNOWN : HeldResolution.NOT_SETTLEMENT;
+        }
+        return release(entry, StakeJournal.originalOwner(id).toString(), held -> tradeText.log("log_pending_return_returned",
+                arg("id", held.getId()),
+                arg("player", held.getOwnerName()),
+                arg("uuid", held.getOwnerUuid()),
+                arg("owner", held.getOriginalOwnerName()),
+                arg("owner_uuid", held.getOriginalOwnerUuid()),
+                arg("items", held.getItems())));
+    }
+
+    private HeldResolution release(PendingStakeReturn entry, String recipient,
+                                   java.util.function.Function<HeldClaim, String> line) {
         PendingStakeReturn released = copyOf(entry);
+        released.setOwnerUuid(recipient);
         String claimedItems = entry.getAfterDelivery() == null ? "" : entry.getAfterDelivery();
         released.setItems(claimedItems);
         released.setStackCount(claimedItems.isEmpty() ? 0 : deserializeStacksQuietly(claimedItems));
@@ -2815,12 +2883,8 @@ public class TradeService {
             return outcome;
         }
         HeldClaim described = describeHeld(entry);
-        logQuietly(() -> plugin.getLogger().warn(tradeText.log("log_pending_return_released",
-                arg("id", String.valueOf(entry.getId())),
-                arg("player", described.getOwnerName()),
-                arg("uuid", described.getOwnerUuid()),
-                arg("items", described.getItems()))));
-        Player online = onlineOwner(entry);
+        logQuietly(() -> plugin.getLogger().warn(line.apply(described)));
+        Player online = onlineOwner(released);
         if (online != null) {
             deliverPendingReturns(online);
         }
@@ -2896,22 +2960,42 @@ public class TradeService {
         }
     }
 
+    /** For an entry left by an interrupted settlement: who offered the items and for whom, and how to decide. */
+    public static List<Text> settlementHints(TradeText tradeText, HeldClaim claim) {
+        return List.of(
+                tradeText.text("pending_list_offered",
+                        arg("owner", claim.getOriginalOwnerName()),
+                        arg("owner_uuid", claim.getOriginalOwnerUuid()),
+                        arg("player", claim.getOwnerName()),
+                        arg("uuid", claim.getOwnerUuid())),
+                tradeText.text("pending_list_decide",
+                        arg("id", claim.getId()),
+                        arg("player", claim.getOwnerName()),
+                        arg("owner", claim.getOriginalOwnerName())));
+    }
+
     /**
-     * Warn once, naming the count, when hand-overs are held (claimed and never confirmed); run at start-up
-     * and on every reload. Returns the count.
+     * Warn once, naming the count, when hand-overs are held (claimed and never confirmed), and once for each entry
+     * that an interrupted settlement left; run at start-up and on every reload. Returns the count.
      */
     public int warnAboutHeldClaims() {
-        int count;
+        List<HeldClaim> held;
         try {
-            count = heldClaims().size();
+            held = heldClaims();
         } catch (RuntimeException e) {
             plugin.getLogger().warn(e, tradeText.log("log_pending_return_held_lookup_failed"));
             return 0;
         }
-        if (count > 0) {
-            plugin.getLogger().warn(tradeText.log("log_pending_return_held_count", arg("count", String.valueOf(count))));
+        if (!held.isEmpty()) {
+            plugin.getLogger().warn(tradeText.log("log_pending_return_held_count", arg("count", String.valueOf(held.size()))));
         }
-        return count;
+        for (HeldClaim claim : held) {
+            if (claim.getOriginalOwnerUuid() != null) {
+                plugin.getLogger().warn(settlementHints(tradeText, claim).stream().map(tradeText::log).map(String::strip)
+                        .collect(java.util.stream.Collectors.joining(" ")));
+            }
+        }
+        return held.size();
     }
 
     /** The persistent-data key in which builds before UltiKits/UltiTrade#55 recorded their hand-overs. */
@@ -3033,7 +3117,9 @@ public class TradeService {
         PendingStakeReturn claimed = copyOf(entry);
         claimed.setItems("");
         claimed.setStackCount(given.size());
-        claimed.setAfterDelivery(serializeStacks(given));
+        UUID original = StakeJournal.originalOwner(entry.getId());
+        claimed.setAfterDelivery(original == null || original.toString().equals(entry.getOwnerUuid())
+                ? serializeStacks(given) : serializeStacks(given) + StakeJournal.HAND_OVER);
         claimed.setDeliveryToken(marker);
         String summary = summarize(given);
         logQuietly(() -> plugin.getLogger().info(tradeText.log("log_pending_return_handing_over",

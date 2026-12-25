@@ -371,6 +371,42 @@ class TradeRefusedDropTest {
         assertThat(rowsAfterRestart(partner)).hasSize(1);
     }
 
+    /** The trade was cancelled, but the database did not take the return before the stop (UltiTrade#173). */
+    @ParameterizedTest
+    @ValueSource(strings = {"return", "redeliver"})
+    void afterAStopThatCouldNotSaveTheReturnTheAdministratorDecidesWhoGetsTheItems(String decision, ServerMock server)
+            throws Exception {
+        openTrade(server);
+        returnsRefused = true;
+        settleWhileDead(owner);
+        assertThat(trade.getState()).isEqualTo(TradeSession.TradeState.CANCELLING);
+
+        stop(server);
+
+        returnsRefused = false;
+        assertThat(rowsAfterRestart(owner)).isEmpty();
+        assertThat(rows(partner)).singleElement().matches(row -> TradeService.isClaimMarker(row.getDeliveryToken()));
+        var id = rows(partner).getFirst().getId();
+        owner.respawn();
+        assertThat(manager.register(UltiTrade.class)).isTrue();
+        trades = manager.getPluginList().stream().filter(UltiTrade.class::isInstance).findFirst().orElseThrow()
+                .getBeanRegistry().getBean(TradeService.class);
+        assertThat(trades.heldClaims()).filteredOn(claim -> claim.getId().equals(id)).singleElement()
+                .satisfies(claim -> assertThat(claim.getOriginalOwnerUuid()).isEqualTo(owner.getUniqueId().toString()));
+
+        assertThat(decision.equals("return") ? trades.returnHeld(id) : trades.redeliverHeld(id))
+                .isEqualTo(TradeService.HeldResolution.DONE);
+        for (var player : List.of(owner, partner, owner, partner)) {
+            PendingReturnJoins.join(trades, player);
+        }
+
+        assertThat(emeralds(owner)).isEqualTo(decision.equals("return") ? OFFER : 0);
+        assertThat(emeralds(partner)).isEqualTo(decision.equals("return") ? 0 : OFFER);
+        assertThat(rows(owner)).isEmpty();
+        assertThat(rows(partner)).isEmpty();
+        assertThat(onTheGround()).isZero();
+    }
+
     /** Before anything has moved, a death ends the trade as it does before the confirmation. */
     @ParameterizedTest(name = "dead: {0}, keepInventory: {1}, the save ends at once: {2}")
     @CsvSource({"owner, false, false", "owner, false, true", "owner, true, false", "owner, true, true",
