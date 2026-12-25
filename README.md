@@ -54,10 +54,10 @@ UltiTrade 是一个功能完整的 Minecraft 玩家间交易系统插件，基�
    使用 MySQL 时，请导出数据库，例如用 `mysqldump`。
 3. If you already use MySQL, run [docs/mysql-trade-log.sql](docs/mysql-trade-log.sql) once; running it again is
    harmless. Without it, a trade whose item summary for one player exceeds 65,535 bytes still completes but is missing
-   from the trade log and the statistics, or its summary is cut off if MySQL is not in strict mode. SQLite and JSON need
-   nothing.
+   from the trade log (up to 4.0.1, from the statistics too), or its summary is cut off if MySQL is not in strict mode.
+   SQLite and JSON need nothing.
    已在使用 MySQL 的，执行一次 [docs/mysql-trade-log.sql](docs/mysql-trade-log.sql)，重复执行无害。不执行时，单个玩家的物品摘要
-   超过 65,535 字节的交易仍会完成，但不会写入交易日志和统计；MySQL 未启用严格模式时，存下的是被截断的摘要。SQLite 和 JSON 无需处理。
+   超过 65,535 字节的交易仍会完成，但不会写入交易日志（4.0.1 及以前也不计入统计）；MySQL 未启用严格模式时，存下的是被截断的摘要。SQLite 和 JSON 无需处理。
 4. Update UltiTools-API to 7.8.0 and UltiTrade on every server, then start them.
    在每台服务器上更新 UltiTools-API 到 7.8.0 和 UltiTrade，再启动。
 
@@ -156,7 +156,7 @@ exp-tax-rate: 0.0             # 经验交易税率（0-1）
 confirm-threshold: 10000      # 确认阈值（金币或经验达到或超过此值需二次确认）
 
 # 日志设置
-enable-trade-log: true        # 启用交易日志
+enable-trade-log: true        # 启用交易日志（只影响交易记录；关闭后玩家统计照常累计）
 log-retention-days: 30        # 日志保留天数（1-365）
 cleanup-interval-hours: 24    # 清理间隔（小时，1-168）
 
@@ -178,6 +178,10 @@ enable-clickable-buttons: true # 启用聊天可点击按钮
 | `%ultitrade_is_trading%` | 是否正在交易中 |
 | `%ultitrade_last_trade_time%` | 上次交易时间 |
 | `%ultitrade_blocked_count%` | 黑名单玩家数量 |
+
+次数、金额、经验和上次交易时间只计完成的交易，与 `enable-trade-log` 无关：关闭交易日志后照常累计。
+The number of trades, the money, the experience and the last trade time count completed trades, whether or not
+`enable-trade-log` is on.
 
 ## 🎨 GUI 界面
 

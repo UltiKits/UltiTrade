@@ -68,12 +68,16 @@ public class TradeConfig extends AbstractConfigEntity {
     // ==================== Confirmation Settings ====================
 
     @Range(min = 0.0, max = 1000000000.0)
-    @ConfigEntry(path = "confirm-threshold", comment = "{trade.config.comment.confirm_threshold}")
+    @ConfigEntry(path = "confirm-threshold", comment = "{trade.config.comment.confirm_threshold}",
+            previousComments = {"Large trade confirmation threshold (money or experience above this value needs a second confirmation)",
+                    "大额交易确认阈值（金币或经验超过此值需二次确认）"})
     private double confirmThreshold = 10000;
     
     // ==================== Log Settings ====================
 
-    @ConfigEntry(path = "enable-trade-log", comment = "{trade.config.comment.enable_trade_log}")
+    // previousComments: what earlier versions wrote here, so that an existing file gets the current wording.
+    @ConfigEntry(path = "enable-trade-log", comment = "{trade.config.comment.enable_trade_log}",
+            previousComments = {"Enable trade logging", "启用交易日志记录"})
     private boolean enableTradeLog = true;
 
     @Range(min = 1, max = 365)

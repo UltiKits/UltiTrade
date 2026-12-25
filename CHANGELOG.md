@@ -5,6 +5,22 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 本文件记录本项目的所有重要更改，格式基于 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)。
 
+## [Unreleased]
+
+### Fixed
+
+- With `enable-trade-log: false`, completed trades now count in the players' statistics: the number of trades, the money,
+  the experience and the last trade time. The setting only decides whether trades are recorded in the trade log, and its
+  comment in `config/trade.yml` now says so. A record that cannot be written no longer keeps a trade out of the
+  statistics either. Turning the log on again adds nothing for earlier trades: neither their records nor the statistics
+  missed up to 4.0.1 (UltiKits/UltiTrade#158).
+  `enable-trade-log: false` 时，完成的交易现在照常计入玩家统计：交易次数、金额、经验和上次交易时间。这个开关只决定交易是否写入交易日志，
+  `config/trade.yml` 中的注释也已写明。交易日志写入失败时，该笔交易也不再漏计。重新打开日志后，不会补写以前的交易记录，
+  也不会补算 4.0.1 及以前漏掉的统计。
+- In an existing `config/trade.yml`, the comment of `confirm-threshold` is now updated to the wording that says "at or
+  above", which 4.0.1 only wrote into new files. Comments you changed yourself are kept (UltiKits/UltiTrade#159).
+  已有的 `config/trade.yml` 中，`confirm-threshold` 的注释现在也会更新为“达到或超过”的说法，4.0.1 只在新文件中这样写。你自己改过的注释保持不变。
+
 ## [4.0.1] - 2026-12-25
 
 Requires UltiTools-API 7.8.0 or later. When updating from 4.0.0, finish all trades, stop the server, replace the JAR and
