@@ -13,8 +13,11 @@ import com.ultikits.ultitools.ui.Delivery;
 import com.ultikits.ultitools.ui.UiService;
 import com.ultikits.ultitools.testkit.UltiToolsTest;
 import com.ultikits.ultitools.testkit.time.TestTime;
+import net.milkbowl.vault.economy.Economy;
+import net.milkbowl.vault.economy.EconomyResponse;
 import org.bukkit.GameRule;
 import org.bukkit.Material;
+import org.bukkit.OfflinePlayer;
 import org.bukkit.entity.Item;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -26,12 +29,14 @@ import org.bukkit.event.inventory.ClickType;
 import org.bukkit.event.inventory.InventoryAction;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryType;
+import org.bukkit.event.player.PlayerRespawnEvent;
 import org.bukkit.inventory.ItemStack;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockbukkit.mockbukkit.ServerMock;
 import org.mockbukkit.mockbukkit.entity.PlayerMock;
@@ -57,7 +62,10 @@ import java.util.logging.LogRecord;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.AdditionalAnswers.delegatesTo;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyDouble;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
@@ -363,7 +371,84 @@ class TradeRefusedDropTest {
         assertThat(rowsAfterRestart(partner)).hasSize(1);
     }
 
-    /** A trade that is being paid out goes on when a trader dies, but respawning discards the inventory. */
+    /** Before anything has moved, a death ends the trade as it does before the confirmation. */
+    @ParameterizedTest(name = "dead: {0}, keepInventory: {1}, the save ends at once: {2}")
+    @CsvSource({"owner, false, false", "owner, false, true", "owner, true, false", "owner, true, true",
+            "partner, false, false", "partner, false, true", "partner, true, false", "partner, true, true",
+            "both, false, false", "both, false, true", "both, true, false", "both, true, true"})
+    void aTraderWhoIsDeadWhenTheSettlementStartsEndsTheTrade(String who, boolean keepInventory, boolean atOnce,
+            ServerMock server) throws Exception {
+        openTrade(server);
+        offer(server, partner, new ItemStack(Material.DIAMOND, 5));
+        if (atOnce) {
+            savesEndAtOnce();
+        }
+        for (PlayerMock player : List.of(owner, partner)) {
+            player.giveExp(100);
+            assertThat(trades.getTotalExperience(player)).as("precondition").isEqualTo(100);
+            trade.setMoney(player.getUniqueId(), 5);
+            trade.setExp(player.getUniqueId(), player == owner ? 30 : 20);
+        }
+        Economy economy = economy(true);
+        List<PlayerMock> dead = switch (who) {
+            case "owner" -> List.of(owner);
+            case "partner" -> List.of(partner);
+            default -> List.of(owner, partner);
+        };
+        messages(owner);
+        messages(partner);
+
+        owner.getWorld().setGameRule(GameRule.KEEP_INVENTORY, keepInventory);
+        try {
+            settleWhileDead(dead.toArray(PlayerMock[]::new));
+
+            assertThat(trade.getState()).isEqualTo(TradeSession.TradeState.CANCELLED);
+            for (PlayerMock player : List.of(owner, partner)) {
+                assertThat(messages(player)).singleElement().asString()
+                        .containsPattern(dead.get(0).getName() + "( died| 死亡了)");
+            }
+            for (PlayerMock player : dead) {
+                assertThat(count(player, Material.EMERALD) + count(player, Material.DIAMOND)).as("still dead").isZero();
+                assertKept(player, player == owner ? Material.EMERALD : Material.DIAMOND, player == owner ? OFFER : 5);
+            }
+            assertThat(onTheGround()).isZero();
+            dead.forEach(this::respawn);
+        } finally {
+            owner.getWorld().setGameRule(GameRule.KEEP_INVENTORY, false);
+        }
+
+        assertReceivedOnce(owner, OFFER);
+        assertReceivedOnce(partner, 0);
+        assertThat(count(partner, Material.DIAMOND)).isEqualTo(5);
+        assertThat(count(owner, Material.DIAMOND)).isZero();
+        for (PlayerMock player : List.of(owner, partner)) {
+            assertThat(trades.getTotalExperience(player)).as("experience of " + player.getName())
+                    .isEqualTo(dead.contains(player) && !keepInventory ? 0 : 100);
+        }
+        verify(economy, never()).withdrawPlayer(any(OfflinePlayer.class), anyDouble());
+        verify(economy, never()).depositPlayer(any(OfflinePlayer.class), anyDouble());
+    }
+
+    /** Whoever is alive again when the settlement starts can keep what they receive. */
+    @Test
+    void aTraderWhoRespawnedBeforeTheSettlementStartsStillGetsWhatTheyBought(ServerMock server) throws Exception {
+        openTrade(server);
+        owner.giveExp(100);
+        trade.setExp(owner.getUniqueId(), 30);
+
+        trades.completeTrade(trade);
+        partner.setHealth(0);
+        partner.respawn();
+        journal().pending().join();
+        run();
+
+        assertThat(trade.getState()).isEqualTo(TradeSession.TradeState.COMPLETED);
+        assertReceivedOnce(partner, OFFER);
+        assertThat(trades.getTotalExperience(owner)).isEqualTo(70);
+        assertThat(trades.getTotalExperience(partner)).isEqualTo(30);
+    }
+
+    /** A payout that has begun goes on when a trader dies, but respawning discards the inventory. */
     @ParameterizedTest(name = "the save ends at once: {0}")
     @ValueSource(booleans = {true, false})
     void aBuyerWhoDiesDuringThePayoutGetsTheItemsAfterTheRespawn(boolean atOnce, ServerMock server) throws Exception {
@@ -372,7 +457,7 @@ class TradeRefusedDropTest {
             savesEndAtOnce();
         }
 
-        settleWhileDead(partner);
+        dieDuringPayout(true, partner);
 
         assertThat(trade.getState()).isEqualTo(TradeSession.TradeState.COMPLETED);
         assertThat(partner.isDead()).isTrue();
@@ -395,10 +480,11 @@ class TradeRefusedDropTest {
             }
             task.run();
         }));
+        killWhilePaying(true, partner);
         trades.completeTrade(trade);
-        partner.setHealth(0);
         journal().pending().join();
         time.advanceTicks(5);
+        assertThat(partner.isDead()).as("precondition").isTrue();
         partner.respawn();
         time.advanceTicks(25);
         assertThat(emeralds(partner)).as("precondition: not saved yet").isZero();
@@ -417,7 +503,7 @@ class TradeRefusedDropTest {
             savesEndAtOnce();
         }
         returnsRefused = true;
-        settleWhileDead(partner);
+        dieDuringPayout(true, partner);
         respawn(partner);
         returnsRefused = false;
         time.advanceTicks(400);
@@ -433,7 +519,7 @@ class TradeRefusedDropTest {
         if (atOnce) {
             savesEndAtOnce();
         }
-        settleWhileDead(partner);
+        dieDuringPayout(true, partner);
 
         server.getPlayerList().disconnectPlayer(partner);
         run();
@@ -453,7 +539,7 @@ class TradeRefusedDropTest {
         if (atOnce) {
             savesEndAtOnce();
         }
-        settleWhileDead(partner);
+        dieDuringPayout(true, partner);
 
         partner.respawn();
         fillLeavingRoomForFour(partner);
@@ -473,7 +559,7 @@ class TradeRefusedDropTest {
             savesEndAtOnce();
         }
 
-        settleWhileDead(owner, partner);
+        dieDuringPayout(true, owner, partner);
         respawn(partner);
         assertThat(count(owner, Material.DIAMOND)).as("still dead").isZero();
         respawn(owner);
@@ -493,9 +579,8 @@ class TradeRefusedDropTest {
         if (atOnce) {
             savesEndAtOnce();
         }
-        trade.setMoney(partner.getUniqueId(), 5); // there is no economy
 
-        settleWhileDead(owner);
+        dieDuringPayout(false, owner);
         assertThat(trade.getState()).isEqualTo(TradeSession.TradeState.CANCELLED);
         respawn(owner);
 
@@ -515,7 +600,7 @@ class TradeRefusedDropTest {
         trade.setExp(owner.getUniqueId(), 3);
         experienceBreaks = true;
 
-        settleWhileDead(partner);
+        dieDuringPayout(true, partner);
         assertThat(trade.getState()).isEqualTo(TradeSession.TradeState.COMPLETED);
         respawn(partner);
 
@@ -560,10 +645,7 @@ class TradeRefusedDropTest {
     void aBuyerWhoIsStillDeadAtAStopFindsTheItemsAtTheNextJoin(ServerMock server) throws Exception {
         openTrade(server);
         returnsRefused = true;
-        trades.completeTrade(trade);
-        partner.setHealth(0);
-        journal().pending().join();
-        run();
+        dieDuringPayout(true, partner);
         returnsRefused = false;
 
         stop(server);
@@ -637,6 +719,7 @@ class TradeRefusedDropTest {
         UltiTradeTestHelper.setField(trades, "journal",
                 new StakeJournal(refusing(() -> stakesRefused), dir.resolve("server"), Set.of()));
         UltiTradeTestHelper.setField(trades, "returnBackoff", 0);
+        UltiTradeTestHelper.setField(trades, "economy", null);
         UltiTradeTestHelper.setField(trades, "returnWriter", (Executor) Thread::startVirtualThread);
         owner = join(server, "Owner");
         partner = join(server, "Partner");
@@ -654,7 +737,36 @@ class TradeRefusedDropTest {
         UltiTradeTestHelper.setField(trades, "returnWriter", (Executor) Runnable::run);
     }
 
-    /** Both have confirmed, and the money and the items move on the next tick. */
+    /** The payment, which the partner makes, kills {@code dead} before the economy answers. */
+    private void killWhilePaying(boolean paid, PlayerMock... dead) throws Exception {
+        trade.setMoney(partner.getUniqueId(), 1);
+        economy(paid, dead);
+    }
+
+    private void dieDuringPayout(boolean paid, PlayerMock... dead) throws Exception {
+        killWhilePaying(paid, dead);
+        trades.completeTrade(trade);
+        journal().pending().join();
+        run();
+    }
+
+    private Economy economy(boolean pays, PlayerMock... dead) throws Exception {
+        var economy = mock(Economy.class);
+        when(economy.getBalance(any(OfflinePlayer.class))).thenReturn(1000.0);
+        when(economy.withdrawPlayer(any(OfflinePlayer.class), anyDouble())).thenAnswer(call -> {
+            for (PlayerMock player : dead) {
+                player.setHealth(0);
+            }
+            return new EconomyResponse(0, 0, pays ? EconomyResponse.ResponseType.SUCCESS
+                    : EconomyResponse.ResponseType.FAILURE, null);
+        });
+        when(economy.depositPlayer(any(OfflinePlayer.class), anyDouble()))
+                .thenReturn(new EconomyResponse(0, 0, EconomyResponse.ResponseType.SUCCESS, null));
+        UltiTradeTestHelper.setField(trades, "economy", economy);
+        return economy;
+    }
+
+    /** Both have confirmed, and the money and the items would move on the next tick. */
     private void settleWhileDead(PlayerMock... dead) {
         trades.completeTrade(trade);
         assertThat(trade.getState()).as("precondition").isEqualTo(TradeSession.TradeState.SETTLING);
@@ -721,6 +833,27 @@ class TradeRefusedDropTest {
                 super.giveExp(amount);
             }
 
+            /** A server takes the experience at the respawn, the test server already at the death. */
+            @Override
+            public void setHealth(double health) {
+                int level = getLevel();
+                float progress = getExp();
+                super.setHealth(health);
+                setLevel(level);
+                setExp(progress);
+            }
+
+            /** Without {@code keepInventory} a server discards what a dead player was given. */
+            @Override
+            public PlayerRespawnEvent respawn() {
+                if (!Boolean.TRUE.equals(getWorld().getGameRuleValue(GameRule.KEEP_INVENTORY))) {
+                    getInventory().clear();
+                    setLevel(0);
+                    setExp(0);
+                }
+                return super.respawn();
+            }
+
             @Override
             public boolean isDead() {
                 return getHealth() <= 0 || super.isDead(); // on a server it is true during the death event already
@@ -765,10 +898,14 @@ class TradeRefusedDropTest {
 
     /** Exactly one entry, which a join hands over: no escrow row and no held row beside it. */
     private void assertKept(PlayerMock player, int amount) throws Exception {
+        assertKept(player, Material.EMERALD, amount);
+    }
+
+    private void assertKept(PlayerMock player, Material type, int amount) throws Exception {
         assertThat(rows(player)).singleElement().satisfies(row -> {
             assertThat(row.getDeliveryToken()).isNull();
             assertThat(TradeService.deserializeStacks(row.getItems()))
-                    .containsExactly(new ItemStack(Material.EMERALD, amount));
+                    .containsExactly(new ItemStack(type, amount));
         });
         assertThat(UltiTradeTestHelper.<Map<String, ?>>getField(trades, "stakeTransfers")).isEmpty();
     }
@@ -784,7 +921,8 @@ class TradeRefusedDropTest {
 
     private int onTheGround() {
         return owner.getWorld().getEntitiesByClass(Item.class).stream().map(Item::getItemStack)
-                .filter(item -> item.getType() == Material.EMERALD).mapToInt(ItemStack::getAmount).sum();
+                .filter(item -> item.getType() == Material.EMERALD || item.getType() == Material.DIAMOND)
+                .mapToInt(ItemStack::getAmount).sum();
     }
 
     private static int emeralds(PlayerMock player) {

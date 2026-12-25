@@ -1352,6 +1352,12 @@ public class TradeService {
             cancelSettlement(session, tradeText.text("cancel_reason_player_offline"));
             return;
         }
+        // The respawn discards the experience and the items a dead player is given. Their death did not end the trade
+        // itself, because it came while the offers were being reserved for the settlement.
+        if (player1.isDead() || player2.isDead()) {
+            cancelSettlement(session, deathReason(player1.isDead() ? player1 : player2));
+            return;
+        }
         for (StakeTransfer transfer : transfers) {
             transfer.take();
         }
