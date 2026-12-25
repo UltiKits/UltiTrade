@@ -18,6 +18,7 @@ data do not change. When updating from 4.0.0, also read the section of
 2. [2.1.0](https://github.com/UltiKits/UltiTrade/blob/v4.0.2/CHANGELOG.md#210---2026-11-09)
 3. [3.0.0](https://github.com/UltiKits/UltiTrade/blob/v4.0.2/CHANGELOG.md#300---2026-12-07)
 4. [4.0.0](https://github.com/UltiKits/UltiTrade/blob/v4.0.2/CHANGELOG.md#400---2026-12-24)
+5. [4.0.1](https://github.com/UltiKits/UltiTrade/blob/v4.0.2/CHANGELOG.md#401---2026-12-25)
 
 需要 UltiTools-API 7.8.0 或更高版本。从 4.0.0 或 4.0.1 升级时，请先结束所有交易并停服，做好[备份](https://github.com/UltiKits/UltiTrade/blob/v4.0.2/README.md#backing-up-and-restoring--备份与还原)，
 更换 JAR 后再启动；共用数据库的服务器要全部停下、一起更新。设置和已保存的数据不变。从 4.0.0 升级的，请同时阅读
@@ -28,15 +29,18 @@ data do not change. When updating from 4.0.0, also read the section of
 2. [2.1.0](https://github.com/UltiKits/UltiTrade/blob/v4.0.2/CHANGELOG.md#210---2026-11-09)
 3. [3.0.0](https://github.com/UltiKits/UltiTrade/blob/v4.0.2/CHANGELOG.md#300---2026-12-07)
 4. [4.0.0](https://github.com/UltiKits/UltiTrade/blob/v4.0.2/CHANGELOG.md#400---2026-12-24)
+5. [4.0.1](https://github.com/UltiKits/UltiTrade/blob/v4.0.2/CHANGELOG.md#401---2026-12-25)
 
 ### Fixed
 
-- Items kept for a player who was dead when a trade ended now always arrive after the respawn. When the database saved
-  them very quickly, they could stay away until the player's next join. The items were saved all the time and arrived at
-  that join; none were missing. The same applies to an offer that goes back to a player who is dead when the payment is
-  refused (UltiKits/UltiTrade#166).
-  交易结束时玩家已死亡的，为其保存的物品现在重生后必定发还。过去数据库保存得很快时，物品可能要等玩家下次进服才到；
-  物品一直保存着，没有丢，下次进服就会收到。付款被拒时原主已死亡的，退回的物品同样如此。
+- Items kept for a player who was dead when a trade ended now arrive after the respawn, however quickly the database
+  saved them. Before, a very quick save could delay them until the player's next join. They were saved all the time;
+  none were missing. The same applies to an offer that goes back to a player who is dead when the payment is refused.
+  What does not fit in the inventory, for example because `keepInventory` left it full, stays saved and is handed over
+  at a later join, once there is room (UltiKits/UltiTrade#166).
+  交易结束时玩家已死亡的，为其保存的物品现在会在重生后发还，与数据库保存的快慢无关。过去数据库保存得很快时，物品可能要等玩家下次进服才到；
+  物品一直保存着，没有丢。付款被拒时原主已死亡的，退回的物品同样如此。背包放不下的部分（例如开启 `keepInventory` 且背包已满）会继续保存，
+  等有空位后，在以后进服时发还。
 - With `enable-trade-log: false`, completed trades now count in the players' statistics: the number of trades, the money,
   the experience and the last trade time. The setting only decides whether trades are recorded in the trade log. A record
   that cannot be written no longer keeps a trade out of the statistics either. Statistics missed up to 4.0.1 are not

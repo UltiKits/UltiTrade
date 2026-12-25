@@ -82,9 +82,16 @@ To restore, stop the server, or all servers that share the database, and use onl
 
 1. **SQLite:** first move the current `UltiTrade.db`, `UltiTrade.db-wal` and `UltiTrade.db-shm` away. An old `-wal` file
    left there can bring newer changes back into the restored database.
-   **MySQL:** first export the current data to another file. Then import the backup into an empty database, because
-   tables that are not in the backup would stay. Data of other plugins in the same database goes back to the backup too.
-2. Replace each folder as a whole. Do not copy the backup over the existing folder: newer files would stay in it.
+   **MySQL:** work on the database that `mysql.database` in `plugins/UltiTools/config.yml` names.
+   - Export its current data to another file. Go on only when the export has ended without an error and the file is
+     complete; `mysqldump` normally ends it with a line that says `Dump completed`.
+   - Then empty that database and import the backup into it. Tables that are not in the backup would otherwise stay.
+     Data of other plugins in the same database goes back to the backup too.
+   - If you import into a database with another name instead, set `mysql.database` to that name on every server after
+     step 2. Otherwise the servers keep using the old one.
+2. Replace these folders as a whole: `plugins/UltiTools/` and every world folder; the main world folder holds the player
+   data. They must come from the same backup as the database. Do not copy the backup over an existing folder: newer files
+   would stay in it.
 3. Put the UltiTools-API JAR of the backup back into `plugins/` and move the newer one away.
 4. With several servers, give each server its own copy back. Do not put the `server-id` of one server on another.
 5. Start the servers only when all of this is done.
@@ -105,8 +112,12 @@ To restore, stop the server, or all servers that share the database, and use onl
 还原时先停服（多台服务器共用数据库时，全部停服），并且只用同一份备份里的文件：
 
 1. **SQLite：** 先移走现有的 `UltiTrade.db`、`UltiTrade.db-wal` 和 `UltiTrade.db-shm`。留下的旧 `-wal` 文件可能把较新的改动带回还原后的数据库。
-   **MySQL：** 先把现有数据另外导出一份，再把备份导入空的数据库，否则备份里没有的表会留下来。同一数据库中其他插件的数据也会一起回到备份时的状态。
-2. 文件夹要整个替换，不要把备份覆盖到现有文件夹上，否则较新的文件会留在里面。
+   **MySQL：** 要还原的是 `plugins/UltiTools/config.yml` 中 `mysql.database` 写的那个数据库。
+   - 先把其中的现有数据另外导出一份。确认导出没有报错、文件完整后再继续；`mysqldump` 导出的文件通常以写有 `Dump completed` 的一行结尾。
+   - 然后清空这个数据库，再把备份导入进去，否则备份里没有的表会留下来。同一数据库中其他插件的数据也会一起回到备份时的状态。
+   - 如果改为导入另一个名字的数据库，请在第 2 步之后把每台服务器的 `mysql.database` 都改成新名字，否则服务器仍会使用原来的数据库。
+2. 整个替换这些文件夹：`plugins/UltiTools/`，以及所有世界文件夹，玩家数据在主世界文件夹里。它们必须与数据库来自同一份备份。
+   不要把备份覆盖到现有文件夹上，否则较新的文件会留在里面。
 3. 把备份里的 UltiTools-API JAR 放回 `plugins/`，并移走较新的 JAR。
 4. 有多台服务器时，每台都放回自己的那一份，不要把一台服务器的 `server-id` 放到另一台上。
 5. 全部完成后再启动服务器。
@@ -249,10 +260,11 @@ The number of trades, the money, the experience and the last trade time count co
 
 ### v4.0.2 (2026-12-25)
 
-- 交易结束时已死亡的玩家，重生后必定收到为其保存的物品；关闭 `enable-trade-log` 时，完成的交易照常计入统计。从 4.0.0 或 4.0.1 升级时，
-  停服后更换 JAR 即可；共用数据库的服务器要一起更新。A player who is dead when a trade ends now always receives the kept
-  items after the respawn, and completed trades count in the statistics when `enable-trade-log` is off. From 4.0.0 or
-  4.0.1, stop the server and replace the JAR; update servers that share a database together.
+- 交易结束时已死亡的玩家，重生后就会收到为其保存的物品，不必等到下次进服，背包放不下的部分继续保存；关闭 `enable-trade-log` 时，完成的交易照常计入统计。从 4.0.0 或 4.0.1 升级时，
+  停服后更换 JAR 即可；共用数据库的服务器要一起更新。A player who is dead when a trade ends now receives the kept
+  items after the respawn instead of at the next join; what does not fit in the inventory stays saved. Completed trades
+  count in the statistics when `enable-trade-log` is off. From 4.0.0 or 4.0.1, stop the server and replace the JAR;
+  update servers that share a database together.
 
 ### v4.0.1 (2026-12-25)
 
