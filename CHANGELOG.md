@@ -5,45 +5,88 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 本文件记录本项目的所有重要更改，格式基于 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)。
 
-## [Unreleased]
+## [4.0.1] - 2026-12-25
+
+Requires UltiTools-API 7.8.0 or later. When updating from 4.0.0, finish all trades, stop the server, replace the JAR and
+start it again. Servers that share a database must all be stopped first and updated together. Settings and stored data
+do not change. When updating from a version before 4.0.0, first read each of these changelog sections that is newer
+than your version, in this order:
+
+1. [2.0.0](https://github.com/UltiKits/UltiTrade/blob/v4.0.1/CHANGELOG.md#200---2026-10-21)
+2. [2.1.0](https://github.com/UltiKits/UltiTrade/blob/v4.0.1/CHANGELOG.md#210---2026-11-09)
+3. [3.0.0](https://github.com/UltiKits/UltiTrade/blob/v4.0.1/CHANGELOG.md#300---2026-12-07)
+4. [4.0.0](https://github.com/UltiKits/UltiTrade/blob/v4.0.1/CHANGELOG.md#400---2026-12-24)
+
+需要 UltiTools-API 7.8.0 或更高版本。从 4.0.0 升级时，请先结束所有交易并停服，更换 JAR 后再启动；共用数据库的服务器要全部停下、一起更新。
+设置和已保存的数据不变。从 4.0.0 以前的版本升级时，请先按顺序阅读下列更新日志中比你当前版本新的各节：
+
+1. [2.0.0](https://github.com/UltiKits/UltiTrade/blob/v4.0.1/CHANGELOG.md#200---2026-10-21)
+2. [2.1.0](https://github.com/UltiKits/UltiTrade/blob/v4.0.1/CHANGELOG.md#210---2026-11-09)
+3. [3.0.0](https://github.com/UltiKits/UltiTrade/blob/v4.0.1/CHANGELOG.md#300---2026-12-07)
+4. [4.0.0](https://github.com/UltiKits/UltiTrade/blob/v4.0.1/CHANGELOG.md#400---2026-12-24)
+
+What server owners will notice after updating:
+
+- Trade settings are now read in the background. Right after a player joins, until their settings have been read, a trade
+  request to or from them is answered with a request to try again in a moment, and their placeholders are empty, except
+  `%ultitrade_is_trading%`. With a database that answers normally this is over almost at once.
+- For a player who is not on this server, the first query of a placeholder returns empty text. Later queries return the
+  values, which are read again at most every 30 seconds.
+- Items from a trade that neither fit in the inventory nor can be dropped, because another plugin cancels the drop, are
+  now kept for the player and handed over at a later join, once there is room.
+- To back up the module, stop the server first, then copy the files. With SQLite the data is in
+  `plugins/UltiTools/sqliteDB/UltiTrade.db`; while the server runs, the newest data may not be in that file yet. If
+  `UltiTrade.db-wal` is still beside it after the stop, copy it too. With JSON the data is in
+  `plugins/UltiTools/data/UltiTrade/`. With MySQL, export the database, for example with `mysqldump`. Copy the player
+  data at the same time, and `plugins/UltiTools/UltiTrade/server-id` if it exists.
+
+升级后服主会看到的变化：
+
+- 交易设置改为在后台读取。玩家刚进服、设置还没读到时，向该玩家或由该玩家发起交易会提示稍后重试，该玩家的占位符为空
+  （`%ultitrade_is_trading%` 除外）。数据库响应正常时，这段时间很短。
+- 查询不在本服的玩家时，占位符第一次返回空文本，之后返回实际数值，最多每 30 秒重新读取一次。
+- 交易物品背包放不下、又因其他插件取消掉落而掉不出去时，现在会为玩家保留，等背包有空位后，在之后进服时发还。
+- 备份本模块时，请先停服再复制文件。使用 SQLite 时，数据在 `plugins/UltiTools/sqliteDB/UltiTrade.db`，服务器运行时最新的数据
+  可能还没有写进这个文件；停服后旁边仍有 `UltiTrade.db-wal` 的，也一起复制。使用 JSON 时，数据在
+  `plugins/UltiTools/data/UltiTrade/`。使用 MySQL 时，请另外导出数据库，例如用 `mysqldump`。请同时复制玩家数据，以及已有的
+  `plugins/UltiTools/UltiTrade/server-id`。
 
 ### Fixed
 
-- A joining player no longer freezes the server while a MySQL server does not answer. The trade settings and the list
-  of saved returns are now read in the background. If the list cannot be read, the module tries again while the player
-  is online and hands the items over once the database answers, without another join
-  ([#147](https://github.com/UltiKits/UltiTrade/issues/147)).
-  MySQL 无响应时，玩家进服不再卡住服务器：交易设置和待退还物品列表改为在后台读取。列表读取失败时，本模块会在玩家在线期间重试，
-  数据库恢复后自动发还物品，无需重新进服。
-
+- When a player joins while MySQL does not answer, reading their trade settings and the list of their saved returns no
+  longer freezes the server; both are now read in the background. If the list cannot be read, the module tries again
+  while the player is online and hands the items over once the database answers, without another join. The server can
+  still wait if MySQL stops answering just as saved items are being handed over (UltiKits/UltiTrade#147).
+  MySQL 无响应时玩家进服，读取交易设置和待退还物品列表不再卡住服务器，两者都改为在后台读取。列表读取失败时，本模块会在玩家在线期间重试，
+  数据库恢复后自动发还物品，无需重新进服。若 MySQL 恰好在发还物品时停止响应，服务器仍可能等待。
 - `/trade toggle`, `/trade block`, `/trade unblock`, trade requests, `/trade help` and the placeholders no longer freeze
   the server while the database does not answer. Settings are read and saved in the background, and a command is answered
   once the database has confirmed the change. Until a player's settings have been read, a trade request is answered with
   `Trade settings are still being loaded. Please try again in a moment.`, and the placeholders return empty text, except
   `%ultitrade_is_trading%`. If a save fails, the player is told and the settings are read again
-  ([#154](https://github.com/UltiKits/UltiTrade/issues/154)).
+  (UltiKits/UltiTrade#154).
   数据库无响应时，`/trade toggle`、`/trade block`、`/trade unblock`、交易请求、`/trade help` 和占位符不再卡住服务器。设置改为在后台读取和保存，
   数据库确认修改后才回复命令。玩家的设置读取完成前，发起交易会提示“交易设置还在读取中，请稍后重试。”，除 `%ultitrade_is_trading%` 外的占位符返回空文本。
   保存失败时会告知玩家，并重新读取设置。
 - Placeholders no longer read the database at every refresh for players who have no saved trade settings
-  ([#155](https://github.com/UltiKits/UltiTrade/issues/155)).
+  (UltiKits/UltiTrade#155).
   玩家没有已保存的交易设置时，占位符不再每次刷新都读取数据库。
 - Items are no longer lost when a trade ends, the player's inventory is full and another plugin cancels the drop. They
   are saved for the player, who receives them at a later join once there is room
-  ([#156](https://github.com/UltiKits/UltiTrade/issues/156)).
+  (UltiKits/UltiTrade#156).
   交易结束时背包已满、且其他插件取消了掉落的，物品不再丢失：会为玩家保留，等背包有空位后，下次进服时发还。
 - A player who dies while a confirmed trade is being paid out no longer loses the items they bought. The items went into
   the dead player's inventory, which respawning discards; now they are saved and handed over after the respawn.
   交易确认后、结算完成前死亡的玩家，不再丢失换得的物品：过去物品会放进死亡玩家的背包，重生时被清空；现在会先保存，重生后发还。
 - For an entry left by a crash during the payout, `/trade pending list` now also shows the other trader and the money and
   experience both sides agreed to pay, before tax. Entries left by 4.0.0 do not have these details
-  ([#157](https://github.com/UltiKits/UltiTrade/issues/157)).
+  (UltiKits/UltiTrade#157).
   结算过程中崩溃留下的条目，`/trade pending list` 现在还会显示对方玩家，以及双方约定支付的金币和经验（税前）。4.0.0 留下的条目没有这些信息。
 - The large-trade texts now say that the second confirmation opens at or above the threshold, not only above it
-  ([#159](https://github.com/UltiKits/UltiTrade/issues/159)).
+  (UltiKits/UltiTrade#159).
   大额交易的文字现在写明：金币或经验达到或超过阈值时需二次确认，而不只是超过时。
 - The Chinese amount form no longer tells players to type the amount in chat
-  ([#160](https://github.com/UltiKits/UltiTrade/issues/160)).
+  (UltiKits/UltiTrade#160).
   中文的数额输入框不再提示玩家在聊天框中输入。
 
 ## [4.0.0] - 2026-12-24

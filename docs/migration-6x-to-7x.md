@@ -2,9 +2,16 @@
 
 ## Before upgrading
 
-- Finish active trades. Back up the module's database or JSON files and the corresponding player
-  data together. To roll back, restore the same set of pre-upgrade backups; do not mix snapshots or
-  assume older servers can read items saved by newer ones.
+- Finish active trades and stop the server, and every other server that shares the database. Only then back up the
+  module's database or JSON files and the corresponding player data together: while a server runs, the newest data may
+  not be in the files yet. SQLite data is in `plugins/UltiTools/sqliteDB/UltiTrade.db`, JSON data in
+  `plugins/UltiTools/data/UltiTrade/`. If `UltiTrade.db-wal` is still beside the SQLite file after the stop, copy it too.
+  With MySQL, export the database, for example with `mysqldump`. To roll back, restore the same set of pre-upgrade
+  backups; do not mix snapshots or assume older servers can read items saved by newer ones.
+  请先结束所有交易，停止服务器以及共用数据库的其他服务器，再一起备份本模块的数据库或 JSON 文件和玩家数据：服务器运行时，最新的数据
+  可能还没有写进这些文件。SQLite 数据在 `plugins/UltiTools/sqliteDB/UltiTrade.db`，JSON 数据在 `plugins/UltiTools/data/UltiTrade/`。
+  停服后 SQLite 文件旁边仍有 `UltiTrade.db-wal` 的，也一起复制。使用 MySQL 时，请导出数据库，例如用 `mysqldump`。
+  如需回退，请恢复同一批升级前的备份，不要混用不同时间的备份；旧版服务器不一定能读取新版保存的物品。
 - Where earlier versions left pending item returns whose delivery tokens were recorded in player
   data, have players claim those items on the original server before upgrading, or reconcile the
   pending rows and player data there first. On a different server, a missing player marker does not

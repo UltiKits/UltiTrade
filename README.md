@@ -44,7 +44,14 @@ UltiTrade 是一个功能完整的 Minecraft 玩家间交易系统插件，基�
 1. Finish all trades and stop every server that shares the database.
    结束所有交易，停止共用数据库的全部服务器。
 2. Back up the database, the player data and, if it exists, `plugins/UltiTools/UltiTrade/server-id`.
-   备份数据库、玩家数据，以及已有的 `plugins/UltiTools/UltiTrade/server-id`。
+   With SQLite the database is `plugins/UltiTools/sqliteDB/UltiTrade.db`, with JSON the folder
+   `plugins/UltiTools/data/UltiTrade/`. Copy them only while the servers are stopped: while a server runs, the newest data
+   may not be in the files yet. If `UltiTrade.db-wal` is still beside the SQLite file after the stop, copy it too. With
+   MySQL, export the database, for example with `mysqldump`.
+   备份数据库、玩家数据，以及已有的 `plugins/UltiTools/UltiTrade/server-id`。使用 SQLite 时，数据库是
+   `plugins/UltiTools/sqliteDB/UltiTrade.db`；使用 JSON 时，是 `plugins/UltiTools/data/UltiTrade/` 目录。请在停服后再复制：
+   服务器运行时，最新的数据可能还没有写进这些文件。停服后 SQLite 文件旁边仍有 `UltiTrade.db-wal` 的，也一起复制。
+   使用 MySQL 时，请导出数据库，例如用 `mysqldump`。
 3. If you already use MySQL, run [docs/mysql-trade-log.sql](docs/mysql-trade-log.sql) once; running it again is
    harmless. Without it, a trade whose item summary for one player exceeds 65,535 bytes still completes but is missing
    from the trade log and the statistics, or its summary is cut off if MySQL is not in strict mode. SQLite and JSON need
@@ -54,8 +61,8 @@ UltiTrade 是一个功能完整的 Minecraft 玩家间交易系统插件，基�
 4. Update UltiTools-API to 7.8.0 and UltiTrade on every server, then start them.
    在每台服务器上更新 UltiTools-API 到 7.8.0 和 UltiTrade，再启动。
 
-To go back to 3.0.0, finish all trades and stop normally first. After a crash, start 4.0.0 once more so it can recover
-the items. 如需换回 3.0.0，请先结束所有交易并正常停服；发生过崩溃的，先再启动一次 4.0.0 让它找回物品。
+To go back to 3.0.0, finish all trades and stop normally first. After a crash, start the newer version once more so it
+can recover the items. 如需换回 3.0.0，请先结束所有交易并正常停服；发生过崩溃的，先再启动一次新版本，让它找回物品。
 
 从 6.x 升级时，按[文案迁移对照表](docs/migration-6x-to-7x.md#moving-customized-messages)把自定义文案移到
 `plugins/UltiTools/pluginConfig/UltiTrade/messages/<locale>.yml`。旧语言文件不会自动导入。
@@ -192,6 +199,14 @@ enable-clickable-buttons: true # 启用聊天可点击按钮
 
 ## 📝 更新日志
 
+### v4.0.1 (2026-12-25)
+
+- 数据库无响应时，玩家进服时的读取、设置命令、交易请求和占位符不再卡住服务器；背包放不下又无法掉落的物品会为玩家保留。从 4.0.0 升级时，
+  停服后更换 JAR 即可；共用数据库的服务器要一起更新。The reads at a join, settings commands, trade requests and
+  placeholders no longer freeze the server while the database does not answer, and items that neither fit nor can be
+  dropped are kept for the player. From 4.0.0, stop the server and replace the JAR; update servers that share a database
+  together.
+
 ### v4.0.0 (2026-12-24)
 
 - 需要 UltiTools-API 7.8.0 或更高版本；完整内容见 [CHANGELOG.md](CHANGELOG.md)。Requires UltiTools-API 7.8.0 or later. See
@@ -302,13 +317,13 @@ players receive them when they join, and `/trade pending list` shows them. The s
 items change hands can still duplicate them or bring back the previous offer. If the crash came while a trade was being
 paid out, its items stay held in the list: check both the payment and the inventories before you release or void them.
 For such an entry the list also names the other trader and the money and experience each side agreed to pay, before tax.
-Entries that a version before this one left behind do not have these details.
+Entries left by 4.0.0 or earlier do not have these details.
 
 进行中的交易里放入的物品会随改动保存。崩溃后再次启动时，它们会变成待领取记录：玩家进服时收到，`/trade pending list` 也会列出。
 服务器靠 `plugins/UltiTools/UltiTrade/server-id` 识别自己的交易，请保留该文件，不要复制到其他服务器。
 恰好在物品转手时崩溃，仍可能多出一份物品，或退回的是上一次的报价。如果崩溃发生在付款结算过程中，物品会留在暂扣清单里：
 请先核对付款和双方背包，再决定重发或作废。清单会为这类条目列出对方玩家，以及双方约定支付的金币和经验（税前）。
-此前版本留下的条目没有这些信息。
+4.0.0 及更早版本留下的条目没有这些信息。
 
 ## Cancelled-trade item returns / 取消交易后的物品返还
 
@@ -460,6 +475,8 @@ See [the 6.x to 7.x upgrade guide](docs/migration-6x-to-7x.md) before upgrading.
   data (`mysql.socketTimeout` in `plugins/UltiTools/config.yml`), but MySQL can finish the write afterwards. If
   `/trade pending redeliver` or `/trade pending void` reports an unknown result, check `/trade pending list` before
   trying again or replacing items by hand.
+- **The start, a reload and the `/trade pending` commands still wait while MySQL does not answer.** They read or change
+  the held entries on the server thread, by default for up to 30 seconds for each query (`mysql.socketTimeout`).
 - **Losing the database while the server stops can return a stake twice.** When a server stops with a trade open, the
   players get their items back and the saved copies are removed from the database. If the database cannot be reached,
   the module keeps trying for up to 30 seconds. If the database is still away then, the console prints
@@ -519,6 +536,8 @@ See [the 6.x to 7.x upgrade guide](docs/migration-6x-to-7x.md) before upgrading.
   （在玩家下次进服时发还，若其正在该服在线则立即发还）或 `/trade pending void <id>`（删除，不发还）逐条处理。玩家执行这些命令需要 `ultitrade.use` 和 `ultitrade.admin`，也可在控制台使用。
   硬崩溃后应先检查这些暂扣条目，再决定重发或作废；这不是硬崩溃后的自动恰好一次恢复。
   条目被暂扣期间，玩家每次进服都会收到一条提示：有待返还物品正在等待管理员核对（含笔数）。
+- **MySQL 无响应时，启动、重载和 `/trade pending` 命令仍会让服务器等待。** 它们在主线程读取或修改暂扣清单，每次查询默认最多等
+  30 秒（`mysql.socketTimeout`）。
 - **旧格式的暂扣条目仍在服务器主线程读取。** 升级服务端版本后，首次启动、重载或执行 `/trade pending` 读到这类条目时，服务器可能停顿数秒。
   玩家进服时发还的物品在后台读取（UltiKits/UltiTrade#106）。
 - **数据库故障后，待退还物品可能晚一些到。** 玩家进服时若读不到待退还列表，控制台会写明一次该玩家的名字；玩家在线期间，本模块在 5 秒后重试，
