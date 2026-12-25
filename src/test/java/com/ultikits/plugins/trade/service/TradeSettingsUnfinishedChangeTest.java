@@ -119,6 +119,32 @@ class TradeSettingsUnfinishedChangeTest {
     }
 
     @Test
+    void settingsReadBeforeARenameThatAnotherServerOvertookAreNotUsed() throws Exception {
+        service.requestToggle(player);
+        database.answer();
+        service.playerQuit(playerUuid);
+        String blocked = UUID.randomUUID().toString();
+        database.overtakesWrites = () -> {
+            PlayerTradeSettings row = table.getAll().getFirst();
+            row.setTotalTrades(row.getTotalTrades() + 1);
+            row.blockPlayer(blocked);
+            table.updateCounted(row);
+        };
+        service.playerJoined(UltiTradeTestHelper.createMockPlayer("Alicia", playerUuid));
+        database.answer();
+        assertThat(table.getAll()).as("precondition: overtaken every time").singleElement()
+                .satisfies(row -> assertThat(row.getPlayerName()).isEqualTo("Alice"));
+
+        assertThat(service.getPlayerStats(playerUuid)).isNull();
+        database.overtakesWrites = null;
+        now.addAndGet(TradeLogService.READ_RETRY.toNanos());
+        assertThat(service.getPlayerStats(playerUuid)).isNull();
+        database.answer();
+        assertThat(service.currentSettings(playerUuid).isBlocked(blocked)).isTrue();
+        assertThat(service.currentSettings(playerUuid).getPlayerName()).isEqualTo("Alicia");
+    }
+
+    @Test
     void aFailedReadIsRepeatedForPlaceholdersOnlyAfterAWhileAndLoggedOnce() throws Exception {
         database.readsFail = new IllegalStateException("Communications link failure");
         service.playerQuit(playerUuid);

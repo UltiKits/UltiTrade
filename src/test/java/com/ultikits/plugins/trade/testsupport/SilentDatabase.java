@@ -40,6 +40,8 @@ public final class SilentDatabase {
     public volatile RuntimeException readsFail;
     /** While set, a write is stored and then fails, as one does whose answer never arrives. */
     public volatile RuntimeException answersToWritesLost;
+    /** While set, runs before every update: what another server writes just then. */
+    public volatile Runnable overtakesWrites;
 
     public final Scheduler scheduler = mock(Scheduler.class);
 
@@ -77,6 +79,9 @@ public final class SilentDatabase {
                         if (readsFail != null) {
                             throw readsFail;
                         }
+                    }
+                    if (overtakesWrites != null && method.getName().startsWith("update")) {
+                        overtakesWrites.run();
                     }
                     try {
                         Object result = method.invoke(table, args);

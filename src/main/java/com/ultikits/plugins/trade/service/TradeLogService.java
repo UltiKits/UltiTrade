@@ -486,7 +486,7 @@ public class TradeLogService {
         Duration next = READ_RETRY;
         try {
             readInOrder(playerUuid, known);
-            next = AWAY_REFRESH;
+            next = known.row == null ? READ_RETRY : AWAY_REFRESH;
         } catch (RuntimeException e) {
             if (!known.failureLogged) { // once for each join: a placeholder repeats the read for as long as it fails
                 known.failureLogged = true;
@@ -516,9 +516,10 @@ public class TradeLogService {
             }
             PlayerTradeSettings row = readStoredRow(playerUuid);
             if (row != null && known.joinedAs != null && !known.joinedAs.equals(row.getPlayerName())) {
-                ChangeResult renamed = change(playerUuid, known.joinedAs, unchanged -> false);
-                if (renamed.row != null) {
-                    row = renamed.row;
+                row = change(playerUuid, known.joinedAs, unchanged -> false).row;
+                if (row == null) {
+                    known.row = null; // not renamed: the row read before may be out of date, the next use reads again
+                    return;
                 }
             }
             known.row = row == null ? NO_ROW : row;
@@ -651,9 +652,10 @@ public class TradeLogService {
                 settings = createSettings(playerUuid, playerName);
             } else if (playerName != null && !playerName.equals(settings.getPlayerName())) {
                 ChangeResult renamed = change(playerUuid, playerName, unchanged -> false);
-                if (renamed.row != null) {
-                    settings = renamed.row;
+                if (renamed.row == null) {
+                    return settings; // not renamed: may be out of date, so it is not kept
                 }
+                settings = renamed.row;
             }
             rememberWritten(playerUuid, settings);
             return settings;
