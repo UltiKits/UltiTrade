@@ -618,6 +618,10 @@ See [the 6.x to 7.x upgrade guide](docs/migration-6x-to-7x.md) before upgrading.
   If the server is killed earlier, the saved copies are still in the database: an offline player receives the items
   once at the next join, but a player who already got them back can receive them a second time
   (UltiKits/UltiTrade#143).
+- **On UltiTools-API 7.8.0, stopping the server during a trade logs errors that you can ignore.** If the server stops while
+  a trade window with offered items is open, the console prints `UI viewer submission failed` with the stack trace
+  `IllegalPluginAccessException: Plugin attempted to register task while disabled`, up to four times for each trade. The items are
+  returned as usual. UltiTools-API 7.9.0 fixes this (UltiKits/UltiTools-Reborn#1811).
 - **A database lock can still pause the server for a moment when a saved return is handed over.** Before the hand-over
   the module checks in the background whether the database takes writes. A lock that starts between that check and the
   hand-over, at most about a second later, is not seen: SQLite then holds the server thread for up to 3 seconds. The
@@ -690,6 +694,9 @@ See [the 6.x to 7.x upgrade guide](docs/migration-6x-to-7x.md) before upgrading.
 - **数据库无响应时停服会变慢，请不要强制结束进程。** 本模块最多等待 30 秒，让正在保存的离线玩家退还物品写完，随后最多再用 30 秒完成上述清理；
   数据库若一直等到超时才报错，还会更久：每笔已完成但尚未写入交易日志和统计的交易，最多要等三次失败的写入尝试。请把面板、容器或系统服务的停止超时设为至少两分钟。若提前被强制结束，数据库里仍有保存的副本：
   离线玩家下次进服时会收到一次物品，但已经拿回物品的玩家可能再收到一次（UltiKits/UltiTrade#143）。
+- **使用 UltiTools-API 7.8.0 时，交易途中停服会打印可以忽略的错误。** 停服时若有放了物品的交易窗口开着，控制台会打印 `UI viewer submission failed`
+  和 `IllegalPluginAccessException: Plugin attempted to register task while disabled` 的异常栈，每笔交易最多四段。物品照常退还。
+  UltiTools-API 7.9.0 起已修复（UltiKits/UltiTools-Reborn#1811）。
 - **发还待退物品的瞬间若数据库被锁，服务器仍可能短暂卡顿。** 发还前，本模块会先在后台确认数据库能写入。若锁恰好出现在确认之后、发还之前
   （最多约 1 秒的间隙），就无法提前发现，SQLite 最多会让服务器主线程等待 3 秒；本模块随即停止发还，其余物品在玩家下次进服时发还。
   若锁出现在占用与确认之间，该条目会暂扣，需用 `/trade pending` 处理。在 MySQL 上，后台确认能发现服务器无响应和整表锁，但发现不了单行锁。
