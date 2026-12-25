@@ -255,4 +255,28 @@ class TradeConfigCommentsTest {
 
         assertThat(Files.readAllBytes(file().toPath())).as("the second start rewrites nothing").isEqualTo(afterFirstStart);
     }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+            "enable-trade-log, 'Enable trade logging', false",
+            "enable-trade-log, '启用交易日志记录', false",
+            "confirm-threshold, 'Large trade confirmation threshold (money or experience above this value needs a second confirmation)', 25.0",
+            "confirm-threshold, '大额交易确认阈值（金币或经验超过此值需二次确认）', 25.0"})
+    @DisplayName("a comment an earlier version wrote with an older wording is replaced; the value, and a comment the operator changed, are kept (UltiKits/UltiTrade#158, #159)")
+    void rewordedCommentReplacesTheOldWordingOnly(String key, String oldWording, String value) throws Exception {
+        UltiTrade plugin = plugin("en");
+        String expected = CatalogueText.catalogue("en").get(keyOf(declaredComments().get(key)));
+        assertThat(expected).as("control: the wording changed").isNotEqualTo(oldWording);
+        Files.createDirectories(file().getParentFile().toPath());
+
+        Files.writeString(file().toPath(), "# " + oldWording + "\n" + key + ": " + value + "\n");
+        load(plugin);
+        assertThat(fileOnDisk().getComments(key)).containsExactly(expected);
+        assertThat(fileOnDisk().getString(key)).isEqualTo(value);
+
+        Files.writeString(file().toPath(), "# " + oldWording + "!\n" + key + ": " + value + "\n");
+        load(plugin);
+        assertThat(fileOnDisk().getComments(key)).containsExactly(oldWording + "!");
+        assertThat(fileOnDisk().getString(key)).isEqualTo(value);
+    }
 }

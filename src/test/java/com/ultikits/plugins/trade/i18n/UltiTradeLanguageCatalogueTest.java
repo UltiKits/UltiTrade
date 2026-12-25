@@ -85,9 +85,10 @@ class UltiTradeLanguageCatalogueTest {
     private static final Set<String> STORAGE_RESULT_UNKNOWN = Set.of("trade.settings.not_saved",
             "trade.pending.resolve_failed", "trade.log.pending_return_resolve_failed");
 
-    /** Reworded after the migration (UltiKits/UltiTrade#156, #159, #160). The table keeps the old text. */
+    /** Reworded after the migration (UltiKits/UltiTrade#156, #158, #159, #160). The table keeps the old text. */
     private static final Set<String> REWORDED = Set.of("trade.input.money_prompt", "trade.input.exp_prompt",
-            "trade.confirm.threshold", "trade.config.comment.confirm_threshold", "trade.log.pending_return_saved",
+            "trade.confirm.threshold", "trade.config.comment.confirm_threshold",
+            "trade.config.comment.enable_trade_log", "trade.log.pending_return_saved",
             "trade.log.pending_return_delivered", "trade.message.pending_return_partial",
             "trade.message.pending_return_retry", "trade.message.pending_return_held",
             "trade.message.pending_return_delivered");
@@ -109,6 +110,13 @@ class UltiTradeLanguageCatalogueTest {
             assertThat(CatalogueText.catalogue("en").get(key)).as(key).contains("at or above");
             assertThat(CatalogueText.catalogue("zh").get(key)).as(key).contains("达到或超过");
         }
+    }
+
+    /** {@code enable-trade-log} does not decide whether a trade counts. */
+    @Test
+    void theTradeLogCommentSaysThatStatisticsAreCountedAnyway() {
+        assertThat(CatalogueText.catalogue("en").get("trade.config.comment.enable_trade_log")).contains("statistics");
+        assertThat(CatalogueText.catalogue("zh").get("trade.config.comment.enable_trade_log")).contains("统计");
     }
 
     /** The items of a completed trade can be kept too, when they do not fit and may not drop. */

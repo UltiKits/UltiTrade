@@ -696,19 +696,6 @@ class TradeLogServiceTest {
     class LoggingDisabled {
 
         @Test
-        @DisplayName("logCompletedTrade should do nothing when logging disabled")
-        void logCompletedTradeDisabled() throws Exception {
-            when(config.isEnableTradeLog()).thenReturn(false);
-
-            com.ultikits.plugins.trade.entity.TradeSession session = mock(com.ultikits.plugins.trade.entity.TradeSession.class);
-
-            service.logCompletedTrade(session, player, player, 0, 0);
-
-            // No interaction with scheduler since logging is disabled
-            verify(tasks.async(), never()).run(any(Runnable.class));
-        }
-
-        @Test
         @DisplayName("logCancelledTrade should do nothing when logging disabled")
         void logCancelledTradeDisabled() throws Exception {
             when(config.isEnableTradeLog()).thenReturn(false);

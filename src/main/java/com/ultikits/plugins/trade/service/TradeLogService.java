@@ -253,7 +253,9 @@ public class TradeLogService {
     }
     
     /**
-     * Log a completed trade.
+     * Count a completed trade in both players' statistics, and record it in the trade log if that is enabled now, when
+     * the trade completes. Neither the log being off nor a failure to write one of them stops the others
+     * (UltiKits/UltiTrade#158).
      *
      * @param session The completed trade session
      * @param player1 Player 1
@@ -263,19 +265,21 @@ public class TradeLogService {
      */
     public void logCompletedTrade(TradeSession session, Player player1, Player player2,
                                    double moneyTax, long expTax) {
-        if (!config.isEnableTradeLog()) {
-            return;
-        }
-        
+        boolean recorded = config.isEnableTradeLog();
         UUID tradeId = session.getSessionId();
         LoggedOffer first = snapshotOffer(session, session.getPlayer1(), player1);
         LoggedOffer second = snapshotOffer(session, session.getPlayer2(), player2);
-        submitLogWrite(tradeText.log("log_trade_write_failed"), () -> {
-            TradeLogData log = assembleLog(tradeId, first, second);
-            log.setMoneyTaxCollected(moneyTax);
-            log.setExpTaxCollected(expTax);
-            log.markCompleted();
-            logOperator.insert(log);
+        String failureLine = tradeText.log("log_trade_write_failed");
+        submitLogWrite(failureLine, () -> {
+            if (recorded) {
+                runGuarded(failureLine, () -> {
+                    TradeLogData log = assembleLog(tradeId, first, second);
+                    log.setMoneyTaxCollected(moneyTax);
+                    log.setExpTaxCollected(expTax);
+                    log.markCompleted();
+                    logOperator.insert(log);
+                });
+            }
             updatePlayerStats(first.playerId(), first.name(), first.money(), first.experience());
             updatePlayerStats(second.playerId(), second.name(), second.money(), second.experience());
         });

@@ -54,10 +54,10 @@ UltiTrade 是一个功能完整的 Minecraft 玩家间交易系统插件，基�
    使用 MySQL 时，请导出数据库，例如用 `mysqldump`。
 3. If you already use MySQL, run [docs/mysql-trade-log.sql](docs/mysql-trade-log.sql) once; running it again is
    harmless. Without it, a trade whose item summary for one player exceeds 65,535 bytes still completes but is missing
-   from the trade log and the statistics, or its summary is cut off if MySQL is not in strict mode. SQLite and JSON need
-   nothing.
+   from the trade log (up to 4.0.1, from the statistics too), or its summary is cut off if MySQL is not in strict mode.
+   SQLite and JSON need nothing.
    已在使用 MySQL 的，执行一次 [docs/mysql-trade-log.sql](docs/mysql-trade-log.sql)，重复执行无害。不执行时，单个玩家的物品摘要
-   超过 65,535 字节的交易仍会完成，但不会写入交易日志和统计；MySQL 未启用严格模式时，存下的是被截断的摘要。SQLite 和 JSON 无需处理。
+   超过 65,535 字节的交易仍会完成，但不会写入交易日志（4.0.1 及以前也不计入统计）；MySQL 未启用严格模式时，存下的是被截断的摘要。SQLite 和 JSON 无需处理。
 4. Update UltiTools-API to 7.8.0 and UltiTrade on every server, then start them.
    在每台服务器上更新 UltiTools-API 到 7.8.0 和 UltiTrade，再启动。
 
@@ -156,7 +156,7 @@ exp-tax-rate: 0.0             # 经验交易税率（0-1）
 confirm-threshold: 10000      # 确认阈值（金币或经验达到或超过此值需二次确认）
 
 # 日志设置
-enable-trade-log: true        # 启用交易日志
+enable-trade-log: true        # 启用交易日志（只影响交易记录；关闭后玩家统计照常累计）
 log-retention-days: 30        # 日志保留天数（1-365）
 cleanup-interval-hours: 24    # 清理间隔（小时，1-168）
 
@@ -178,6 +178,10 @@ enable-clickable-buttons: true # 启用聊天可点击按钮
 | `%ultitrade_is_trading%` | 是否正在交易中 |
 | `%ultitrade_last_trade_time%` | 上次交易时间 |
 | `%ultitrade_blocked_count%` | 黑名单玩家数量 |
+
+次数、金额、经验和上次交易时间只计完成的交易，与 `enable-trade-log` 无关：关闭交易日志后照常累计。
+The number of trades, the money, the experience and the last trade time count completed trades, whether or not
+`enable-trade-log` is on.
 
 ## 🎨 GUI 界面
 
@@ -485,7 +489,8 @@ See [the 6.x to 7.x upgrade guide](docs/migration-6x-to-7x.md) before upgrading.
   again, or the players receive the items a second time (UltiKits/UltiTrade#140).
 - **Do not kill a server that stops slowly because the database does not answer.** The module waits up to 30 seconds
   for the return of an offline player that is being saved, and then up to 30 seconds for the clean-up above; a database
-  that only times out can add to that. Set the stop timeout of your panel, container or service to at least two minutes.
+  that only times out can add to that: a completed trade that is not yet in the trade log and the statistics waits for up
+  to three failed tries. Set the stop timeout of your panel, container or service to at least two minutes.
   If the server is killed earlier, the saved copies are still in the database: an offline player receives the items
   once at the next join, but a player who already got them back can receive them a second time
   (UltiKits/UltiTrade#143).
@@ -559,7 +564,7 @@ See [the 6.x to 7.x upgrade guide](docs/migration-6x-to-7x.md) before upgrading.
   若此时连不上数据库，本模块会在最多 30 秒内反复重试。若到时仍连不上，控制台会打印 `Stake cleanup incomplete at shutdown.` 和 `trade_pending_returns` 表中剩余行的 ID。请先确认玩家已持有这些物品
   （背包已满时，装不下的会掉在玩家脚下），再删除这些行，然后启动服务器；不删除，玩家会再次收到同样的物品（UltiKits/UltiTrade#140）。
 - **数据库无响应时停服会变慢，请不要强制结束进程。** 本模块最多等待 30 秒，让正在保存的离线玩家退还物品写完，随后最多再用 30 秒完成上述清理；
-  数据库若一直等到超时才报错，还会更久。请把面板、容器或系统服务的停止超时设为至少两分钟。若提前被强制结束，数据库里仍有保存的副本：
+  数据库若一直等到超时才报错，还会更久：每笔已完成但尚未写入交易日志和统计的交易，最多要等三次失败的写入尝试。请把面板、容器或系统服务的停止超时设为至少两分钟。若提前被强制结束，数据库里仍有保存的副本：
   离线玩家下次进服时会收到一次物品，但已经拿回物品的玩家可能再收到一次（UltiKits/UltiTrade#143）。
 - **发还待退物品的瞬间若数据库被锁，服务器仍可能短暂卡顿。** 发还前，本模块会先在后台确认数据库能写入。若锁恰好出现在确认之后、发还之前
   （最多约 1 秒的间隙），就无法提前发现，SQLite 最多会让服务器主线程等待 3 秒；本模块随即停止发还，其余物品在玩家下次进服时发还。
