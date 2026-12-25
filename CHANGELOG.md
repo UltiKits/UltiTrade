@@ -5,6 +5,17 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 本文件记录本项目的所有重要更改，格式基于 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)。
 
+## [Unreleased]
+
+### Fixed
+
+- Items kept for a player who was dead when a trade ended now always arrive after the respawn. When the database saved
+  them very quickly, they could stay away until the player's next join. They were saved all the time, so nothing was
+  lost. The same applies to an offer that goes back to a player who is dead when the payment is refused
+  (UltiKits/UltiTrade#166).
+  交易结束时玩家已死亡的，为其保存的物品现在重生后必定发还。过去数据库保存得很快时，物品可能要等玩家下次进服才到；
+  物品一直保存着，没有丢失。付款被拒时原主已死亡的，退回的物品同样如此。
+
 ## [4.0.1] - 2026-12-25
 
 Requires UltiTools-API 7.8.0 or later. When updating from 4.0.0, finish all trades, stop the server, replace the JAR and
