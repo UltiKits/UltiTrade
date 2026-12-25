@@ -136,6 +136,8 @@ public class TradeService {
     private boolean localPendingStore;
     private final Map<String, StakeTransfer> stakeTransfers = new LinkedHashMap<>();
     private final Map<PlayerDeathEvent, StakeTransfer> deathTransfers = new IdentityHashMap<>();
+    /** The player of the death event being handled, if they keep their inventory. */
+    private Player keepingInventory;
     // Returns of offline owners are stored off the server thread, one at a time (UltiKits/UltiTrade#143).
     private java.util.concurrent.Executor returnWriter = Thread::startVirtualThread;
     private CompletableFuture<Void> returnWrites = CompletableFuture.completedFuture(null);
@@ -1705,14 +1707,24 @@ public class TradeService {
     }
 
     public void cancelTradeOnDeath(PlayerDeathEvent event) {
-        cancelTradeByPlayer(event.getEntity(), event);
+        keepingInventory = event.getKeepInventory() ? event.getEntity() : null;
+        try {
+            cancelTradeByPlayer(event.getEntity(), event);
+        } finally {
+            keepingInventory = null;
+        }
     }
 
     public void finishDeathTransfer(PlayerDeathEvent event) {
         StakeTransfer transfer = deathTransfers.remove(event);
         if (transfer != null && event.isCancelled()) {
             stakeTransfers.put(transfer.key(), transfer);
-            processReturns(transfer.session.getSessionId(), transfer.owner, false);
+            keepingInventory = event.getEntity(); // the server revives them after this event
+            try {
+                processReturns(transfer.session.getSessionId(), transfer.owner, false);
+            } finally {
+                keepingInventory = null;
+            }
         }
     }
 
@@ -1819,10 +1831,14 @@ public class TradeService {
         try {
             boolean checkStorage = lastAttempt || returnBackoff == 0 || Bukkit.getCurrentTick() - nextReturnCheck >= 0;
             for (StakeTransfer transfer : new ArrayList<>(stakeTransfers.values())) {
-                if (transfer.delivering
+                if ((transfer.delivering && !lastAttempt)
                         || (sessionId != null && !sessionId.equals(transfer.session.getSessionId()))
                         || (joining != null && !joining.equals(transfer.recipient))
                         || (transfer.session.getState() == TradeSession.TradeState.SETTLING && !transfer.paid)) {
+                    continue;
+                }
+                if (transfer.delivering) {
+                    giveUp(transfer); // the framework ends every delivery before a stop, unless it failed
                     continue;
                 }
                 try {
@@ -1866,12 +1882,7 @@ public class TradeService {
                     logQuietly(() -> plugin.getLogger().error(failure, "Stake return failed: " + transfer.id()));
                 }
                 if (lastAttempt && stakeTransfers.containsKey(transfer.key())) {
-                    reportStake(transfer, transfer.remaining(),
-                            transfer.expected == null ? "not delivered" : "return outcome unknown", null);
-                    if (!transfer.partlyHandedOver) {
-                        undeliveredOnUnload.add(transfer.key());
-                    }
-                    finishTransfer(transfer);
+                    giveUp(transfer);
                 }
             }
         } finally {
@@ -1885,6 +1896,15 @@ public class TradeService {
                 }
             }
         }
+    }
+
+    private void giveUp(StakeTransfer transfer) {
+        reportStake(transfer, transfer.remaining(),
+                transfer.expected == null ? "not delivered" : "return outcome unknown", null);
+        if (!transfer.partlyHandedOver) {
+            undeliveredOnUnload.add(transfer.key());
+        }
+        finishTransfer(transfer);
     }
 
     /**
@@ -2034,10 +2054,14 @@ public class TradeService {
     /**
      * Puts the items into the player's inventory and has the framework drop the rest at their feet. The transfer ends
      * when nothing is left; what another plugin does not let drop stays in it and is stored for the player
-     * (UltiKits/UltiTrade#156).
+     * (UltiKits/UltiTrade#156). So is everything for a dead player, because respawning discards the inventory.
      */
     private void deliverStake(StakeTransfer transfer, Player player) {
         transfer.take();
+        if (player.isDead() && player != keepingInventory) {
+            finishDelivery(transfer, transfer.taken);
+            return;
+        }
         var inventory = player.getInventory();
         int offered = amount(transfer.taken);
         List<ItemStack> overflow = new ArrayList<>();
@@ -2117,6 +2141,8 @@ public class TradeService {
             transfer.undelivered = false;
             if (recipient != null) {
                 deliverStake(transfer, recipient);
+            } else if (transfer.paid && transfer.partlyHandedOver) {
+                return ReturnWrite.Outcome.UNRESOLVED; // no escrow row will cover the rest after a stop
             } else if (transfer.paid) {
                 transfer.waitForBuyer = true;
             } else {

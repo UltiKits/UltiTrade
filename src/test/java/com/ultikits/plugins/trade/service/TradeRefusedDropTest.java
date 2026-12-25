@@ -9,14 +9,18 @@ import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.interfaces.DataOperator;
 import com.ultikits.ultitools.manager.PluginManager;
+import com.ultikits.ultitools.ui.UiService;
 import com.ultikits.ultitools.testkit.UltiToolsTest;
 import com.ultikits.ultitools.testkit.time.TestTime;
+import org.bukkit.GameRule;
 import org.bukkit.Material;
 import org.bukkit.entity.Item;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.ItemSpawnEvent;
+import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.inventory.ClickType;
 import org.bukkit.event.inventory.InventoryAction;
 import org.bukkit.event.inventory.InventoryClickEvent;
@@ -26,6 +30,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockbukkit.mockbukkit.ServerMock;
 import org.mockbukkit.mockbukkit.entity.PlayerMock;
 
@@ -45,7 +51,9 @@ import java.util.logging.LogRecord;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.AdditionalAnswers.delegatesTo;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 /**
  * Items that do not fit and that another plugin does not let drop (UltiKits/UltiTrade#156): they go to the list of
@@ -299,6 +307,139 @@ class TradeRefusedDropTest {
         assertKept(owner, OFFER);
     }
 
+    /** The buyer has paid, and the escrow row lists too much to stay, so the save has to be tried until it works. */
+    @Test
+    void theRestOfAPaidOfferIsSavedOnceTheDatabaseTakesItAlthoughTheBuyerHasLeft(ServerMock server) throws Exception {
+        openTrade(server);
+        fillLeavingRoomForFour(partner);
+        returnsRefused = true;
+        UiService ui = UltiTradeTestHelper.getField(trades, "ui");
+        UiService leaving = mock(UiService.class);
+        when(leaving.deliver(any(), any())).thenAnswer(call -> {
+            var delivery = ui.deliver(call.getArgument(0), call.<List<ItemStack>>getArgument(1));
+            server.getPlayerList().disconnectPlayer(partner); // before the tick in which the framework drops the rest
+            return delivery;
+        });
+        UltiTradeTestHelper.setField(trades, "ui", leaving);
+
+        trades.completeTrade(trade);
+        journal().pending().join();
+        run();
+        assertThat(emeralds(partner)).isEqualTo(64);
+        assertThat(onTheGround()).isZero();
+        returnsRefused = false;
+        time.advanceTicks(400);
+        run();
+
+        assertKept(partner, OFFER - 4);
+        stop(server);
+        assertThat(rowsAfterRestart(partner)).hasSize(1);
+    }
+
+    @Test
+    void aStopSavesTheRestOfAPaidOfferWhoseBuyerLeftWhileTheDatabaseRefusedIt(ServerMock server) throws Exception {
+        openTrade(server);
+        fillLeavingRoomForFour(partner);
+        refuseDrops(server);
+        returnsRefused = true;
+
+        trades.completeTrade(trade);
+        journal().pending().join();
+        run();
+        server.getPlayerList().disconnectPlayer(partner);
+        time.advanceTicks(400);
+        run();
+        returnsRefused = false;
+        stop(server);
+
+        assertThat(emeralds(partner)).isEqualTo(64);
+        assertKept(partner, OFFER - 4);
+        assertThat(rowsAfterRestart(partner)).hasSize(1);
+    }
+
+    /** A trade that is being paid out goes on when a trader dies, but respawning discards the inventory. */
+    @Test
+    void aBuyerWhoDiesDuringThePayoutGetsTheItemsAfterTheRespawn(ServerMock server) throws Exception {
+        openTrade(server);
+
+        trades.completeTrade(trade);
+        partner.setHealth(0);
+        journal().pending().join();
+        run();
+
+        assertThat(trade.getState()).isEqualTo(TradeSession.TradeState.COMPLETED);
+        assertThat(partner.isDead()).isTrue();
+        assertThat(emeralds(partner) + onTheGround()).isZero();
+        assertKept(partner, OFFER);
+
+        partner.respawn();
+        run();
+        assertThat(emeralds(partner)).isEqualTo(OFFER);
+        assertThat(rows(partner)).isEmpty();
+    }
+
+    @Test
+    void aBuyerWhoIsStillDeadAtAStopFindsTheItemsAtTheNextJoin(ServerMock server) throws Exception {
+        openTrade(server);
+        returnsRefused = true;
+        trades.completeTrade(trade);
+        partner.setHealth(0);
+        journal().pending().join();
+        run();
+        returnsRefused = false;
+
+        stop(server);
+
+        assertThat(emeralds(partner) + onTheGround()).isZero();
+        assertKept(partner, OFFER);
+    }
+
+    /** The inventory is kept, so a death that ends the trade returns the offer at once as before. */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void aDeathThatKeepsTheInventoryReturnsTheOfferIntoIt(boolean prevented, ServerMock server) throws Exception {
+        openTrade(server);
+        var death = new Listener() {
+            @EventHandler(priority = EventPriority.LOWEST)
+            public void onDeath(PlayerDeathEvent event) {
+                event.setKeepInventory(!prevented);
+            }
+
+            @EventHandler(priority = EventPriority.HIGHEST)
+            public void onDeathLate(PlayerDeathEvent event) {
+                event.setCancelled(prevented);
+            }
+        };
+        server.getPluginManager().registerEvents(death, server.getPluginManager().getPlugin("UltiTools"));
+        owner.getWorld().setGameRule(GameRule.KEEP_INVENTORY, !prevented); // the test server reads this, not the event
+        try {
+            owner.setHealth(0);
+        } finally {
+            owner.getWorld().setGameRule(GameRule.KEEP_INVENTORY, false);
+            HandlerList.unregisterAll(death);
+        }
+
+        assertThat(emeralds(owner)).isEqualTo(OFFER);
+        run();
+        assertThat(emeralds(owner)).isEqualTo(OFFER);
+        assertThat(rows(owner)).isEmpty();
+    }
+
+    @Test
+    void aStopNamesItemsWhoseDeliveryNeverEnded(ServerMock server) throws Exception {
+        openTrade(server);
+        fill(owner);
+        var ui = mock(UiService.class);
+        when(ui.deliver(any(), any())).thenThrow(new IllegalStateException("no delivery"));
+        UltiTradeTestHelper.setField(trades, "ui", ui);
+        trades.cancelTrade(partner);
+
+        List<String> errors = stop(server);
+
+        assertThat(errors).anySatisfy(line -> assertThat(line).contains("not delivered", "EMERALD x" + OFFER));
+        assertThat(rowsAfterRestart(owner)).hasSize(1);
+    }
+
     // ==================== Fixture ====================
 
     @SuppressWarnings("unchecked")
@@ -352,6 +493,11 @@ class TradeRefusedDropTest {
             @Override
             public void saveData() {
                 // The inventory of this object is what the test reads.
+            }
+
+            @Override
+            public boolean isDead() {
+                return getHealth() <= 0 || super.isDead(); // on a server it is true during the death event already
             }
         };
         server.addPlayer(player);

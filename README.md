@@ -315,7 +315,8 @@ Entries that a version before this one left behind do not have these details.
 Cancelling returns each participant's own stake. An online owner receives items in inventory; overflow
 drops at their actual feet. If another plugin cancels that drop, the items it refused are saved in
 `trade_pending_returns` for that player; they receive them at a later join, once their inventory has room. The same
-applies to the items a completed trade gives. If the server cannot resolve an owner, **first save the stake for that owner**
+applies to the items a completed trade gives. Items for a player who is dead at that moment are saved too and arrive
+after the respawn. If the server cannot resolve an owner, **first save the stake for that owner**
 in `trade_pending_returns`, even when their offline location is unavailable. A successful save keeps
 the items assigned to the original owner for their next join; a missing location alone never transfers ownership.
 
@@ -336,7 +337,7 @@ guarantees cover normal operation and normal restarts, not automatic exactly-onc
 held CLAIMED entries still need operator review below.
 
 取消交易后，各方取回自己的押物。在线物主先收进背包，余量掉在其真实脚下。若其他插件取消了掉落，未能掉落的物品会存入 `trade_pending_returns`，
-等背包有空位后，下次进服时领取；成交得到的物品同样如此。服务器无法解析物主时，
+等背包有空位后，下次进服时领取；成交得到的物品同样如此。交付时玩家已死亡的，物品也会先保存，重生后发还。服务器无法解析物主时，
 **先在 `trade_pending_returns` 中为原物主保存押物**，即使无法取得其离线位置也一样。保存成功后由原物主下次进服领取；
 仅仅缺少位置绝不会改变物品归属。
 

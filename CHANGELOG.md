@@ -20,6 +20,9 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   are saved for the player, who receives them at a later join once there is room
   ([#156](https://github.com/UltiKits/UltiTrade/issues/156)).
   交易结束时背包已满、且其他插件取消了掉落的，物品不再丢失：会为玩家保留，等背包有空位后，下次进服时发还。
+- A player who dies while a confirmed trade is being paid out no longer loses the items they bought. The items went into
+  the dead player's inventory, which respawning discards; now they are saved and handed over after the respawn.
+  交易确认后、结算完成前死亡的玩家，不再丢失换得的物品：过去物品会放进死亡玩家的背包，重生时被清空；现在会先保存，重生后发还。
 - For an entry left by a crash during the payout, `/trade pending list` now also shows the other trader and the money and
   experience both sides agreed to pay, before tax. Entries left by 4.0.0 do not have these details
   ([#157](https://github.com/UltiKits/UltiTrade/issues/157)).

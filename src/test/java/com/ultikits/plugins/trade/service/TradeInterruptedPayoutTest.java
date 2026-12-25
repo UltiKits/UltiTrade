@@ -83,10 +83,32 @@ class TradeInterruptedPayoutTest {
         assertThat(module.getDataOperator(PendingStakeReturn.class).getById(row.getId())).isNull();
     }
 
+    /** Entries that 4.0.0 left, and those of an ordinary hand-over, hold the items only. */
     @Test
-    void anEntryWithoutTermsIsListedAsBefore() {
+    void anEntryWithoutTermsIsListedAsBefore(ServerMock server) {
+        var manager = ((UltiTools) server.getPluginManager().getPlugin("UltiTools")).getPluginManager();
+        var module = manager.getPluginList().stream().filter(UltiTrade.class::isInstance).findFirst().orElseThrow();
+        var store = module.getDataOperator(PendingStakeReturn.class);
+        var owner = server.addPlayer("Owner");
         var yaml = new YamlConfiguration();
-        yaml.set("items", List.of(new ItemStack(Material.DIAMOND)));
-        assertThat(TradeTerms.read(yaml)).isNull();
+        yaml.set("items", List.of(new ItemStack(Material.DIAMOND, 3)));
+        var row = new PendingStakeReturn();
+        row.setId("stake_old_" + owner.getUniqueId());
+        row.setOwnerUuid(owner.getUniqueId().toString());
+        row.setItems("");
+        row.setAfterDelivery(yaml.saveToString());
+        row.setDeliveryToken("claimed|" + java.util.UUID.randomUUID() + "|1000|old-server");
+        store.insert(row);
+        try {
+            var held = module.getBeanRegistry().getBean(TradeService.class).heldClaims().stream()
+                    .filter(claim -> claim.getOwnerUuid().equals(row.getOwnerUuid())).toList();
+            assertThat(held).singleElement().satisfies(claim -> {
+                assertThat(claim.getItems()).isEqualTo("DIAMOND x3");
+                assertThat(claim.getServer()).isEqualTo("old-server");
+                assertThat(claim.getTerms()).isNull();
+            });
+        } finally {
+            store.delById(row.getId());
+        }
     }
 }
