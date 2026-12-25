@@ -210,6 +210,7 @@ class TradeSettingsLoadAtJoinTest {
         assertThat(cache()).isEmpty();
 
         refused = null;
+        silent = new CountDownLatch(1); // a read that ended at once would be answered by the same call
         assertThat(service.currentSettings(playerUuid)).isNull();
         answer();
         assertThat(service.isTradeEnabled(playerUuid)).isFalse();

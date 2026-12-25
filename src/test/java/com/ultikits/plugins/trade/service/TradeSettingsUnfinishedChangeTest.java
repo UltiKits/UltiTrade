@@ -112,6 +112,7 @@ class TradeSettingsUnfinishedChangeTest {
         assertThat(service.getPlayerStats(playerUuid)).isNull();
 
         database.readsFail = null;
+        database.stopAnswering(); // a read that ended at once would be answered by the same call
         assertThat(service.currentSettings(playerUuid)).isNull();
         database.answer();
         assertThat(service.currentSettings(playerUuid)).isNotNull();
@@ -138,6 +139,7 @@ class TradeSettingsUnfinishedChangeTest {
         assertThat(service.getPlayerStats(playerUuid)).isNull();
         database.overtakesWrites = null;
         now.addAndGet(TradeLogService.READ_RETRY.toNanos());
+        database.stopAnswering();
         assertThat(service.getPlayerStats(playerUuid)).isNull();
         database.answer();
         assertThat(service.currentSettings(playerUuid).isBlocked(blocked)).isTrue();
@@ -287,6 +289,7 @@ class TradeSettingsUnfinishedChangeTest {
         row.setTotalTrades(3);
         table.insert(row);
 
+        database.stopAnswering();
         assertThat(service.getPlayerStats(away)).isNull();
         database.answer();
         int reads = database.reads.get();
@@ -297,6 +300,7 @@ class TradeSettingsUnfinishedChangeTest {
         row.setTotalTrades(4); // on the server Bob plays on
         table.updateCounted(row);
         now.addAndGet(TradeLogService.AWAY_REFRESH.toNanos());
+        database.stopAnswering();
         assertThat(service.getPlayerStats(away).getTotalTrades()).as("shown until the new value is read").isEqualTo(3);
         database.answer();
         assertThat(service.getPlayerStats(away).getTotalTrades()).isEqualTo(4);

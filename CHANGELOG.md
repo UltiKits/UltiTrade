@@ -35,9 +35,10 @@ What server owners will notice after updating:
 - Items from a trade that neither fit in the inventory nor can be dropped, because another plugin cancels the drop, are
   now kept for the player and handed over at a later join, once there is room.
 - To back up the module, stop the server first, then copy the files. With SQLite the data is in
-  `plugins/UltiTools/sqliteDB/UltiTrade.db`; while the server runs, the newest data may not be in that file yet. With
-  JSON it is in `plugins/UltiTools/data/UltiTrade/`. Copy the player data at the same time, and
-  `plugins/UltiTools/UltiTrade/server-id` if it exists.
+  `plugins/UltiTools/sqliteDB/UltiTrade.db`; while the server runs, the newest data may not be in that file yet. If
+  `UltiTrade.db-wal` is still beside it after the stop, copy it too. With JSON the data is in
+  `plugins/UltiTools/data/UltiTrade/`. With MySQL, export the database, for example with `mysqldump`. Copy the player
+  data at the same time, and `plugins/UltiTools/UltiTrade/server-id` if it exists.
 
 升级后服主会看到的变化：
 
@@ -46,17 +47,18 @@ What server owners will notice after updating:
 - 查询不在本服的玩家时，占位符第一次返回空文本，之后返回实际数值，最多每 30 秒重新读取一次。
 - 交易物品背包放不下、又因其他插件取消掉落而掉不出去时，现在会为玩家保留，等背包有空位后，在之后进服时发还。
 - 备份本模块时，请先停服再复制文件。使用 SQLite 时，数据在 `plugins/UltiTools/sqliteDB/UltiTrade.db`，服务器运行时最新的数据
-  可能还没有写进这个文件；使用 JSON 时，数据在 `plugins/UltiTools/data/UltiTrade/`。请同时复制玩家数据，以及已有的
+  可能还没有写进这个文件；停服后旁边仍有 `UltiTrade.db-wal` 的，也一起复制。使用 JSON 时，数据在
+  `plugins/UltiTools/data/UltiTrade/`。使用 MySQL 时，请另外导出数据库，例如用 `mysqldump`。请同时复制玩家数据，以及已有的
   `plugins/UltiTools/UltiTrade/server-id`。
 
 ### Fixed
 
-- A joining player no longer freezes the server while a MySQL server does not answer. The trade settings and the list
-  of saved returns are now read in the background. If the list cannot be read, the module tries again while the player
-  is online and hands the items over once the database answers, without another join
-  (UltiKits/UltiTrade#147).
-  MySQL 无响应时，玩家进服不再卡住服务器：交易设置和待退还物品列表改为在后台读取。列表读取失败时，本模块会在玩家在线期间重试，
-  数据库恢复后自动发还物品，无需重新进服。
+- When a player joins while MySQL does not answer, reading their trade settings and the list of their saved returns no
+  longer freezes the server; both are now read in the background. If the list cannot be read, the module tries again
+  while the player is online and hands the items over once the database answers, without another join. The server can
+  still wait if MySQL stops answering just as saved items are being handed over (UltiKits/UltiTrade#147).
+  MySQL 无响应时玩家进服，读取交易设置和待退还物品列表不再卡住服务器，两者都改为在后台读取。列表读取失败时，本模块会在玩家在线期间重试，
+  数据库恢复后自动发还物品，无需重新进服。若 MySQL 恰好在发还物品时停止响应，服务器仍可能等待。
 - `/trade toggle`, `/trade block`, `/trade unblock`, trade requests, `/trade help` and the placeholders no longer freeze
   the server while the database does not answer. Settings are read and saved in the background, and a command is answered
   once the database has confirmed the change. Until a player's settings have been read, a trade request is answered with

@@ -398,7 +398,8 @@ class TradeJoinWhileDatabaseLockedTest {
 
         refuseChecks = true;
         owner.respawn();
-        ticks(10);
+        tickUntil(() -> checks.get() == 2);
+        ticks(10); // fewer than the delay before a refused check is repeated
         assertThat(checks).hasValue(2);
         assertUnclaimed(1);
 
