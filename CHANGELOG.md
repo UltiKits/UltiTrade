@@ -16,6 +16,19 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   MySQL 无响应时，玩家进服不再卡住服务器：交易设置和待退还物品列表改为在后台读取。列表读取失败时，本模块会在玩家在线期间重试，
   数据库恢复后自动发还物品，无需重新进服。
 
+- `/trade toggle`, `/trade block`, `/trade unblock`, trade requests, `/trade help` and the placeholders no longer freeze
+  the server while the database does not answer. Settings are read and saved in the background, and a command is answered
+  once the database has confirmed the change. Until a player's settings have been read, a trade request is answered with
+  `Trade settings are still being loaded. Please try again in a moment.`, and the placeholders return empty text, except
+  `%ultitrade_is_trading%`. If a save fails, the player is told and the settings are read again
+  ([#154](https://github.com/UltiKits/UltiTrade/issues/154)).
+  数据库无响应时，`/trade toggle`、`/trade block`、`/trade unblock`、交易请求、`/trade help` 和占位符不再卡住服务器。设置改为在后台读取和保存，
+  数据库确认修改后才回复命令。玩家的设置读取完成前，发起交易会提示“交易设置还在读取中，请稍后重试。”，除 `%ultitrade_is_trading%` 外的占位符返回空文本。
+  保存失败时会告知玩家，并重新读取设置。
+- Placeholders no longer read the database at every refresh for players who have no saved trade settings
+  ([#155](https://github.com/UltiKits/UltiTrade/issues/155)).
+  玩家没有已保存的交易设置时，占位符不再每次刷新都读取数据库。
+
 ## [4.0.0] - 2026-12-24
 
 ### Upgrade notes

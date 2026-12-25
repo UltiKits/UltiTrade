@@ -193,15 +193,14 @@ class TradeLogServiceTest {
         @Test
         @DisplayName("getOrCreateSettings should return cached settings")
         void getCachedSettings() throws Exception {
-            PlayerTradeSettings cached = new PlayerTradeSettings(playerUuid, "TestPlayer");
-
-            Map<UUID, PlayerTradeSettings> cache = UltiTradeTestHelper.getField(service, "settingsCache");
-            cache.put(playerUuid, cached);
+            storeHolds(new PlayerTradeSettings(playerUuid, "TestPlayer"));
+            service.playerJoined(player);
+            PlayerTradeSettings cached = SettingsCacheProbe.rows(service).get(playerUuid);
 
             PlayerTradeSettings result = service.getOrCreateSettings(playerUuid, "TestPlayer");
 
-            assertThat(result).isSameAs(cached);
-            verify(settingsOperator, never()).query();
+            assertThat(result).isNotNull().isSameAs(cached);
+            verify(settingsOperator).query(); // the join's
         }
 
         @Test
@@ -303,31 +302,14 @@ class TradeLogServiceTest {
         @Test
         @DisplayName("getSettings should return cached settings without DB query")
         void getSettingsCached() throws Exception {
-            PlayerTradeSettings cached = new PlayerTradeSettings(playerUuid, "TestPlayer");
-            Map<UUID, PlayerTradeSettings> cache = UltiTradeTestHelper.getField(service, "settingsCache");
-            cache.put(playerUuid, cached);
+            storeHolds(new PlayerTradeSettings(playerUuid, "TestPlayer"));
+            service.playerJoined(player);
+            PlayerTradeSettings cached = SettingsCacheProbe.rows(service).get(playerUuid);
 
             PlayerTradeSettings result = service.getSettings(playerUuid);
 
-            assertThat(result).isSameAs(cached);
-            verify(settingsOperator, never()).query();
-        }
-
-        @Test
-        @DisplayName("getSettings should cache results from DB for a player online on this server (UltiTrade#54: the cache is scoped to the player's time here)")
-        void getSettingsCachesResult() throws Exception {
-            org.mockito.Mockito.doReturn(player).when(org.bukkit.Bukkit.getServer()).getPlayer(playerUuid);
-            PlayerTradeSettings existing = new PlayerTradeSettings(playerUuid, "TestPlayer");
-            when(settingsOperator.query()).thenReturn(queryBuilder);
-        when(queryBuilder.where(anyString())).thenReturn(queryBuilder);
-        when(queryBuilder.eq(any())).thenReturn(queryBuilder);
-        when(queryBuilder.list())
-                    .thenReturn(Collections.singletonList(existing));
-
-            service.getSettings(playerUuid);
-
-            Map<UUID, PlayerTradeSettings> cache = UltiTradeTestHelper.getField(service, "settingsCache");
-            assertThat(cache).containsKey(playerUuid);
+            assertThat(result).isNotNull().isSameAs(cached);
+            verify(settingsOperator).query(); // the join's
         }
 
         @Test
@@ -465,8 +447,7 @@ class TradeLogServiceTest {
         when(queryBuilder.list())
                     .thenReturn(Collections.singletonList(settings));
 
-            Map<UUID, PlayerTradeSettings> cache = UltiTradeTestHelper.getField(service, "settingsCache");
-            cache.put(playerUuid, settings);
+            service.playerJoined(player);
             boolean result = service.blockPlayer(player, targetUuid);
 
             assertThat(result).isFalse();
@@ -681,31 +662,20 @@ class TradeLogServiceTest {
         @Test
         @DisplayName("shutdown writes no cached settings: every change was written when made, and a cached copy would revert another server's change (UltiKits/UltiTrade#54, decision 2026-10-06 00:04)")
         void shutdownWritesNoCachedSettings() throws Exception {
-            Map<UUID, PlayerTradeSettings> cache = UltiTradeTestHelper.getField(service, "settingsCache");
             PlayerTradeSettings settings = new PlayerTradeSettings(playerUuid, "TestPlayer");
             settings.setTradeEnabled(false);
-            cache.put(playerUuid, settings);
-            PlayerTradeSettings gone = new PlayerTradeSettings(UUID.randomUUID(), "Other");
-            gone.setId("row-deleted-while-running");
-            cache.put(UUID.fromString(gone.getPlayerUuid()), gone);
+            storeHolds(settings);
+            service.playerJoined(player);
+            store.clear(); // the row is deleted while the server runs
+            assertThat(SettingsCacheProbe.rows(service)).containsKey(playerUuid);
+            clearInvocations(settingsOperator);
 
             service.shutdown();
 
             verifyNoInteractions(settingsOperator);
             verify(UltiTradeTestHelper.getMockLogger(), never()).warn(anyString());
             verify(UltiTradeTestHelper.getMockLogger(), never()).warn(any(Throwable.class), anyString());
-            assertThat(cache).isEmpty();
-        }
-
-        @Test
-        @DisplayName("shutdown should clear the cache")
-        void clearCacheAfterSaving() throws Exception {
-            Map<UUID, PlayerTradeSettings> cache = UltiTradeTestHelper.getField(service, "settingsCache");
-            cache.put(playerUuid, new PlayerTradeSettings(playerUuid, "TestPlayer"));
-
-            service.shutdown();
-
-            assertThat(cache).isEmpty();
+            assertThat(SettingsCacheProbe.rows(service)).isEmpty();
         }
 
         @Test

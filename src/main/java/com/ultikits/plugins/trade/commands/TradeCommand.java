@@ -2,10 +2,10 @@ package com.ultikits.plugins.trade.commands;
 
 import static com.ultikits.plugins.trade.text.TradeText.arg;
 
+import com.ultikits.plugins.trade.entity.PlayerTradeSettings;
 import com.ultikits.plugins.trade.service.TradeLogService;
 import com.ultikits.plugins.trade.service.TradeService;
 import com.ultikits.plugins.trade.text.TradeText;
-import com.ultikits.plugins.trade.util.SettingsWaitBudget;
 import com.ultikits.ultitools.abstracts.command.BaseCommandExecutor;
 import com.ultikits.ultitools.annotations.command.*;
 import com.ultikits.ultitools.text.Arg;
@@ -15,6 +15,9 @@ import org.bukkit.Bukkit;
 import org.bukkit.command.CommandSender;
 import java.util.List;
 import java.util.Date;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.function.BiConsumer;
 import java.text.SimpleDateFormat;
 import org.bukkit.entity.Player;
 
@@ -46,23 +49,27 @@ public class TradeCommand extends BaseCommandExecutor {
     }
 
     /**
-     * Tell the player when a settings change was not saved, and say whether it was. A change is saved
+     * Answer a settings command once its change is stored or given up. The change runs in the background, so a
+     * database that does not answer delays the answer, not the server (UltiKits/UltiTrade#154). A change is saved
      * when it was written or the stored settings already held it; otherwise the change is not
      * confirmed and the success reply could be false (UltiKits/UltiTrade#54): a row another server kept changing gets
-     * the try-again reply, a storage failure the not-saved reply (the console line names the cause).
-     *
-     * @return whether the change is in the stored settings
+     * the try-again reply, a storage failure the not-saved reply (the console line names the cause). A player who
+     * left meanwhile gets no answer; the console names a change that was not saved.
      */
-    private boolean replyIfNotSaved(Player player, TradeLogService.SettingsWrite write) {
-        if (write == TradeLogService.SettingsWrite.BUSY) {
-            tradeText.send(player, "settings_busy");
-            return false;
-        }
-        if (write == TradeLogService.SettingsWrite.FAILED) {
-            tradeText.send(player, "settings_not_saved");
-            return false;
-        }
-        return true;
+    private void whenSaved(Player sender, CompletableFuture<TradeLogService.SettingsChangeResult> change,
+                           BiConsumer<Player, TradeLogService.SettingsChangeResult> saved) {
+        UUID playerUuid = sender.getUniqueId();
+        change.thenAccept(result -> {
+            Player player = Bukkit.getPlayer(playerUuid); // not the sender's object: they may have rejoined
+            if (player == null) {
+                return;
+            }
+            switch (result.getWrite()) {
+                case BUSY -> tradeText.send(player, "settings_busy");
+                case FAILED -> tradeText.send(player, "settings_not_saved");
+                default -> saved.accept(player, result);
+            }
+        });
     }
 
     @CmdTarget(CmdTarget.CmdTargetType.PLAYER)
@@ -107,25 +114,14 @@ public class TradeCommand extends BaseCommandExecutor {
     @CmdTarget(CmdTarget.CmdTargetType.PLAYER)
     @CmdMapping(format = "toggle")
     public void toggle(@CmdSender Player player) {
-        TradeLogService.SettingsChangeResult result = logService.toggle(player);
-        if (!replyIfNotSaved(player, result.getWrite())) {
-            return;
-        }
-        boolean newState = result.getSettings() != null
-            ? result.getSettings().isTradeEnabled()
-            : logService.isTradeEnabled(player.getUniqueId());
-        tradeText.send(player, newState ? "trade_toggle_on" : "trade_toggle_off", arg("player", player.getName()));
+        whenSaved(player, logService.requestToggle(player), (online, result) ->
+                tradeText.send(online, result.getSettings().isTradeEnabled() ? "trade_toggle_on" : "trade_toggle_off",
+                        arg("player", online.getName())));
     }
     
     @CmdTarget(CmdTarget.CmdTargetType.PLAYER)
     @CmdMapping(format = "block <player>")
     public void blockPlayer(@CmdSender Player player, @CmdParam("player") String targetName) {
-        try (SettingsWaitBudget budget = SettingsWaitBudget.open()) {
-            blockPlayerInBudget(player, targetName);
-        }
-    }
-
-    private void blockPlayerInBudget(Player player, String targetName) {
         Player target = Bukkit.getPlayerExact(targetName);
         if (target == null) {
             // Try to block by name even if offline
@@ -138,42 +134,30 @@ public class TradeCommand extends BaseCommandExecutor {
             return;
         }
         
-        if (logService.isBlocked(player.getUniqueId(), target.getUniqueId())) {
-            tradeText.send(player, "already_blocked", arg("player", target.getName()));
-            return;
-        }
-        
-        if (!replyIfNotSaved(player, logService.block(player, target.getUniqueId()))) {
-            return;
-        }
-        tradeText.send(player, "block_success", arg("player", target.getName()));
-        tradeText.send(player, "block_success_hint");
+        String name = target.getName();
+        whenSaved(player, logService.requestBlock(player, target.getUniqueId()), (online, result) -> {
+            if (result.getWrite() == TradeLogService.SettingsWrite.UNCHANGED) {
+                tradeText.send(online, "already_blocked", arg("player", name));
+                return;
+            }
+            tradeText.send(online, "block_success", arg("player", name));
+            tradeText.send(online, "block_success_hint");
+        });
     }
     
     @CmdTarget(CmdTarget.CmdTargetType.PLAYER)
     @CmdMapping(format = "unblock <player>")
     public void unblockPlayer(@CmdSender Player player, @CmdParam("player") String targetName) {
-        try (SettingsWaitBudget budget = SettingsWaitBudget.open()) {
-            unblockPlayerInBudget(player, targetName);
-        }
-    }
-
-    private void unblockPlayerInBudget(Player player, String targetName) {
         Player target = Bukkit.getPlayerExact(targetName);
         if (target == null) {
             tradeText.send(player, "unblock_player_offline", arg("player", targetName));
             return;
         }
         
-        if (!logService.isBlocked(player.getUniqueId(), target.getUniqueId())) {
-            tradeText.send(player, "not_blocked", arg("player", target.getName()));
-            return;
-        }
-        
-        if (!replyIfNotSaved(player, logService.unblock(player, target.getUniqueId()))) {
-            return;
-        }
-        tradeText.send(player, "unblock_success", arg("player", target.getName()));
+        String name = target.getName();
+        whenSaved(player, logService.requestUnblock(player, target.getUniqueId()), (online, result) ->
+                tradeText.send(online, result.getWrite() == TradeLogService.SettingsWrite.UNCHANGED
+                        ? "not_blocked" : "unblock_success", arg("player", name)));
     }
     
     /**
@@ -242,9 +226,12 @@ public class TradeCommand extends BaseCommandExecutor {
         tradeText.send(player, Text.plain(""));
         
         // Show current status
-        boolean tradeEnabled = logService.isTradeEnabled(player.getUniqueId());
-        Text status = tradeText.text(tradeEnabled ? "help_status_on" : "help_status_off");
-        tradeText.send(player, "help_status", Arg.text("status", status));
+        String status = "help_status_loading";
+        PlayerTradeSettings settings = logService.currentSettings(player.getUniqueId());
+        if (settings != null) {
+            status = settings.isTradeEnabled() ? "help_status_on" : "help_status_off";
+        }
+        tradeText.send(player, "help_status", Arg.text("status", tradeText.text(status)));
     }
     
     @Override

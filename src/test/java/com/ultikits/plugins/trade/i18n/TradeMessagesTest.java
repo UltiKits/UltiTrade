@@ -6,6 +6,7 @@ import com.ultikits.plugins.trade.config.TradeConfig;
 import com.ultikits.plugins.trade.service.TradeService;
 import com.ultikits.plugins.trade.text.TradeKeys;
 import com.ultikits.plugins.trade.text.TradeText;
+import com.ultikits.plugins.trade.testsupport.SettingsOf;
 import com.ultikits.ultitools.annotations.Autowired;
 import com.ultikits.ultitools.testkit.UltiToolsTest;
 import com.ultikits.ultitools.testkit.config.ConfigOverride;
@@ -130,9 +131,10 @@ class TradeMessagesTest {
     }
 
     @Test
-    void clickableRequestRetainsButtonCommandsAndLocalizedHoverText(ServerMock server) {
+    void clickableRequestRetainsButtonCommandsAndLocalizedHoverText(ServerMock server) throws Exception {
         PlayerMock requester = server.addPlayer("Alex");
         PlayerMock receiver = player(server, Locale.SIMPLIFIED_CHINESE);
+        SettingsOf.awaitRead(server, trades.getLogService(), requester, receiver);
         assertThat(trades.sendRequest(requester, receiver)).isTrue();
 
         Component message = receiver.nextComponentMessage();

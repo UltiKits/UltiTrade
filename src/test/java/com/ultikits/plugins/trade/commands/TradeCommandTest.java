@@ -1,5 +1,6 @@
 package com.ultikits.plugins.trade.commands;
 
+import com.ultikits.plugins.trade.testsupport.SettingsOf;
 import com.ultikits.plugins.trade.UltiTradeTestHelper;
 import com.ultikits.plugins.trade.entity.PlayerTradeSettings;
 import com.ultikits.plugins.trade.service.TradeLogService;
@@ -18,6 +19,7 @@ import java.io.InputStreamReader;
 import java.io.Reader;
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -55,6 +57,7 @@ class TradeCommandTest {
 
         // Get the server mock from Bukkit (set up by UltiTradeTestHelper)
         server = Bukkit.getServer();
+        doReturn(player).when(server).getPlayer(playerUuid);
     }
 
     @AfterEach
@@ -93,10 +96,15 @@ class TradeCommandTest {
     }
 
     /** A toggle that was written, leaving trading {@code enabled} (UltiKits/UltiTrade#54). */
-    private TradeLogService.SettingsChangeResult written(boolean enabled) {
+    private CompletableFuture<TradeLogService.SettingsChangeResult> written(boolean enabled) {
         PlayerTradeSettings settings = new PlayerTradeSettings(playerUuid, "Player");
         settings.setTradeEnabled(enabled);
-        return new TradeLogService.SettingsChangeResult(TradeLogService.SettingsWrite.WRITTEN, settings);
+        return CompletableFuture.completedFuture(
+                new TradeLogService.SettingsChangeResult(TradeLogService.SettingsWrite.WRITTEN, settings));
+    }
+
+    private static CompletableFuture<TradeLogService.SettingsChangeResult> answered(TradeLogService.SettingsWrite write) {
+        return CompletableFuture.completedFuture(new TradeLogService.SettingsChangeResult(write, null));
     }
 
     private YamlConfiguration useCatalogue(String code) {
@@ -138,7 +146,7 @@ class TradeCommandTest {
         @DisplayName("/trade toggle, turning trading on, answers with trade_toggle_on")
         void toggleOn(String code) throws Exception {
             YamlConfiguration catalogue = useCatalogue(code);
-            when(logService.toggle(player)).thenReturn(written(true));
+            when(logService.requestToggle(player)).thenReturn(written(true));
 
             command.toggle(player);
 
@@ -151,7 +159,7 @@ class TradeCommandTest {
         @DisplayName("/trade toggle, turning trading off, answers with trade_toggle_off")
         void toggleOff(String code) throws Exception {
             YamlConfiguration catalogue = useCatalogue(code);
-            when(logService.toggle(player)).thenReturn(written(false));
+            when(logService.requestToggle(player)).thenReturn(written(false));
 
             command.toggle(player);
 
@@ -164,8 +172,7 @@ class TradeCommandTest {
         @DisplayName("/trade toggle whose row another server kept changing answers with settings_busy only (UltiTrade#54)")
         void toggleBusy(String code) throws Exception {
             YamlConfiguration catalogue = useCatalogue(code);
-            when(logService.toggle(player)).thenReturn(
-                    new TradeLogService.SettingsChangeResult(TradeLogService.SettingsWrite.BUSY, null));
+            when(logService.requestToggle(player)).thenReturn(answered(TradeLogService.SettingsWrite.BUSY));
 
             command.toggle(player);
 
@@ -178,8 +185,7 @@ class TradeCommandTest {
         @DisplayName("/trade toggle that the storage refused answers with settings_not_saved only (UltiTrade#54)")
         void toggleNotSaved(String code) throws Exception {
             YamlConfiguration catalogue = useCatalogue(code);
-            when(logService.toggle(player)).thenReturn(
-                    new TradeLogService.SettingsChangeResult(TradeLogService.SettingsWrite.FAILED, null));
+            when(logService.requestToggle(player)).thenReturn(answered(TradeLogService.SettingsWrite.FAILED));
 
             command.toggle(player);
 
@@ -193,8 +199,7 @@ class TradeCommandTest {
         void unblockBusy(String code) throws Exception {
             YamlConfiguration catalogue = useCatalogue(code);
             when(server.getPlayerExact("Target")).thenReturn(target);
-            when(logService.isBlocked(playerUuid, targetUuid)).thenReturn(true);
-            when(logService.unblock(player, targetUuid)).thenReturn(TradeLogService.SettingsWrite.BUSY);
+            when(logService.requestUnblock(player, targetUuid)).thenReturn(answered(TradeLogService.SettingsWrite.BUSY));
 
             command.unblockPlayer(player, "Target");
 
@@ -208,8 +213,7 @@ class TradeCommandTest {
         void unblockNotSaved(String code) throws Exception {
             YamlConfiguration catalogue = useCatalogue(code);
             when(server.getPlayerExact("Target")).thenReturn(target);
-            when(logService.isBlocked(playerUuid, targetUuid)).thenReturn(true);
-            when(logService.unblock(player, targetUuid)).thenReturn(TradeLogService.SettingsWrite.FAILED);
+            when(logService.requestUnblock(player, targetUuid)).thenReturn(answered(TradeLogService.SettingsWrite.FAILED));
 
             command.unblockPlayer(player, "Target");
 
@@ -223,12 +227,11 @@ class TradeCommandTest {
         void blockSuccess(String code) throws Exception {
             YamlConfiguration catalogue = useCatalogue(code);
             when(server.getPlayerExact("Target")).thenReturn(target);
-            when(logService.isBlocked(playerUuid, targetUuid)).thenReturn(false);
-            when(logService.block(player, targetUuid)).thenReturn(TradeLogService.SettingsWrite.WRITTEN);
+            when(logService.requestBlock(player, targetUuid)).thenReturn(answered(TradeLogService.SettingsWrite.WRITTEN));
 
             command.blockPlayer(player, "Target");
 
-            verify(logService).block(player, targetUuid);
+            verify(logService).requestBlock(player, targetUuid);
             verify(player).sendMessage(rendered(catalogue, "block_success", "Target"));
         }
 
@@ -238,8 +241,7 @@ class TradeCommandTest {
         void blockBusy(String code) throws Exception {
             YamlConfiguration catalogue = useCatalogue(code);
             when(server.getPlayerExact("Target")).thenReturn(target);
-            when(logService.isBlocked(playerUuid, targetUuid)).thenReturn(false);
-            when(logService.block(player, targetUuid)).thenReturn(TradeLogService.SettingsWrite.BUSY);
+            when(logService.requestBlock(player, targetUuid)).thenReturn(answered(TradeLogService.SettingsWrite.BUSY));
 
             command.blockPlayer(player, "Target");
 
@@ -253,8 +255,7 @@ class TradeCommandTest {
         void blockNotSaved(String code) throws Exception {
             YamlConfiguration catalogue = useCatalogue(code);
             when(server.getPlayerExact("Target")).thenReturn(target);
-            when(logService.isBlocked(playerUuid, targetUuid)).thenReturn(false);
-            when(logService.block(player, targetUuid)).thenReturn(TradeLogService.SettingsWrite.FAILED);
+            when(logService.requestBlock(player, targetUuid)).thenReturn(answered(TradeLogService.SettingsWrite.FAILED));
 
             command.blockPlayer(player, "Target");
 
@@ -268,13 +269,12 @@ class TradeCommandTest {
         void alreadyBlocked(String code) throws Exception {
             YamlConfiguration catalogue = useCatalogue(code);
             when(server.getPlayerExact("Target")).thenReturn(target);
-            when(logService.isBlocked(playerUuid, targetUuid)).thenReturn(true);
+            when(logService.requestBlock(player, targetUuid)).thenReturn(answered(TradeLogService.SettingsWrite.UNCHANGED));
 
             command.blockPlayer(player, "Target");
 
             verify(player).sendMessage(rendered(catalogue, "already_blocked", "Target"));
             verify(player, times(1)).sendMessage(anyString());
-            verify(logService, never()).block(any(), any());
         }
 
         @ParameterizedTest(name = "messages/{0}.yml")
@@ -283,12 +283,11 @@ class TradeCommandTest {
         void unblockSuccess(String code) throws Exception {
             YamlConfiguration catalogue = useCatalogue(code);
             when(server.getPlayerExact("Target")).thenReturn(target);
-            when(logService.isBlocked(playerUuid, targetUuid)).thenReturn(true);
-            when(logService.unblock(player, targetUuid)).thenReturn(TradeLogService.SettingsWrite.WRITTEN);
+            when(logService.requestUnblock(player, targetUuid)).thenReturn(answered(TradeLogService.SettingsWrite.WRITTEN));
 
             command.unblockPlayer(player, "Target");
 
-            verify(logService).unblock(player, targetUuid);
+            verify(logService).requestUnblock(player, targetUuid);
             verify(player).sendMessage(rendered(catalogue, "unblock_success", "Target"));
             verify(player, times(1)).sendMessage(anyString());
         }
@@ -299,13 +298,12 @@ class TradeCommandTest {
         void notBlocked(String code) throws Exception {
             YamlConfiguration catalogue = useCatalogue(code);
             when(server.getPlayerExact("Target")).thenReturn(target);
-            when(logService.isBlocked(playerUuid, targetUuid)).thenReturn(false);
+            when(logService.requestUnblock(player, targetUuid)).thenReturn(answered(TradeLogService.SettingsWrite.UNCHANGED));
 
             command.unblockPlayer(player, "Target");
 
             verify(player).sendMessage(rendered(catalogue, "not_blocked", "Target"));
             verify(player, times(1)).sendMessage(anyString());
-            verify(logService, never()).unblock(any(), any());
         }
 
         @Test
@@ -443,22 +441,22 @@ class TradeCommandTest {
         @Test
         @DisplayName("Should toggle trade on")
         void toggleOn() {
-            when(logService.toggle(player)).thenReturn(written(true));
+            when(logService.requestToggle(player)).thenReturn(written(true));
 
             command.toggle(player);
 
-            verify(logService).toggle(player);
+            verify(logService).requestToggle(player);
             verify(player).sendMessage(ChatColor.GREEN + "Trade enabled!");
         }
 
         @Test
         @DisplayName("Should toggle trade off")
         void toggleOff() {
-            when(logService.toggle(player)).thenReturn(written(false));
+            when(logService.requestToggle(player)).thenReturn(written(false));
 
             command.toggle(player);
 
-            verify(logService).toggle(player);
+            verify(logService).requestToggle(player);
             verify(player).sendMessage(ChatColor.YELLOW + "Trade disabled!");
         }
     }
@@ -470,13 +468,12 @@ class TradeCommandTest {
         @Test
         @DisplayName("Should block online player")
         void blockOnline() {
-            when(logService.isBlocked(playerUuid, targetUuid)).thenReturn(false);
             when(server.getPlayerExact("Target")).thenReturn(target);
-            when(logService.block(player, targetUuid)).thenReturn(TradeLogService.SettingsWrite.WRITTEN);
+            when(logService.requestBlock(player, targetUuid)).thenReturn(answered(TradeLogService.SettingsWrite.WRITTEN));
 
             command.blockPlayer(player, "Target");
 
-            verify(logService).block(player, targetUuid);
+            verify(logService).requestBlock(player, targetUuid);
             verify(player).sendMessage(ChatColor.GREEN + "Added Target to your trade blacklist!");
         }
 
@@ -488,7 +485,7 @@ class TradeCommandTest {
             command.blockPlayer(player, "Offline");
 
             verify(player).sendMessage(contains("is not online"));
-            verify(logService, never()).block(any(), any());
+            verify(logService, never()).requestBlock(any(), any());
         }
 
         @Test
@@ -500,19 +497,18 @@ class TradeCommandTest {
             command.blockPlayer(player, "Player1");
 
             verify(player).sendMessage(contains("cannot add yourself to the blacklist"));
-            verify(logService, never()).block(any(), any());
+            verify(logService, never()).requestBlock(any(), any());
         }
 
         @Test
         @DisplayName("Should fail for already blocked")
         void blockAlreadyBlocked() {
-            when(logService.isBlocked(playerUuid, targetUuid)).thenReturn(true);
+            when(logService.requestBlock(player, targetUuid)).thenReturn(answered(TradeLogService.SettingsWrite.UNCHANGED));
             when(server.getPlayerExact("Target")).thenReturn(target);
 
             command.blockPlayer(player, "Target");
 
             verify(player).sendMessage(ChatColor.RED + "Target is already in your blacklist!");
-            verify(logService, never()).block(any(), any());
         }
     }
 
@@ -523,13 +519,12 @@ class TradeCommandTest {
         @Test
         @DisplayName("Should unblock online player")
         void unblockOnline() {
-            when(logService.isBlocked(playerUuid, targetUuid)).thenReturn(true);
-            when(logService.unblock(player, targetUuid)).thenReturn(TradeLogService.SettingsWrite.WRITTEN);
+            when(logService.requestUnblock(player, targetUuid)).thenReturn(answered(TradeLogService.SettingsWrite.WRITTEN));
             when(server.getPlayerExact("Target")).thenReturn(target);
 
             command.unblockPlayer(player, "Target");
 
-            verify(logService).unblock(player, targetUuid);
+            verify(logService).requestUnblock(player, targetUuid);
             verify(player).sendMessage(ChatColor.GREEN + "Removed Target from your trade blacklist!");
         }
 
@@ -541,19 +536,18 @@ class TradeCommandTest {
             command.unblockPlayer(player, "Offline");
 
             verify(player).sendMessage(contains("is not online"));
-            verify(logService, never()).unblock(any(), any());
+            verify(logService, never()).requestUnblock(any(), any());
         }
 
         @Test
         @DisplayName("Should fail for not blocked")
         void unblockNotBlocked() {
-            when(logService.isBlocked(playerUuid, targetUuid)).thenReturn(false);
+            when(logService.requestUnblock(player, targetUuid)).thenReturn(answered(TradeLogService.SettingsWrite.UNCHANGED));
             when(server.getPlayerExact("Target")).thenReturn(target);
 
             command.unblockPlayer(player, "Target");
 
             verify(player).sendMessage(ChatColor.RED + "Target is not in your blacklist!");
-            verify(logService, never()).unblock(any(), any());
         }
     }
 
@@ -564,7 +558,7 @@ class TradeCommandTest {
         @Test
         @DisplayName("Should show help message")
         void showHelp() {
-            when(logService.isTradeEnabled(playerUuid)).thenReturn(true);
+            when(logService.currentSettings(playerUuid)).thenReturn(SettingsOf.trading(true));
 
             command.help(player);
 
@@ -574,7 +568,7 @@ class TradeCommandTest {
         @Test
         @DisplayName("Should show current trade status")
         void showTradeStatus() {
-            when(logService.isTradeEnabled(playerUuid)).thenReturn(false);
+            when(logService.currentSettings(playerUuid)).thenReturn(SettingsOf.trading(false));
 
             command.help(player);
 
@@ -584,7 +578,7 @@ class TradeCommandTest {
         @Test
         @DisplayName("Should show trade enabled status in green")
         void showTradeEnabledStatus() {
-            when(logService.isTradeEnabled(playerUuid)).thenReturn(true);
+            when(logService.currentSettings(playerUuid)).thenReturn(SettingsOf.trading(true));
 
             command.help(player);
 
@@ -594,7 +588,7 @@ class TradeCommandTest {
         @Test
         @DisplayName("Should show trade disabled status in red")
         void showTradeDisabledStatus() {
-            when(logService.isTradeEnabled(playerUuid)).thenReturn(false);
+            when(logService.currentSettings(playerUuid)).thenReturn(SettingsOf.trading(false));
 
             command.help(player);
 
@@ -604,7 +598,7 @@ class TradeCommandTest {
         @Test
         @DisplayName("Should show all available commands")
         void showAllCommands() {
-            when(logService.isTradeEnabled(playerUuid)).thenReturn(true);
+            when(logService.currentSettings(playerUuid)).thenReturn(SettingsOf.trading(true));
 
             command.help(player);
 
@@ -624,7 +618,7 @@ class TradeCommandTest {
         @Test
         @DisplayName("handleHelp should delegate to help for Player")
         void handleHelpForPlayer() {
-            when(logService.isTradeEnabled(playerUuid)).thenReturn(true);
+            when(logService.currentSettings(playerUuid)).thenReturn(SettingsOf.trading(true));
 
             command.handleHelp(player);
 

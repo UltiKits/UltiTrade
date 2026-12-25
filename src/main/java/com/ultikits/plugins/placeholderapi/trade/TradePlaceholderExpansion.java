@@ -58,15 +58,27 @@ public class TradePlaceholderExpansion extends PlaceholderExpansion {
         return true; // This expansion will not be cleared on PlaceholderAPI reload
     }
     
+    /**
+     * The value of one placeholder. Never waits for the database (UltiKits/UltiTrade#154): a placeholder that shows
+     * stored settings is empty until they have been read in the background, because any other value could be wrong.
+     */
     @Override
     public @Nullable String onRequest(OfflinePlayer player, @NotNull String params) {
         if (player == null) {
             return "";
         }
-        
-        // Get player stats
+
         PlayerTradeSettings stats = logService.getPlayerStats(player.getUniqueId());
-        
+        if (stats != null) {
+            return value(player, params, stats);
+        }
+        return switch (params.toLowerCase()) {
+            case "is_trading", "in_trade" -> value(player, params, new PlayerTradeSettings());
+            default -> value(player, params, new PlayerTradeSettings()) == null ? null : "";
+        };
+    }
+
+    private @Nullable String value(OfflinePlayer player, String params, PlayerTradeSettings stats) {
         switch (params.toLowerCase()) {
             // Total number of completed trades
             case "total_trades":

@@ -34,9 +34,9 @@ import static org.mockito.Mockito.doReturn;
  *
  * <ul>
  *   <li>A lock per player: no player waits for another player's write.</li>
- *   <li>The main thread waits about 50 ms for the player's lock: a command that cannot get it answers BUSY (nothing
- *       written), a join that cannot get it reads and caches nothing, an uncached read reads without caching. Background writes wait as long as
- *       needed, never on the main thread.</li>
+ *   <li>The main thread waits about 50 ms for the player's lock: a change that cannot get it answers BUSY (nothing
+ *       written), a read that cannot get it caches nothing. Only a module without a scheduler does either there.
+ *       Background work waits as long as needed.</li>
  *   <li>Lock entries do not outlive their use: when nothing holds or waits for a player's lock, it is gone.</li>
  * </ul>
  * Each test holds a player's lock from a background statistics write paused inside its write (at most 3 s), and
@@ -83,7 +83,7 @@ class TradeSettingsWriteOrderTest {
     }
 
     private static Map<UUID, PlayerTradeSettings> cacheOf(TradeLogService service) throws Exception {
-        return UltiTradeTestHelper.getField(service, "settingsCache");
+        return SettingsCacheProbe.rows(service);
     }
 
     /** A player whose UUID fell into the same of the 64 shared stripes as {@code other}'s, before per-player locks. */
@@ -196,7 +196,8 @@ class TradeSettingsWriteOrderTest {
 
         assertThat(elapsedMillis).as("the join waited about one tick").isLessThan(1000);
         assertThat(cachedDuringWrite).as("the timed-out join did not cache").isFalse();
-        assertThat(serverA.getSettings(xId).getTotalTrades()).as("a later read sees the write").isEqualTo(1);
+        assertThat(serverA.currentSettings(xId)).as("a later use reads the settings").isNotNull();
+        assertThat(serverA.getSettings(xId).getTotalTrades()).as("and sees the write").isEqualTo(1);
         assertThat(cacheOf(serverA).get(xId).getTotalTrades()).as("and caches the stored row").isEqualTo(1);
     }
 

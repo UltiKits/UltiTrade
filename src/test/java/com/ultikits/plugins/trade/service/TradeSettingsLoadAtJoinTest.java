@@ -4,7 +4,6 @@ import com.ultikits.plugins.trade.UltiTradeTestHelper;
 import com.ultikits.plugins.trade.entity.PlayerTradeSettings;
 import com.ultikits.plugins.trade.i18n.CatalogueText;
 import com.ultikits.plugins.trade.testsupport.SharedSqliteDatabase;
-import com.ultikits.plugins.trade.util.SettingsWaitBudget;
 import com.ultikits.ultitools.interfaces.DataOperator;
 import com.ultikits.ultitools.scheduling.Scheduler;
 import com.ultikits.ultitools.scheduling.TaskContext;
@@ -16,10 +15,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 
-import java.lang.reflect.Field;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -129,7 +125,7 @@ class TradeSettingsLoadAtJoinTest {
     }
 
     private Map<UUID, PlayerTradeSettings> cache() throws Exception {
-        return UltiTradeTestHelper.getField(service, "settingsCache");
+        return SettingsCacheProbe.rows(service);
     }
 
     @Test
@@ -141,28 +137,16 @@ class TradeSettingsLoadAtJoinTest {
         assertThat(cache().get(playerUuid).isTradeEnabled()).isFalse();
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void aUseThatWaitedForTheLoadTakesItsResult(boolean orCreate) throws Exception {
+    @Test
+    void aUseDuringTheLoadDoesNotWaitForIt() throws Exception {
         joinWhileSilent();
-        Field deadline = SettingsWaitBudget.class.getDeclaredField("DEADLINE");
-        deadline.setAccessible(true);
-        @SuppressWarnings("unchecked")
-        var budget = (ThreadLocal<Long>) deadline.get(null);
-        budget.set(System.nanoTime() + TimeUnit.SECONDS.toNanos(20)); // instead of 50 ms, for a slow test host
-        try {
-            Thread answering = Thread.ofVirtual().start(() -> {
-                while (serverThread.getState() != Thread.State.TIMED_WAITING) {
-                    Thread.onSpinWait();
-                }
-                silent.countDown();
-            });
-            assertThat(orCreate ? service.getOrCreateSettings(playerUuid, "Visitor") : service.getSettings(playerUuid))
-                    .isSameAs(cache().get(playerUuid)).isNotNull();
-            assertThat(answering.join(Duration.ofSeconds(10))).isTrue();
-        } finally {
-            budget.remove();
-        }
+        assertThat(service.currentSettings(playerUuid)).isNull();
+        assertThat(service.getSettings(playerUuid)).isNull();
+        assertThat(service.getPlayerStats(playerUuid)).isNull();
+
+        answer();
+        assertThat(service.currentSettings(playerUuid)).isNotNull();
+        assertThat(service.isTradeEnabled(playerUuid)).isFalse();
         assertThat(readsOnTheServerThread).hasValue(0);
     }
 
@@ -226,6 +210,8 @@ class TradeSettingsLoadAtJoinTest {
         assertThat(cache()).isEmpty();
 
         refused = null;
+        assertThat(service.currentSettings(playerUuid)).isNull();
+        answer();
         assertThat(service.isTradeEnabled(playerUuid)).isFalse();
     }
 

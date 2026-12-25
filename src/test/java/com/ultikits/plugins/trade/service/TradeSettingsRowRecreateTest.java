@@ -62,7 +62,6 @@ class TradeSettingsRowRecreateTest {
         // The player is online on the server making the change, as on a live server: since UltiKits/UltiTrade#54
         // (decision 2026-10-06 00:04) only a player online here is cached, and the cached settings are the
         // "current settings" a deleted row is re-created with (decision 2026-10-04).
-        org.mockito.Mockito.doReturn(player).when(org.bukkit.Bukkit.getServer()).getPlayer(playerUuid);
     }
 
     @AfterEach
@@ -77,6 +76,7 @@ class TradeSettingsRowRecreateTest {
         com.ultikits.plugins.trade.i18n.CatalogueText.install(service, "zh");
         UltiTradeTestHelper.setField(service, "config", UltiTradeTestHelper.createDefaultConfig());
         UltiTradeTestHelper.setField(service, "settingsOperator", database.openAs(PlayerTradeSettings.class));
+        service.playerJoined(player);
         return service;
     }
 
@@ -149,8 +149,8 @@ class TradeSettingsRowRecreateTest {
     @DisplayName("Two servers that both cached the row and both change it after it was deleted leave one row, not two")
     void twoServersRecreatingLeaveOneRow() throws Exception {
         TradeLogService serverA = server();
-        TradeLogService serverB = server();
         serverA.toggleTrade(player); // off; A caches the row
+        TradeLogService serverB = server();
         assertThat(serverB.getSettings(playerUuid)).as("B caches the same row").isNotNull();
         deleteThePlayersRow();
         UUID blockedByA = UUID.randomUUID();

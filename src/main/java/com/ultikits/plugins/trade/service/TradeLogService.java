@@ -7,7 +7,6 @@ import com.ultikits.plugins.trade.config.TradeConfig;
 import com.ultikits.plugins.trade.entity.PlayerTradeSettings;
 import com.ultikits.plugins.trade.entity.TradeLogData;
 import com.ultikits.plugins.trade.entity.TradeSession;
-import com.ultikits.plugins.trade.util.SettingsWaitBudget;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.annotations.Autowired;
 import com.ultikits.ultitools.annotations.Service;
@@ -24,11 +23,15 @@ import org.bukkit.inventory.ItemStack;
 
 import java.time.Duration;
 import java.util.*;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.LongSupplier;
+import java.util.function.Supplier;
 
 /**
  * Service for managing trade logs and player settings.
@@ -45,14 +48,54 @@ public class TradeLogService {
     @Autowired
     private TradeConfig config;
     
-    // Player settings cache
-    private final Map<UUID, PlayerTradeSettings> settingsCache = new ConcurrentHashMap<>();
-    /** The current join of each player whose settings are, or have been, loaded; a new object for every join. */
-    private final Map<UUID, Object> joins = new ConcurrentHashMap<>();
+    /** Stands for "read, and there is no stored row" ({@link Known#row}); never written to or handed out. */
+    private static final PlayerTradeSettings NO_ROW = new PlayerTradeSettings();
+
+    /** How long after a failed read a placeholder may start the next one. */
+    static final Duration READ_RETRY = Duration.ofSeconds(10);
+    /** How old the settings shown for a player who is not on this server may get before they are read again. */
+    static final Duration AWAY_REFRESH = Duration.ofSeconds(30);
+    /** How long the settings of such a player are kept after they were last asked for. */
+    private static final Duration AWAY_KEPT = Duration.ofMinutes(5);
 
     /**
-     * Per-player write order on this server. Every settings write -- a command's change on the main thread, the
-     * post-trade statistics off it, a rename at join -- and every fill of the cache from a read holds the player's
+     * What this server knows of one player's stored settings: a new object for each join, and one for a player asked
+     * about while they are not here. A read or write that ends after the player left fills an object nobody uses.
+     */
+    private static final class Known {
+        /** The name the player joined under; {@code null} for a player who is not on this server. */
+        final String joinedAs;
+        /** The stored row, {@link #NO_ROW}, or {@code null} while it has not been read or a failed write left it unknown. */
+        volatile PlayerTradeSettings row;
+        volatile long askedAt;
+        // Guarded by this object.
+        boolean reading;
+        long nextRead;
+        boolean failureLogged;
+
+        Known(String joinedAs, long now) {
+            this.joinedAs = joinedAs;
+            this.askedAt = now;
+            this.nextRead = now;
+        }
+    }
+
+    /** The players on this server. An entry lives from the join to the quit. */
+    private final Map<UUID, Known> here = new ConcurrentHashMap<>();
+    /** Players asked about while they are not on this server. */
+    private final Map<UUID, Known> away = new ConcurrentHashMap<>();
+
+    /** Reads and changes run here, off the server thread, in the order asked for (UltiKits/UltiTrade#154). */
+    private final SettingsQueue queue = new SettingsQueue(this::logBrokenWork);
+    /** Answers to finished changes, given on the server thread. */
+    private final Queue<Runnable> answers = new ConcurrentLinkedQueue<>();
+    /** How long a stop waits for unfinished changes. A test shortens it. */
+    private Duration stopLimit = Duration.ofSeconds(5);
+    private LongSupplier nanoTime = System::nanoTime;
+
+    /**
+     * Per-player write order on this server. Every settings write -- a command's change, the
+     * post-trade statistics, a rename at join -- and every fill of the cache from a read holds the player's
      * lock, together with publishing its result to the cache, so the cache follows the order of this server's writes
      * for that player (comparing a background write's read values with the cached entry let two overlapping writes
      * publish out of order, Codex run 2 on PR #66). One lock per player: no player waits for another player's write
@@ -68,11 +111,11 @@ public class TradeLogService {
     private final Map<UUID, PlayerLock> writeLocks = new ConcurrentHashMap<>();
 
     /**
-     * Main-thread lock allowance, about one tick (maintainer decision 2026-10-06, top-up T2).
-     * A block/unblock command or trade request shares it across all its settings-lock attempts (#68).
-     * Standalone calls keep this allowance per acquisition; background threads wait as long as needed.
+     * Main-thread lock allowance, about one tick (maintainer decision 2026-10-06, top-up T2). Only the statistics of
+     * a trade that ends while the module is being unloaded are still written there; background threads wait as long
+     * as needed.
      */
-    static final long MAIN_THREAD_WAIT_MILLIS = SettingsWaitBudget.WAIT_MILLIS;
+    static final long MAIN_THREAD_WAIT_MILLIS = 50;
 
     /** A player's lock and the number of threads holding or waiting for it (changed only inside {@code compute}). */
     private static final class PlayerLock {
@@ -82,8 +125,7 @@ public class TradeLogService {
 
     /**
      * Take {@code playerUuid}'s lock: on the main thread for at most {@link #MAIN_THREAD_WAIT_MILLIS} (re-entrant: a
-     * thread already holding it gets it at once), using only the current operation's remaining allowance
-     * when one exists; elsewhere for as long as needed. Returns the entry to pass to
+     * thread already holding it gets it at once); elsewhere for as long as needed. Returns the entry to pass to
      * {@link #release}, or {@code null} when the main thread could not get the lock in time (nothing is held then).
      */
     private PlayerLock acquire(UUID playerUuid) {
@@ -95,7 +137,7 @@ public class TradeLogService {
         boolean held;
         if (Bukkit.isPrimaryThread()) {
             try {
-                held = entry.lock.tryLock(SettingsWaitBudget.remainingNanos(), TimeUnit.NANOSECONDS);
+                held = entry.lock.tryLock(MAIN_THREAD_WAIT_MILLIS, TimeUnit.MILLISECONDS);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 held = false;
@@ -153,6 +195,9 @@ public class TradeLogService {
         if (config.isEnableTradeLog()) {
             cleanupTask = scheduleCleanupTask(config.getCleanupIntervalHours(), Duration.ofSeconds(1));
         }
+
+        // Players who joined before this module was loaded.
+        Bukkit.getOnlinePlayers().forEach(this::playerJoined);
     }
 
     /**
@@ -192,14 +237,19 @@ public class TradeLogService {
      * Cached settings are discarded, never written: every change was written when it was made, and a
      * cached copy written back here would revert whatever another server sharing the database changed
      * since this server read it (UltiKits/UltiTrade#54; maintainer decision of 2026-10-06).
+     * <p>
+     * Changes that are still being written get up to {@link #stopLimit}, because the store closes after this. The
+     * console names the player of each one given up, and the player is told that it may not have been saved.
      */
     public void shutdown() {
         if (cleanupTask != null) {
             cleanupTask.cancel();
             cleanupTask = null;
         }
-        joins.clear(); // first, so that a load that is still running adds nothing afterwards
-        settingsCache.clear();
+        queue.close(stopLimit).forEach(Runnable::run);
+        giveAnswers();
+        here.clear();
+        away.clear();
     }
     
     /**
@@ -389,75 +439,89 @@ public class TradeLogService {
     /*
      * The settings cache (UltiKits/UltiTrade#54; maintainer decision of 2026-10-06 00:04).
      *
-     * settingsCache is a READ cache scoped to a player's time on this server: an entry is added when the
-     * player joins (playerJoined) or on the first read while they are online here (cacheIfOnline), holds
-     * the row as written after each change (rememberWritten), and is dropped when they quit
-     * (playerQuit) and at shutdown. Nothing is ever written from it: every change re-reads the stored row
-     * and writes conditionally, so a copy held here can never revert what another server sharing the
-     * database changed.
+     * `here` is a READ cache scoped to a player's time on this server: an entry is added when the player joins,
+     * filled by a background read, holds the row as written after each change, and is dropped when they quit and at
+     * shutdown. That a player has no stored row is kept in the same way (UltiKits/UltiTrade#155). Nothing is ever
+     * written from it: every change re-reads the stored row and writes conditionally, so a copy held here can never
+     * revert what another server sharing the database changed. `away` holds what a placeholder showed for a player
+     * who is not on this server; it is read again after AWAY_REFRESH.
+     *
+     * No method that the server thread calls waits for the database (UltiKits/UltiTrade#154). While the settings are
+     * not known, currentSettings answers null and the caller has to say so instead of assuming the defaults.
      */
 
     /**
      * Load a joining player's stored settings into the cache, off the server thread: a database that does not
-     * answer must not hold the server (UltiKits/UltiTrade#147). A read of the settings that comes earlier goes to
-     * the database itself, and so does the first one after a load that failed. A player with no stored row is not
-     * cached (their first change creates the row). When the stored name differs from the player's
-     * current name, the name is written through {@link #change}, so nothing else in the row is touched.
+     * answer must not hold the server (UltiKits/UltiTrade#147). A load that failed is tried again when the settings
+     * are next needed. When the stored name differs from the player's current name, the name is written through
+     * {@link #change}, so nothing else in the row is touched.
      *
      * @param player the player who joined this server
      */
     public void playerJoined(Player player) {
         UUID playerUuid = player.getUniqueId();
-        String playerName = player.getName();
-        Object join = new Object();
-        joins.put(playerUuid, join);
-        Runnable load = () -> {
-            try {
-                loadSettings(playerUuid, playerName, join);
-            } catch (RuntimeException e) {
-                plugin.getLogger().warn(e, tradeText.log("log_settings_load_failed", arg("player", playerName)));
+        Known known = new Known(player.getName(), nanoTime.getAsLong());
+        here.put(playerUuid, known);
+        away.remove(playerUuid);
+        startRead(playerUuid, known, true);
+    }
+
+    /**
+     * Read {@code known} in the background, after the player's changes asked for earlier, unless that is already under
+     * way. A placeholder may ask many times a second, so its reads keep a distance; a player who waits does not.
+     */
+    private void startRead(UUID playerUuid, Known known, boolean atOnce) {
+        synchronized (known) {
+            if (known.reading || !atOnce && nanoTime.getAsLong() - known.nextRead < 0) {
+                return;
             }
-        };
-        if (scheduler == null) {
-            load.run();
-            return;
+            known.reading = true;
         }
-        try {
-            scheduler.async().run(load);
-        } catch (RejectedExecutionException stopped) {
-            // The module is being unloaded: nobody needs the settings any more.
+        if (!queue.add(scheduler, playerUuid, () -> read(playerUuid, known), null)) {
+            readEnded(known, READ_RETRY);
         }
     }
 
-    private void loadSettings(UUID playerUuid, String playerName, Object join) {
+    private void read(UUID playerUuid, Known known) {
+        Duration next = READ_RETRY;
+        try {
+            readInOrder(playerUuid, known);
+            next = AWAY_REFRESH;
+        } catch (RuntimeException e) {
+            if (!known.failureLogged) { // once for each join: a placeholder repeats the read for as long as it fails
+                known.failureLogged = true;
+                plugin.getLogger().warn(e, tradeText.log("log_settings_load_failed",
+                        arg("player", known.joinedAs == null ? playerUuid.toString() : known.joinedAs)));
+            }
+        } finally {
+            readEnded(known, next);
+        }
+    }
+
+    private void readEnded(Known known, Duration next) {
+        synchronized (known) {
+            known.reading = false;
+            known.nextRead = nanoTime.getAsLong() + next.toNanos();
+        }
+    }
+
+    private void readInOrder(UUID playerUuid, Known known) {
         PlayerLock held = acquire(playerUuid);
         if (held == null) {
-            // Main thread only: a write of this player is in progress beyond its wait. Skip the cache: a read published
-            // now could be older than that write; the player's first read once it is done caches the stored row.
-            return;
+            return; // main thread only: a write of this player is in progress beyond its wait
         }
         try {
-            if (joins.get(playerUuid) != join) {
-                return; // the player left while this load waited
+            if (known.joinedAs != null && here.get(playerUuid) != known) {
+                return; // the player left while this read waited
             }
             PlayerTradeSettings row = readStoredRow(playerUuid);
-            if (row == null) {
-                return;
-            }
-            if (!playerName.equals(row.getPlayerName())) {
-                ChangeResult renamed = change(playerUuid, playerName, unchanged -> false);
+            if (row != null && known.joinedAs != null && !known.joinedAs.equals(row.getPlayerName())) {
+                ChangeResult renamed = change(playerUuid, known.joinedAs, unchanged -> false);
                 if (renamed.row != null) {
                     row = renamed.row;
                 }
             }
-            PlayerTradeSettings loaded = row;
-            // One step with the removal in playerQuit, so that no entry is added after the player left.
-            joins.computeIfPresent(playerUuid, (uuid, current) -> {
-                if (current == join) {
-                    settingsCache.put(uuid, loaded);
-                }
-                return current;
-            });
+            known.row = row == null ? NO_ROW : row;
         } finally {
             release(playerUuid, held);
         }
@@ -465,56 +529,109 @@ public class TradeLogService {
 
     /**
      * Drop a player who left this server from the cache. Nothing is written: every change was written
-     * when it was made, and the copy held here may be older than what another server has stored since.
+     * when it was made or is still in the queue, and the copy held here may be older than what another server has
+     * stored since.
      *
      * @param playerUuid the player who quit
      */
     public void playerQuit(UUID playerUuid) {
-        joins.remove(playerUuid); // first: a load that is still running then adds nothing
-        settingsCache.remove(playerUuid);
+        here.remove(playerUuid);
     }
 
-    /**
-     * Cache {@code row} for {@code playerUuid} if that player is online on this server and not cached
-     * yet (a player who joined before this module was loaded), on the main thread only. A player who is not online here -- an
-     * offline player's placeholder, for example -- is never cached, so no entry outlives a player's
-     * time on this server.
-     */
-    private void cacheIfOnline(UUID playerUuid, PlayerTradeSettings row) {
-        // Main thread only, as rememberWritten: a read off it (a placeholder evaluated as the player quits) could add the
-        // entry after the quit handler dropped it (gate-1 F4 of PR #66).
-        if (row != null && Bukkit.isPrimaryThread() && Bukkit.getPlayer(playerUuid) != null) {
-            settingsCache.putIfAbsent(playerUuid, row);
+    /** The settings as this server knows them: a row, {@link #NO_ROW}, or {@code null}, which starts a read. */
+    private PlayerTradeSettings known(UUID playerUuid, boolean atOnce) {
+        Known known = here.get(playerUuid);
+        if (known == null) {
+            known = away(playerUuid);
         }
+        PlayerTradeSettings row = known.row;
+        if (row == null || known.joinedAs == null) {
+            startRead(playerUuid, known, atOnce && row == null);
+            row = known.row;
+        }
+        return row;
     }
 
-    /**
-     * After a write, the cache holds the row as written: an existing entry is replaced, and on the main
-     * thread an entry is added for a player online here (their first row was created after they joined,
-     * so the next change can re-create it with these settings if it is deleted, UltiKits/UltiTrade#57).
-     * Off the main thread -- the post-trade statistics -- an entry is only replaced, never added, so a
-     * write finishing after the player quit cannot bring their entry back.
-     */
+    private Known away(UUID playerUuid) {
+        long now = nanoTime.getAsLong();
+        Known known = away.get(playerUuid);
+        if (known == null) {
+            away.values().removeIf(old -> now - old.askedAt > AWAY_KEPT.toNanos());
+            known = away.computeIfAbsent(playerUuid, uuid -> new Known(null, now));
+        }
+        known.askedAt = now;
+        return known;
+    }
+
+    /** After a write, the cache holds the row as written. Called holding the player's lock, so the last publication is the last write. */
     private void rememberWritten(UUID playerUuid, PlayerTradeSettings row) {
-        // Called holding the player's lock (change), so the last publication is the last write.
-        if (Bukkit.isPrimaryThread() && Bukkit.getPlayer(playerUuid) != null) {
-            settingsCache.put(playerUuid, row);
-        } else {
-            settingsCache.computeIfPresent(playerUuid, (uuid, cached) -> row);
+        Known known = here.get(playerUuid);
+        if (known == null) {
+            known = away.get(playerUuid);
         }
+        if (known != null) {
+            known.row = row;
+        }
+    }
+
+    /**
+     * After a change that did not go through, what is held may differ from what is stored: a write that timed out may
+     * still be stored, and a contended row was changed by another server. Read it again; after a failure the held
+     * settings are not used until then. Called holding the player's lock.
+     */
+    private void readAgain(UUID playerUuid, SettingsWrite write) {
+        Known known = here.get(playerUuid);
+        if (known == null) {
+            away.remove(playerUuid);
+            return;
+        }
+        if (write == SettingsWrite.FAILED) {
+            known.row = null;
+        }
+        startRead(playerUuid, known, true);
+    }
+
+    /** The row held for a player on this server, or {@code null}. */
+    private PlayerTradeSettings heldRow(UUID playerUuid) {
+        Known known = here.get(playerUuid);
+        PlayerTradeSettings row = known == null ? null : known.row;
+        return row == NO_ROW ? null : row;
+    }
+
+    private void logBrokenWork(Throwable failure) {
+        plugin.getLogger().error(failure, tradeText.log("log_settings_work_broken"));
+    }
+
+    /**
+     * The player's settings as this server knows them now, for a decision or an answer to a player. Never waits for
+     * the database. A background write that fails can make settings unknown at any moment, so take them once and
+     * decide everything on that; do not decide anything while they are unknown.
+     *
+     * @param playerUuid Player UUID
+     * @return the settings, with the default values for a player without stored settings; null when they are not
+     *         known yet, which starts a read, so that they are soon; read-only
+     */
+    public PlayerTradeSettings currentSettings(UUID playerUuid) {
+        return orDefaults(playerUuid, known(playerUuid, true));
+    }
+
+    private static PlayerTradeSettings orDefaults(UUID playerUuid, PlayerTradeSettings known) {
+        return known == NO_ROW ? new PlayerTradeSettings(playerUuid, null) : known;
     }
 
     /**
      * Get or create player settings: the cached settings of a player online here, otherwise the stored
      * row, created (with the defaults) when there is none. A stored name that differs from
      * {@code playerName} is updated through {@link #change}.
+     * <p>
+     * This waits for the database. Do not call it on the server thread; this module does not use it.
      *
      * @param playerUuid Player UUID
      * @param playerName Player name
      * @return the player's settings; read-only -- a change goes through this service's change methods
      */
     public PlayerTradeSettings getOrCreateSettings(UUID playerUuid, String playerName) {
-        PlayerTradeSettings cached = settingsCache.get(playerUuid);
+        PlayerTradeSettings cached = heldRow(playerUuid);
         if (cached != null) {
             return cached;
         }
@@ -525,7 +642,7 @@ public class TradeLogService {
             return stored != null ? stored : createSettings(playerUuid, playerName);
         }
         try {
-            cached = settingsCache.get(playerUuid);
+            cached = heldRow(playerUuid);
             if (cached != null) {
                 return cached; // loaded or written while this thread waited for the lock
             }
@@ -538,7 +655,7 @@ public class TradeLogService {
                     settings = renamed.row;
                 }
             }
-            cacheIfOnline(playerUuid, settings);
+            rememberWritten(playerUuid, settings);
             return settings;
         } finally {
             release(playerUuid, held);
@@ -546,37 +663,15 @@ public class TradeLogService {
     }
 
     /**
-     * Get player settings (may return null if not found): the cached settings of a player online here,
-     * otherwise the stored row.
+     * Get player settings, as this server knows them. Never waits for the database: settings that are not known yet
+     * are read in the background ({@link #currentSettings} tells the two apart).
      *
      * @param playerUuid Player UUID
-     * @return PlayerTradeSettings or null; read-only
+     * @return PlayerTradeSettings, or null when the player has no stored settings or they are not known yet; read-only
      */
     public PlayerTradeSettings getSettings(UUID playerUuid) {
-        PlayerTradeSettings cached = settingsCache.get(playerUuid);
-        if (cached != null) {
-            return cached;
-        }
-        if (!Bukkit.isPrimaryThread()) {
-            return readStoredRow(playerUuid); // never cached off the main thread (cacheIfOnline): no ordering needed
-        }
-        PlayerLock held = acquire(playerUuid);
-        if (held == null) {
-            // A write of this player is in progress beyond the main thread's wait: read without caching. Only a
-            // publication can put the cache out of write order; a read that publishes nothing cannot.
-            return readStoredRow(playerUuid);
-        }
-        try {
-            cached = settingsCache.get(playerUuid);
-            if (cached != null) {
-                return cached; // loaded or written while this thread waited for the lock
-            }
-            PlayerTradeSettings settings = readStoredRow(playerUuid);
-            cacheIfOnline(playerUuid, settings);
-            return settings;
-        } finally {
-            release(playerUuid, held);
-        }
+        PlayerTradeSettings known = known(playerUuid, false);
+        return known == NO_ROW ? null : known;
     }
 
     private PlayerTradeSettings selectCanonicalSettings(List<PlayerTradeSettings> existing) {
@@ -625,7 +720,7 @@ public class TradeLogService {
     }
 
     /**
-     * Check if player has trade enabled.
+     * Check if player has trade enabled; {@code true} while that is not known ({@link #currentSettings}).
      *
      * @param playerUuid Player UUID
      * @return true if trade is enabled
@@ -651,7 +746,7 @@ public class TradeLogService {
      * Flip {@code player}'s trading on or off, through {@link #change}: the stored state is read again
      * and flipped, written only if the row still holds what was read. The state flipped is the stored
      * one, so a toggle another server made in the meantime is not reverted -- both toggles count
-     * (UltiKits/UltiTrade#54).
+     * (UltiKits/UltiTrade#54). This waits for the database; the server thread uses {@link #requestToggle}.
      *
      * @param player the player toggling
      * @return what happened, and the settings as now stored ({@code null} unless written)
@@ -665,7 +760,7 @@ public class TradeLogService {
     }
     
     /**
-     * Check if target is blocked by player.
+     * Check if target is blocked by player; {@code false} while that is not known ({@link #currentSettings}).
      *
      * @param playerUuid Player UUID
      * @param targetUuid Target UUID
@@ -690,6 +785,7 @@ public class TradeLogService {
     /**
      * Add {@code targetUuid} to {@code player}'s blocklist, through {@link #change}: the stored row is
      * read again and only the block is added to it, so a setting another server changed is kept.
+     * This waits for the database; the server thread uses {@link #requestBlock}.
      *
      * @param player     the player doing the blocking
      * @param targetUuid the player to block
@@ -700,6 +796,88 @@ public class TradeLogService {
     public SettingsWrite block(Player player, UUID targetUuid) {
         String target = targetUuid.toString();
         return change(player.getUniqueId(), player.getName(), row -> row.blockPlayer(target)).write;
+    }
+
+    // ==================== Changes asked for on the server thread (UltiKits/UltiTrade#154) ====================
+
+    /**
+     * {@link #toggle} in the background, after every change this player asked for earlier.
+     *
+     * @param player the player toggling
+     * @return completed on the server thread once the change is stored or given up, also when the player has left.
+     *         {@link SettingsWrite#BUSY} at once, with nothing changed, when too many of the player's changes are
+     *         unfinished
+     */
+    public CompletableFuture<SettingsChangeResult> requestToggle(Player player) {
+        return request(player, () -> toggle(player));
+    }
+
+    /**
+     * {@link #block} in the background, as {@link #requestToggle}.
+     *
+     * @param player     the player doing the blocking
+     * @param targetUuid the player to block
+     * @return as {@link #requestToggle}, without the settings
+     */
+    public CompletableFuture<SettingsChangeResult> requestBlock(Player player, UUID targetUuid) {
+        return request(player, () -> new SettingsChangeResult(block(player, targetUuid), null));
+    }
+
+    /**
+     * {@link #unblock} in the background, as {@link #requestToggle}.
+     *
+     * @param player     the player doing the unblocking
+     * @param targetUuid the player to unblock
+     * @return as {@link #requestToggle}, without the settings
+     */
+    public CompletableFuture<SettingsChangeResult> requestUnblock(Player player, UUID targetUuid) {
+        return request(player, () -> new SettingsChangeResult(unblock(player, targetUuid), null));
+    }
+
+    private CompletableFuture<SettingsChangeResult> request(Player player, Supplier<SettingsChangeResult> change) {
+        UUID playerUuid = player.getUniqueId();
+        String playerName = player.getName();
+        var answer = new CompletableFuture<SettingsChangeResult>();
+        if (queue.full(playerUuid)) {
+            answer.complete(new SettingsChangeResult(SettingsWrite.BUSY, null));
+            return answer;
+        }
+        var failed = new SettingsChangeResult(SettingsWrite.FAILED, null);
+        Runnable abandoned = () -> {
+            plugin.getLogger().warn(tradeText.log("log_settings_unfinished", arg("player", playerName)));
+            answer.complete(failed);
+        };
+        Runnable task = () -> {
+            SettingsChangeResult result = failed;
+            try {
+                result = change.get();
+            } finally {
+                answer(answer, result);
+            }
+        };
+        if (!queue.add(scheduler, playerUuid, task, abandoned)) {
+            abandoned.run();
+        }
+        return answer;
+    }
+
+    private void answer(CompletableFuture<SettingsChangeResult> answer, SettingsChangeResult result) {
+        answers.add(() -> answer.complete(result));
+        if (scheduler == null) {
+            giveAnswers();
+            return;
+        }
+        try {
+            scheduler.global().run(this::giveAnswers);
+        } catch (RuntimeException stopping) {
+            // The module is being unloaded: shutdown gives the answer.
+        }
+    }
+
+    private void giveAnswers() {
+        for (Runnable answer = answers.poll(); answer != null; answer = answers.poll()) {
+            answer.run();
+        }
     }
 
     // ==================== Conditional settings writes (UltiKits/UltiTrade#54) ====================
@@ -794,7 +972,7 @@ public class TradeLogService {
         PlayerLock held = acquire(playerUuid);
         if (held == null) {
             // Main thread only: another write of this player did not finish within about one tick. Nothing is read or
-            // written; the command answers settings_busy, as for a contended row (maintainer decision 2026-10-06).
+            // written (maintainer decision 2026-10-06).
             return new ChangeResult(SettingsWrite.BUSY, null);
         }
         try {
@@ -832,6 +1010,7 @@ public class TradeLogService {
                     if (plugin != null) {
                         plugin.getLogger().warn(failureLine + ": " + tradeText.log("log_settings_write_contended"));
                     }
+                    readAgain(playerUuid, SettingsWrite.BUSY);
                     return new ChangeResult(SettingsWrite.BUSY, null);
                 }
             }
@@ -839,6 +1018,7 @@ public class TradeLogService {
             if (plugin != null) {
                 plugin.getLogger().warn(e, failureLine);
             }
+            readAgain(playerUuid, SettingsWrite.FAILED);
             return new ChangeResult(SettingsWrite.FAILED, null);
         }
     }
@@ -863,7 +1043,10 @@ public class TradeLogService {
         if (!changed && !renamed) {
             return new ChangeResult(SettingsWrite.UNCHANGED, row);
         }
-        return settingsOperator.updateIf(row, asRead) ? new ChangeResult(SettingsWrite.WRITTEN, row) : null;
+        if (!settingsOperator.updateIf(row, asRead)) {
+            return null;
+        }
+        return new ChangeResult(changed ? SettingsWrite.WRITTEN : SettingsWrite.UNCHANGED, row);
     }
 
     /**
@@ -880,7 +1063,7 @@ public class TradeLogService {
      * (nothing is inserted); otherwise {@code null}.
      */
     private ChangeResult createWith(UUID playerUuid, String playerName, SettingsChange change) {
-        PlayerTradeSettings held = settingsCache.get(playerUuid);
+        PlayerTradeSettings held = heldRow(playerUuid);
         PlayerTradeSettings base = held != null ? copyOf(held) : new PlayerTradeSettings(playerUuid, playerName);
         base.setId(playerUuid.toString());
         if (playerName != null) {
@@ -958,7 +1141,7 @@ public class TradeLogService {
     /**
      * Remove {@code targetUuid} from {@code player}'s blocklist, through {@link #change}: the stored list
      * is read again and only that player removed, so a block another server added is kept
-     * (UltiKits/UltiTrade#54).
+     * (UltiKits/UltiTrade#54). This waits for the database; the server thread uses {@link #requestUnblock}.
      *
      * @param player     the player doing the unblocking
      * @param targetUuid the player to unblock
@@ -972,18 +1155,15 @@ public class TradeLogService {
     }
     
     /**
-     * Get player statistics.
+     * Get player statistics, as this server knows them. Never waits for the database: statistics that are not known
+     * yet are read in the background, after a failure only every {@link #READ_RETRY}, because placeholders ask often.
      *
      * @param playerUuid Player UUID
-     * @return PlayerTradeSettings with statistics (may be default values if not found)
+     * @return PlayerTradeSettings with statistics, with the default values for a player without stored settings;
+     *         null when they are not known yet
      */
     public PlayerTradeSettings getPlayerStats(UUID playerUuid) {
-        PlayerTradeSettings settings = getSettings(playerUuid);
-        if (settings == null) {
-            settings = new PlayerTradeSettings();
-            settings.setPlayerUuid(playerUuid.toString());
-        }
-        return settings;
+        return orDefaults(playerUuid, known(playerUuid, false));
     }
     
     /**

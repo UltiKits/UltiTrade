@@ -4,13 +4,13 @@ import static com.ultikits.plugins.trade.text.TradeText.arg;
 
 import com.ultikits.plugins.trade.config.TradeConfig;
 import com.ultikits.plugins.trade.entity.PendingStakeReturn;
+import com.ultikits.plugins.trade.entity.PlayerTradeSettings;
 import com.ultikits.plugins.trade.entity.TradeRequest;
 import com.ultikits.plugins.trade.entity.TradeSession;
 import com.ultikits.plugins.trade.gui.TradeEscrow;
 import com.ultikits.plugins.trade.gui.TradeMainWindow;
 import com.ultikits.plugins.trade.gui.TradeReviewWindow;
 import com.ultikits.plugins.trade.text.TradeText;
-import com.ultikits.plugins.trade.util.SettingsWaitBudget;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.annotations.Autowired;
@@ -463,33 +463,34 @@ public class TradeService {
      * @return true if request sent
      */
     public boolean sendRequest(Player sender, Player target) {
-        // Both command and shift-click entry points share one allowance across all four settings checks.
-        try (SettingsWaitBudget budget = SettingsWaitBudget.open()) {
-            return sendRequestInBudget(sender, target);
+        // Ask for both, so that both are being read. Unknown settings may hold a block: refuse, never assume the defaults.
+        PlayerTradeSettings senderSettings = logService.currentSettings(sender.getUniqueId());
+        PlayerTradeSettings targetSettings = logService.currentSettings(target.getUniqueId());
+        if (senderSettings == null || targetSettings == null) {
+            tradeText.send(sender, "settings_loading");
+            return false;
         }
-    }
 
-    private boolean sendRequestInBudget(Player sender, Player target) {
         // Check if sender has trade enabled
-        if (!logService.isTradeEnabled(sender.getUniqueId())) {
+        if (!senderSettings.isTradeEnabled()) {
             tradeText.send(sender, "sender_trade_disabled");
             return false;
         }
         
         // Check if target has trade enabled
-        if (!logService.isTradeEnabled(target.getUniqueId())) {
+        if (!targetSettings.isTradeEnabled()) {
             tradeText.send(sender, tradeText.configured("message_trade_disabled", config.getTradeDisabledMessage(), target.getName()));
             return false;
         }
         
         // Check if sender is blocked by target
-        if (logService.isBlocked(target.getUniqueId(), sender.getUniqueId())) {
+        if (targetSettings.isBlocked(sender.getUniqueId().toString())) {
             tradeText.send(sender, tradeText.configured("message_player_blocked", config.getPlayerBlockedMessage(), target.getName()));
             return false;
         }
         
         // Check if target is blocked by sender
-        if (logService.isBlocked(sender.getUniqueId(), target.getUniqueId())) {
+        if (senderSettings.isBlocked(target.getUniqueId().toString())) {
             tradeText.send(sender, "you_blocked_target", arg("player", target.getName()));
             return false;
         }
