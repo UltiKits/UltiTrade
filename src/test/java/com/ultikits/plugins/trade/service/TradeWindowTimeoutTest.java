@@ -71,6 +71,7 @@ class TradeWindowTimeoutTest {
         service = new TradeService();
         UltiTradeTestHelper.setField(service, "plugin", plugin);
         com.ultikits.plugins.trade.i18n.CatalogueText.install(service, "en");
+        UltiTradeTestHelper.setField(service, "ui", UltiTradeTestHelper.mockGridUi());
         UltiTradeTestHelper.setField(service, "config", config);
         UltiTradeTestHelper.setField(service, "logService", log);
         UltiTradeTestHelper.setField(service, "economy", economy);

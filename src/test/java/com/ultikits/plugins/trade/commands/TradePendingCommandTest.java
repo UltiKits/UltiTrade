@@ -74,6 +74,21 @@ class TradePendingCommandTest {
     }
 
     @Test
+    @DisplayName("an interrupted payout also names the other trader and what both agreed to pay (UltiTrade#157)")
+    void listNamesTheAgreedPayment() {
+        when(tradeService.heldClaims(org.mockito.ArgumentMatchers.any())).thenReturn(List.of(new TradeService.HeldClaim(
+                "row-1", "11111111-1111-1111-1111-111111111111", "Buyer", "DIAMOND x10", 1759550400000L, "server-a",
+                new com.ultikits.plugins.trade.service.TradeTerms("22222222-2222-2222-2222-222222222222", "Seller",
+                        12345678.9, 30, 0, 4))));
+
+        command.pendingList(console);
+
+        assertThat(String.join("\n", sent()).replaceAll("§.", ""))
+                .contains("Buyer pays: 12345678.9 money, 30 experience.")
+                .contains("Other trader Seller (22222222-2222-2222-2222-222222222222) pays: 0.0 money, 4 experience.");
+    }
+
+    @Test
     @DisplayName("list with nothing held says so")
     void listEmpty() {
         when(tradeService.heldClaims(org.mockito.ArgumentMatchers.any())).thenReturn(Collections.emptyList());
