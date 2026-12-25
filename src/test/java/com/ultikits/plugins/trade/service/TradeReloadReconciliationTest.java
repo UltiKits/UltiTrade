@@ -1,5 +1,6 @@
 package com.ultikits.plugins.trade.service;
 
+import com.ultikits.plugins.trade.testsupport.SettingsOf;
 import com.ultikits.plugins.trade.UltiTrade;
 import com.ultikits.plugins.trade.UltiTradeTestHelper;
 import com.ultikits.plugins.trade.config.TradeConfig;
@@ -309,8 +310,7 @@ class TradeReloadReconciliationTest {
         void players() throws Exception {
             server = Bukkit.getServer();
             TradeLogService requestLog = mock(TradeLogService.class);
-            when(requestLog.isTradeEnabled(any())).thenReturn(true);
-            when(requestLog.isBlocked(any(), any())).thenReturn(false);
+            when(requestLog.currentSettings(any())).thenReturn(SettingsOf.trading(true));
             UltiTradeTestHelper.setField(tradeService, "logService", requestLog);
             sender = UltiTradeTestHelper.createMockPlayer("Sender", UUID.randomUUID());
             receiver = UltiTradeTestHelper.createMockPlayer("Receiver", UUID.randomUUID());

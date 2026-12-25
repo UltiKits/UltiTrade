@@ -1,5 +1,6 @@
 package com.ultikits.plugins.trade.i18n;
 
+import com.ultikits.plugins.trade.testsupport.SettingsOf;
 import com.ultikits.plugins.trade.UltiTrade;
 import com.ultikits.plugins.trade.UltiTradeTestHelper;
 import com.ultikits.plugins.trade.commands.TradeCommand;
@@ -189,7 +190,7 @@ class TradeTextLanguageTest {
         @Test
         @DisplayName("help lists every subcommand and the trade status in English")
         void help() {
-            when(logService.isTradeEnabled(player.getUniqueId())).thenReturn(true);
+            when(logService.currentSettings(player.getUniqueId())).thenReturn(SettingsOf.trading(true));
 
             command.help(player);
 
@@ -233,7 +234,12 @@ class TradeTextLanguageTest {
         @DisplayName("a successful block adds the English explanation")
         void blockHint() {
             Player target = UltiTradeTestHelper.createMockPlayer("Alex", UUID.randomUUID());
+            UUID playerUuid = player.getUniqueId();
+            UUID targetUuid = target.getUniqueId();
             doReturn(target).when(server).getPlayerExact("Alex");
+            doReturn(player).when(server).getPlayer(playerUuid);
+            when(logService.requestBlock(player, targetUuid)).thenReturn(java.util.concurrent.CompletableFuture.completedFuture(
+                    new TradeLogService.SettingsChangeResult(TradeLogService.SettingsWrite.WRITTEN, null)));
 
             command.blockPlayer(player, "Alex");
 
@@ -273,7 +279,8 @@ class TradeTextLanguageTest {
         @Test
         @DisplayName("the sender's own toggle refusal is English")
         void senderToggledOff() {
-            when(logService.isTradeEnabled(alice.getUniqueId())).thenReturn(false);
+            when(logService.currentSettings(any())).thenReturn(SettingsOf.trading(true));
+            when(logService.currentSettings(alice.getUniqueId())).thenReturn(SettingsOf.trading(false));
 
             service.sendRequest(alice, bob);
 
@@ -283,9 +290,9 @@ class TradeTextLanguageTest {
         @Test
         @DisplayName("refusing a player one has blocked is English")
         void blockedTarget() {
-            when(logService.isTradeEnabled(any())).thenReturn(true);
-            when(logService.isBlocked(bob.getUniqueId(), alice.getUniqueId())).thenReturn(false);
-            when(logService.isBlocked(alice.getUniqueId(), bob.getUniqueId())).thenReturn(true);
+            when(logService.currentSettings(any())).thenReturn(SettingsOf.trading(true));
+            PlayerTradeSettings blockingBob = SettingsOf.blocking(bob.getUniqueId());
+            when(logService.currentSettings(alice.getUniqueId())).thenReturn(blockingBob);
 
             service.sendRequest(alice, bob);
 

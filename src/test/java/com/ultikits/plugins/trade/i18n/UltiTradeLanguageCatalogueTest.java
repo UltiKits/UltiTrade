@@ -29,7 +29,9 @@ class UltiTradeLanguageCatalogueTest {
     private static final List<String> NEW_KEYS = List.of("trade.gui.confirm_countdown", "trade.input.offer_changed",
             "trade.input.unsupported", "trade.input.timed_out", "trade.cancel.reason_player_died",
             "trade.cancel.reason_stake_save", "trade.pending.recovered",
-            "trade.pending.list_terms", "trade.message.pending_return_waiting", "trade.log.settings_load_failed");
+            "trade.pending.list_terms", "trade.message.pending_return_waiting", "trade.log.settings_load_failed",
+            "trade.settings.loading", "trade.command.help.status_loading", "trade.log.settings_unfinished",
+            "trade.log.settings_work_broken");
 
     @Test
     void deathNamesThePlayerInBothLanguages() {

@@ -8,6 +8,7 @@ import com.ultikits.plugins.trade.entity.PendingStakeReturn;
 import com.ultikits.ultitools.interfaces.DataOperator;
 import com.ultikits.plugins.trade.gui.TradeConfirmPage;
 import com.ultikits.plugins.trade.gui.TradeGUI;
+import com.ultikits.plugins.trade.testsupport.SettingsOf;
 import com.ultikits.ultitools.annotations.Autowired;
 import com.ultikits.ultitools.testkit.UltiToolsTest;
 import com.ultikits.ultitools.testkit.config.ConfigOverride;
@@ -125,6 +126,7 @@ class TradeReviewWindowTest {
     void requestBossBarCountsDownOnTheTwentiethTick(ServerMock server) throws Exception {
         var sender = server.addPlayer();
         var target = server.addPlayer();
+        SettingsOf.awaitRead(server, trades.getLogService(), sender, target);
         var time = new TestTime(server);
         assertThat(trades.sendRequest(sender, target)).isTrue();
         Map<UUID, org.bukkit.boss.BossBar> bars = UltiTradeTestHelper.getField(trades, "requestBossBars");

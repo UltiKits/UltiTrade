@@ -1,5 +1,6 @@
 package com.ultikits.plugins.trade.service;
 
+import com.ultikits.plugins.trade.testsupport.SettingsOf;
 import com.ultikits.plugins.trade.UltiTrade;
 import com.ultikits.plugins.trade.UltiTradeTestHelper;
 import com.ultikits.plugins.trade.config.TradeConfig;
@@ -73,8 +74,7 @@ class TradeConfigReloadTest {
         UltiTradeTestHelper.setField(service, "plugin", UltiTradeTestHelper.getMockPlugin());
         com.ultikits.plugins.trade.i18n.CatalogueText.install(service, "zh");
         TradeLogService logService = mock(TradeLogService.class);
-        when(logService.isTradeEnabled(any())).thenReturn(true);
-        when(logService.isBlocked(any(), any())).thenReturn(false);
+        when(logService.currentSettings(any())).thenReturn(SettingsOf.trading(true));
         UltiTradeTestHelper.setField(service, "config", config);
         UltiTradeTestHelper.setField(service, "logService", logService);
         UltiTradeTestHelper.setField(service, "scheduler", UltiTradeTestHelper.mockTaskScheduler());

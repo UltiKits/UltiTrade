@@ -1,5 +1,6 @@
 package com.ultikits.plugins.trade.service;
 
+import com.ultikits.plugins.trade.testsupport.SettingsOf;
 import com.ultikits.ultitools.text.Text;
 
 import com.ultikits.plugins.trade.UltiTradeTestHelper;
@@ -99,8 +100,7 @@ class TradeServiceTest {
         player1 = UltiTradeTestHelper.createMockPlayer("Player1", uuid1);
         player2 = UltiTradeTestHelper.createMockPlayer("Player2", uuid2);
 
-        when(logService.isTradeEnabled(any())).thenReturn(true);
-        when(logService.isBlocked(any(), any())).thenReturn(false);
+        when(logService.currentSettings(any())).thenReturn(SettingsOf.trading(true));
     }
 
     @AfterEach
@@ -512,7 +512,7 @@ class TradeServiceTest {
         @Test
         @DisplayName("sendRequest should fail if sender trade disabled")
         void senderTradeDisabled() {
-            when(logService.isTradeEnabled(uuid1)).thenReturn(false);
+            when(logService.currentSettings(uuid1)).thenReturn(SettingsOf.trading(false));
 
             boolean result = service.sendRequest(player1, player2);
 
@@ -523,7 +523,7 @@ class TradeServiceTest {
         @Test
         @DisplayName("sendRequest should fail if target trade disabled")
         void targetTradeDisabled() {
-            when(logService.isTradeEnabled(uuid2)).thenReturn(false);
+            when(logService.currentSettings(uuid2)).thenReturn(SettingsOf.trading(false));
 
             boolean result = service.sendRequest(player1, player2);
 
@@ -533,7 +533,7 @@ class TradeServiceTest {
         @Test
         @DisplayName("sendRequest should fail if sender blocked by target")
         void senderBlocked() {
-            when(logService.isBlocked(uuid2, uuid1)).thenReturn(true);
+            when(logService.currentSettings(uuid2)).thenReturn(SettingsOf.blocking(uuid1));
 
             boolean result = service.sendRequest(player1, player2);
 
@@ -541,9 +541,28 @@ class TradeServiceTest {
         }
 
         @Test
+        @DisplayName("sendRequest should judge the settings it asked for, not later ones")
+        void settingsReplacedDuringTheRequest() {
+            when(logService.currentSettings(uuid2)).thenReturn(SettingsOf.blocking(uuid1), SettingsOf.trading(true));
+
+            assertThat(service.sendRequest(player1, player2)).isFalse();
+        }
+
+        @Test
+        @DisplayName("sendRequest should fail while the settings of either player are not known")
+        void settingsNotKnown() {
+            when(logService.currentSettings(uuid2)).thenReturn(null);
+            assertThat(service.sendRequest(player1, player2)).isFalse();
+
+            when(logService.currentSettings(uuid1)).thenReturn(null);
+            when(logService.currentSettings(uuid2)).thenReturn(SettingsOf.trading(true));
+            assertThat(service.sendRequest(player1, player2)).isFalse();
+        }
+
+        @Test
         @DisplayName("sendRequest should fail if target blocked by sender")
         void targetBlocked() {
-            when(logService.isBlocked(uuid1, uuid2)).thenReturn(true);
+            when(logService.currentSettings(uuid1)).thenReturn(SettingsOf.blocking(uuid2));
 
             boolean result = service.sendRequest(player1, player2);
 

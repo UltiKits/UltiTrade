@@ -84,7 +84,7 @@ class TradeSettingsCacheLifetimeTest {
     }
 
     private Map<UUID, PlayerTradeSettings> cacheOf(TradeLogService service) throws Exception {
-        return UltiTradeTestHelper.getField(service, "settingsCache");
+        return SettingsCacheProbe.rows(service);
     }
 
     private PlayerTradeSettings storedRow() {
@@ -166,15 +166,26 @@ class TradeSettingsCacheLifetimeTest {
         }
 
         @Test
-        @DisplayName("The first read for a player who is online here (joined before the module loaded) caches them")
-        void firstUseWhileOnlineCaches() throws Exception {
+        @DisplayName("Starting the module loads the settings of a player who joined before it")
+        void startLoadsPlayersOnline() throws Exception {
             server().toggleTrade(player); // off
             TradeLogService serverA = server();
-            doReturn(player).when(Bukkit.getServer()).getPlayer(playerUuid);
+            doReturn(java.util.List.of(player)).when(Bukkit.getServer()).getOnlinePlayers();
+            DataOperator<PlayerTradeSettings> operator = database.openAs(PlayerTradeSettings.class);
+            doReturn(operator).when(UltiTradeTestHelper.getMockPlugin())
+                    .getDataOperator(PlayerTradeSettings.class);
+            com.ultikits.ultitools.scheduling.Scheduler tasks = UltiTradeTestHelper.mockTaskScheduler();
+            com.ultikits.ultitools.scheduling.TaskContext async = tasks.async();
+            org.mockito.Mockito.doAnswer(call -> {
+                call.<Runnable>getArgument(0).run();
+                return null;
+            }).when(async).run(any(Runnable.class));
+            UltiTradeTestHelper.setField(serverA, "scheduler", tasks);
 
-            assertThat(serverA.isTradeEnabled(playerUuid)).isFalse();
+            serverA.init();
 
             assertThat(cacheOf(serverA)).containsKey(playerUuid);
+            assertThat(serverA.isTradeEnabled(playerUuid)).isFalse();
         }
 
         @Test
