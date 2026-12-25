@@ -133,6 +133,12 @@ To restore, stop the server, or all servers that share the database, and use onl
 | `/trade toggle` | `ultitrade.use` | 开启/关闭交易功能 |
 | `/trade block <玩家>` | `ultitrade.use` | 屏蔽指定玩家 |
 | `/trade unblock <玩家>` | `ultitrade.use` | 取消屏蔽玩家 |
+| `/trade pending list` | `ultitrade.use` 和 `ultitrade.admin` | 查看暂扣的交易物品 |
+| `/trade pending redeliver <编号>` | `ultitrade.use` 和 `ultitrade.admin` | 把物品发给条目上的收件人 |
+| `/trade pending return <编号>` | `ultitrade.use` 和 `ultitrade.admin` | 把结算中断留下的物品退给原主 |
+| `/trade pending void <编号>` | `ultitrade.use` 和 `ultitrade.admin` | 作废条目，不发放物品 |
+
+`/trade pending` 命令也可在控制台使用。The `/trade pending` commands also work in the console.
 
 **命令别名:** `/t`
 
@@ -390,15 +396,38 @@ Items offered in an open trade are saved as they change. After a crash, the next
 players receive them when they join, and `/trade pending list` shows them. The server recognises its own trades by
 `plugins/UltiTools/UltiTrade/server-id`, so keep that file and never copy it to another server. A crash at the very moment
 items change hands can still duplicate them or bring back the previous offer. If the crash came while a trade was being
-paid out, its items stay held in the list: check both the payment and the inventories before you release or void them.
-For such an entry the list also names the other trader and the money and experience each side agreed to pay, before tax.
-Entries left by 4.0.0 or earlier do not have these details.
+paid out, its items stay held in the list. The same happens when a trade is cancelled after both players confirmed and the
+items cannot be saved before the stop. For such an entry the list names the player who offered the items and the player
+who is to receive them, and the money and experience each side agreed to pay, before tax. Entries left by 4.0.0 do not
+have the amounts.
+
+First check the balances, the experience and the inventories of both players. Then decide for each entry:
+
+- **The payment went through:** `/trade pending redeliver <id>` gives the items to the other trader, who has paid for them.
+- **There was no payment, or the trade was cancelled:** `/trade pending return <id>` gives the items back to the player who
+  offered them.
+- **One of the two already has the items:** `/trade pending void <id>` removes the entry.
+
+If both offered items, the trade left two entries. Decide the same way for both, unless one player already has theirs.
+`return` refuses entries that no interrupted settlement left, and changes nothing then. One case it cannot recognise: an
+entry that 4.0.3 or earlier released with `redeliver` and that was interrupted again on its way to the other trader looks
+like one that 4.0.0 left. If you have used `redeliver` for an entry before, do not use `return` for it.
 
 进行中的交易里放入的物品会随改动保存。崩溃后再次启动时，它们会变成待领取记录：玩家进服时收到，`/trade pending list` 也会列出。
 服务器靠 `plugins/UltiTools/UltiTrade/server-id` 识别自己的交易，请保留该文件，不要复制到其他服务器。
-恰好在物品转手时崩溃，仍可能多出一份物品，或退回的是上一次的报价。如果崩溃发生在付款结算过程中，物品会留在暂扣清单里：
-请先核对付款和双方背包，再决定重发或作废。清单会为这类条目列出对方玩家，以及双方约定支付的金币和经验（税前）。
-4.0.0 及更早版本留下的条目没有这些信息。
+恰好在物品转手时崩溃，仍可能多出一份物品，或退回的是上一次的报价。如果崩溃发生在付款结算过程中，物品会留在暂扣清单里；
+双方确认后交易被取消、而物品在停服前没能保存的，也是如此。清单会为这类条目写明物品由谁押入、收件人是谁，以及双方约定支付的金币和经验（税前）。
+4.0.0 留下的条目没有数额。
+
+请先核对双方的余额、经验和背包，再逐条决定：
+
+- **已经付款：** `/trade pending redeliver <id>` 把物品发给已付款的交易对方。
+- **没有付款，或交易已取消：** `/trade pending return <id>` 把物品退给押入它们的玩家。
+- **其中一方已经拿到物品：** `/trade pending void <id>` 删除该条目。
+
+双方都押了物品时，这笔交易会留下两个条目。除非有一方已经拿到物品，否则两条要按同样的方式处理。
+不是结算中断留下的条目，`return` 会拒绝执行，且不改动条目。有一种情况它认不出来：4.0.3 及更早版本用 `redeliver` 处理过、
+但在发给对方的途中又中断的条目，看起来和 4.0.0 留下的一样。对某个条目用过 `redeliver` 的，不要再用 `return`。
 
 ## Cancelled-trade item returns / 取消交易后的物品返还
 
@@ -511,7 +540,8 @@ See [the 6.x to 7.x upgrade guide](docs/migration-6x-to-7x.md) before upgrading.
   known from the table. At start-up and on every reload the console warns with the number of such
   entries. Check the player's inventory and ender chest, then resolve each entry with
   `/trade pending list`, `/trade pending redeliver <id>` (handed over at the player's next join, or at once
-  if they are online on that server) or `/trade pending void <id>` (removed, not handed over). The
+  if they are online on that server) or `/trade pending void <id>` (removed, not handed over). For an entry that an
+  interrupted settlement left, `/trade pending return <id>` gives the items back to the player who offered them. The
   commands require both `ultitrade.use` and `ultitrade.admin` for a player and work from the console.
   After a crash, inspect these parked entries before choosing redelivery or voiding; this is not
   automatic hard-crash exactly-once recovery. While an entry is held, the player is told
@@ -527,8 +557,8 @@ See [the 6.x to 7.x upgrade guide](docs/migration-6x-to-7x.md) before upgrading.
   start them: a server still running a build from before UltiKits/UltiTrade#55 does not know the CLAIMED
   state. It clears the held entry's marker and saved hand-over items, leaving an empty row; an upgraded
   server deletes that row at the next join. This erases the recovery record rather than redelivering it.
-- **Resolve only interrupted hand-overs, not ones still running.** Before using `/trade pending redeliver`
-  or `/trade pending void`, stop hand-overs for that player on every server sharing the database (for
+- **Resolve only interrupted hand-overs, not ones still running.** Before using `/trade pending redeliver`,
+  `/trade pending return` or `/trade pending void`, stop hand-overs for that player on every server sharing the database (for
   example, stop those servers, then start only the server used for recovery without letting the player
   join). Check the claiming server's saved player inventory and ender chest first. A redeliver during a
   live hand-over can leave the player with the items and queue them again; the warning that an operator
@@ -611,7 +641,7 @@ See [the 6.x to 7.x upgrade guide](docs/migration-6x-to-7x.md) before upgrading.
   （原物主，或重定向后的发起人），在该收件人下次进服时发还。该表记录每次发还的状态：发还前进服会将条目标记为「已占用」（只有一台服务器能成功），
   玩家数据保存方法返回后再删除条目（返回并非落盘证明，见下文；UltiKits/UltiTrade#55）。因崩溃（或保存失败）而停留在「已占用」状态的条目不会再自动发还，因为仅凭该表无法判断物品是否已送达。
   服务器启动及每次重载时，控制台会提示此类条目的数量。请先检查玩家背包与末影箱，再用 `/trade pending list`、`/trade pending redeliver <id>`
-  （在玩家下次进服时发还，若其正在该服在线则立即发还）或 `/trade pending void <id>`（删除，不发还）逐条处理。玩家执行这些命令需要 `ultitrade.use` 和 `ultitrade.admin`，也可在控制台使用。
+  （在玩家下次进服时发还，若其正在该服在线则立即发还）或 `/trade pending void <id>`（删除，不发还）逐条处理；结算中断留下的条目，还可用 `/trade pending return <id>` 退给押入物品的玩家。玩家执行这些命令需要 `ultitrade.use` 和 `ultitrade.admin`，也可在控制台使用。
   硬崩溃后应先检查这些暂扣条目，再决定重发或作废；这不是硬崩溃后的自动恰好一次恢复。
   条目被暂扣期间，玩家每次进服都会收到一条提示：有待返还物品正在等待管理员核对（含笔数）。
 - **MySQL 无响应时，启动、重载和 `/trade pending` 命令仍会让服务器等待。** 它们在主线程读取或修改暂扣清单，每次查询默认最多等
@@ -622,7 +652,7 @@ See [the 6.x to 7.x upgrade guide](docs/migration-6x-to-7x.md) before upgrading.
   之后间隔逐渐延长，最长 80 秒。此时无法确定是否有物品待退还，因此不会提示玩家（UltiKits/UltiTrade#147）。
 - **共享同一数据库的所有服务器必须运行同一版本的 UltiTrade。** 请全部停服、升级后再启动：仍运行 UltiKits/UltiTrade#55 之前版本的服务器不认识「已占用」状态，
   会清除暂扣条目的标记与已交付物品记录，只留下空行；升级后的服务器会在玩家下次进服时删除该行。这会抹去恢复记录，而不是重新发还。
-- **只处理已中断的发还，不要处理仍在进行的发还。** 使用 `/trade pending redeliver` 或 `/trade pending void` 前，先在所有共享数据库的服务器上停止该玩家的发还
+- **只处理已中断的发还，不要处理仍在进行的发还。** 使用 `/trade pending redeliver`、`/trade pending return` 或 `/trade pending void` 前，先在所有共享数据库的服务器上停止该玩家的发还
   （例如全部停服，再只启动恢复所用的服务器，期间不让玩家进服），核对占用服务器上保存的玩家背包与末影箱。在发还进行中重新发还，可能让玩家已收到物品又排队再领一次；
   日志提示服主在发还过程中处理了条目时，应在玩家再次进服前复核是否可能重复。`config/trade.yml` 设置了 `server-name` 时，新占用记录显示 `<server-name>@<绑定IP>:<端口>`，否则显示 `<服务器目录名>@<绑定IP>:<端口>`（如 `survival@*:25565`），
   无法解析目录时仅显示地址。这只是诊断标签，不保证全局唯一；请使用不同的服务器目录名，或维护同名后端的外部对照。已有记录保留创建时的标签。

@@ -371,6 +371,96 @@ class TradeRefusedDropTest {
         assertThat(rowsAfterRestart(partner)).hasSize(1);
     }
 
+    /** The trade was cancelled, but the database did not take the return before the stop (UltiTrade#173). */
+    @ParameterizedTest
+    @ValueSource(strings = {"return", "redeliver"})
+    void afterAStopThatCouldNotSaveTheReturnTheAdministratorDecidesWhoGetsTheItems(String decision, ServerMock server)
+            throws Exception {
+        openTrade(server);
+        returnsRefused = true;
+        settleWhileDead(owner);
+        assertThat(trade.getState()).isEqualTo(TradeSession.TradeState.CANCELLING);
+
+        List<String> errors = stop(server);
+
+        assertThat(errors).anySatisfy(line -> assertThat(line).startsWith("[UltiTrade] Stake ")
+                .contains("original owner " + owner.getUniqueId(), "EMERALD x" + OFFER));
+        returnsRefused = false;
+        assertThat(rowsAfterRestart(owner)).isEmpty();
+        assertThat(rows(partner)).singleElement().matches(row -> TradeService.isClaimMarker(row.getDeliveryToken()));
+        var id = rows(partner).getFirst().getId();
+        owner.respawn();
+        assertThat(manager.register(UltiTrade.class)).isTrue();
+        trades = manager.getPluginList().stream().filter(UltiTrade.class::isInstance).findFirst().orElseThrow()
+                .getBeanRegistry().getBean(TradeService.class);
+        assertThat(trades.heldClaims()).filteredOn(claim -> claim.getId().equals(id)).singleElement()
+                .satisfies(claim -> assertThat(claim.getOriginalOwnerUuid()).isEqualTo(owner.getUniqueId().toString()));
+
+        assertThat(decision.equals("return") ? trades.returnHeld(id) : trades.redeliverHeld(id))
+                .isEqualTo(TradeService.HeldResolution.DONE);
+        for (var player : List.of(owner, partner, owner, partner)) {
+            PendingReturnJoins.join(trades, player);
+        }
+
+        assertThat(emeralds(owner)).isEqualTo(decision.equals("return") ? OFFER : 0);
+        assertThat(emeralds(partner)).isEqualTo(decision.equals("return") ? 0 : OFFER);
+        assertThat(rows(owner)).isEmpty();
+        assertThat(rows(partner)).isEmpty();
+        assertThat(onTheGround()).isZero();
+    }
+
+    /** The items are with their recipient, and only the deletion of their entry failed. */
+    @ParameterizedTest(name = "completed: {0}, {1}")
+    @CsvSource({"false, return", "false, redeliver", "true, return", "true, redeliver"})
+    void anEntryWhoseItemsThisServerHasHandedOverIsNotHeld(boolean completed, String decision, ServerMock server)
+            throws Exception {
+        openTrade(server);
+        killWhilePaying(completed); // nobody dies
+        trades.completeTrade(trade);
+        journal().pending().join();
+        stakesRefused = true;
+        run();
+        var recipient = completed ? partner : owner;
+        assertThat(emeralds(recipient)).as("precondition").isEqualTo(OFFER);
+        stakesRefused = false;
+        var id = StakeJournal.stakeId(trade.getSessionId() + "_" + owner.getUniqueId());
+        assertThat(store.getById(id)).as("precondition").matches(row -> TradeService.isClaimMarker(row.getDeliveryToken()));
+
+        assertThat(trades.heldClaims()).extracting(TradeService.HeldClaim::getId).doesNotContain(id);
+        assertThat(decision.equals("return") ? trades.returnHeld(id) : trades.redeliverHeld(id))
+                .isEqualTo(TradeService.HeldResolution.NOT_HELD);
+
+        time.advanceTicks(400);
+        run();
+        PendingReturnJoins.join(trades, owner);
+        PendingReturnJoins.join(trades, partner);
+        assertThat(emeralds(recipient)).isEqualTo(OFFER);
+        assertThat(emeralds(owner) + emeralds(partner) + onTheGround()).isEqualTo(OFFER);
+        assertThat(store.getById(id)).isNull();
+    }
+
+    /** An entry that somebody else has changed cannot be cleaned up any more. */
+    @Test
+    void anEntryChangedBySomebodyElseDoesNotKeepTheCleanupOfTheOthers(ServerMock server) throws Exception {
+        openTrade(server);
+        offer(server, partner, new ItemStack(Material.DIAMOND, 5));
+        stakesRefused = true;
+        trades.cancelTrade(partner);
+        run();
+        var changed = rows(partner).getFirst();
+        changed.setDeliveryToken("changed by somebody else");
+        store.update(changed);
+        stakesRefused = false;
+
+        for (int tries = 0; tries < 4; tries++) {
+            time.advanceTicks(400);
+            run();
+        }
+
+        assertThat(rows(owner)).isEmpty();
+        assertThat(rows(partner)).extracting(PendingStakeReturn::getDeliveryToken).containsExactly("changed by somebody else");
+    }
+
     /** Before anything has moved, a death ends the trade as it does before the confirmation. */
     @ParameterizedTest(name = "dead: {0}, keepInventory: {1}, the save ends at once: {2}")
     @CsvSource({"owner, false, false", "owner, false, true", "owner, true, false", "owner, true, true",

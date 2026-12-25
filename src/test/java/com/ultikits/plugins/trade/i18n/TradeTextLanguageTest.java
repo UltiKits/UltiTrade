@@ -203,6 +203,7 @@ class TradeTextLanguageTest {
                     words("en", "help_toggle"),
                     words("en", "help_block"),
                     words("en", "help_unblock"),
+                    words("en", "help_pending"), // the player of this test has every permission
                     "",
                     words("en", "help_status", "{STATUS}", words("en", "help_status_on")));
         }

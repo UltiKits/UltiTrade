@@ -197,6 +197,9 @@ public class TradeCommand extends BaseCommandExecutor {
                         arg("other_money", TradeService.exactAmount(terms.otherMoney())),
                         arg("other_exp", terms.otherExperience()));
             }
+            if (claim.getOriginalOwnerUuid() != null) {
+                TradeService.settlementHints(tradeText, claim).forEach(hint -> tradeText.send(sender, hint));
+            }
         }
     }
 
@@ -207,6 +210,16 @@ public class TradeCommand extends BaseCommandExecutor {
         tradeText.send(sender, resolution(tradeService.redeliverHeld(id), "pending_redelivered", id));
     }
 
+    /**
+     * Gives the items of an interrupted settlement back to the player who offered them, at their next join (now, if
+     * they are online here).
+     */
+    @CmdTarget(CmdTarget.CmdTargetType.BOTH)
+    @CmdMapping(format = "pending return <id>", permission = "ultitrade.admin")
+    public void pendingReturn(@CmdSender CommandSender sender, @CmdParam("id") String id) {
+        tradeText.send(sender, resolution(tradeService.returnHeld(id), "pending_returned", id));
+    }
+
     /** Voids a held hand-over: the entry is removed and its items are not handed over again. */
     @CmdTarget(CmdTarget.CmdTargetType.BOTH)
     @CmdMapping(format = "pending void <id>", permission = "ultitrade.admin")
@@ -215,12 +228,13 @@ public class TradeCommand extends BaseCommandExecutor {
     }
 
     private Text resolution(TradeService.HeldResolution outcome, String doneKey, String id) {
-        String key = doneKey;
-        if (outcome == TradeService.HeldResolution.NOT_HELD) {
-            key = "pending_not_held";
-        } else if (outcome == TradeService.HeldResolution.FAILED) {
-            key = "pending_resolve_failed";
-        }
+        String key = switch (outcome) {
+            case DONE -> doneKey;
+            case NOT_HELD -> "pending_not_held";
+            case NOT_SETTLEMENT -> "pending_not_settlement";
+            case OWNER_UNKNOWN -> "pending_owner_unknown";
+            case FAILED -> "pending_resolve_failed";
+        };
         return tradeText.text(key, arg("id", id));
     }
 
@@ -235,6 +249,9 @@ public class TradeCommand extends BaseCommandExecutor {
         tradeText.send(player, "help_toggle");
         tradeText.send(player, "help_block");
         tradeText.send(player, "help_unblock");
+        if (player.hasPermission("ultitrade.admin")) {
+            tradeText.send(player, "help_pending");
+        }
         tradeText.send(player, Text.plain(""));
         
         // Show current status

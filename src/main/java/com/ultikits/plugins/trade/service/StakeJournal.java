@@ -97,7 +97,34 @@ final class StakeJournal {
         return KEY_PREFIX + transferId.replace(':', '_');
     }
 
-    private static boolean stakeKey(String id) {
+    /** Whose offer a row holds, as its id says, or {@code null} if it is no offer's row or names nobody. */
+    static UUID originalOwner(String id) {
+        if (!stakeKey(id)) {
+            return null;
+        }
+        String[] parts = id.substring(KEY_PREFIX.length()).split("[_:]", -1);
+        try {
+            UUID.fromString(parts[0]); // the trade
+            return parts.length == 2 ? UUID.fromString(parts[1]) : null;
+        } catch (IllegalArgumentException notAnOwner) {
+            return null;
+        }
+    }
+
+    /**
+     * Follows the items in {@code after_delivery} while they are handed over to somebody else than their original
+     * owner. Such a row otherwise looks like one that a settlement of 4.0.0 left. Reading the items ignores the line.
+     */
+    static final String HAND_OVER = "hand-over: true\n";
+
+    /** Whether a held row was left by a settlement: it reserved the original owner's offer for the other trader. */
+    static boolean leftBySettlement(PendingStakeReturn row) {
+        UUID owner = originalOwner(row.getId());
+        return owner != null && !owner.toString().equals(row.getOwnerUuid())
+                && (row.getAfterDelivery() == null || !row.getAfterDelivery().endsWith("\n" + HAND_OVER));
+    }
+
+    static boolean stakeKey(String id) {
         return id != null && (id.startsWith(KEY_PREFIX) || id.startsWith(LEGACY_KEY_PREFIX));
     }
 
@@ -141,6 +168,12 @@ final class StakeJournal {
         var ids = new HashSet<>(failedRetirements);
         ids.removeAll(lostStakes);
         return ids;
+    }
+
+    /** Whether the items of this row were handed on and only the row is left, which nobody else has changed. */
+    boolean retiring(String stakeId) {
+        return java.util.stream.Stream.concat(queuedRetirements.stream(), failedRetirements.stream())
+                .anyMatch(id -> stakeId(id).equals(stakeId) && !lostStakes.contains(id));
     }
 
     CompletableFuture<Void> retireAll(Set<String> ids, String claim) {
