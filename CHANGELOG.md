@@ -37,14 +37,15 @@ data do not change. When updating from 4.0.0 or 4.0.1, also read the newer secti
 
 ### Fixed
 
-- A player who dies after both players confirmed, but before the trade is settled, no longer trades. The trade is
-  cancelled, both players read who died, and no money, experience or item changes hands. Before, the trade completed, and
-  the experience the dead player received was gone after the respawn. This applies with `keepInventory` on or off. The
-  other player gets their items back at once, the dead player after the respawn. This moment is usually very short, and
-  longer while the database is slow. A trade that has been settled stays as it is (UltiKits/UltiTrade#170).
-  双方确认后、交易结算前有玩家死亡的，交易现在会取消，并告知双方是谁死亡，金币、经验和物品都不会易手。过去交易照样完成，
+- A player who dies after both players confirmed, and is still dead when the trade is settled, no longer trades. The
+  trade is cancelled, both players read who died, and no money, experience or item changes hands. Before, the trade
+  completed, and the experience the dead player received was gone after the respawn. This applies with `keepInventory` on
+  or off. The other player gets their items back at once, the dead player after the respawn. The time between the
+  confirmation and the settlement is usually very short, and longer while the database is slow. A player who has already
+  respawned by then trades as usual, and a trade that has been settled stays as it is (UltiKits/UltiTrade#170).
+  双方确认后有玩家死亡，且到结算时尚未重生的，交易现在会取消，并告知双方是谁死亡，金币、经验和物品都不会易手。过去交易照样完成，
   死亡玩家收到的经验在重生后就没了。无论 `keepInventory` 是否开启都是如此。另一方立即取回自己的物品，死亡的玩家重生后取回。
-  这段时间通常很短，数据库较慢时会变长。已经结算的交易不受影响。
+  从确认到结算通常很短，数据库较慢时会变长。结算时已经重生的，交易照常完成；已经结算的交易不受影响。
 
 ## [4.0.2] - 2026-12-25
 

@@ -260,11 +260,11 @@ The number of trades, the money, the experience and the last trade time count co
 
 ### v4.0.3 (2026-12-25)
 
-- 双方确认后、交易结算前有玩家死亡的，交易会取消，金币、经验和物品都不会易手；过去交易照样完成，死亡玩家收到的经验在重生后就没了。
+- 双方确认后有玩家死亡，且到结算时尚未重生的，交易会取消，金币、经验和物品都不会易手；过去交易照样完成，死亡玩家收到的经验在重生后就没了。
   从 4.0.0、4.0.1 或 4.0.2 升级时，停服后更换 JAR 即可；共用数据库的服务器要一起更新。A trade is now cancelled, and nothing
-  changes hands, when a player dies after both confirmed but before it is settled. Before, it completed, and the
-  experience the dead player received was gone after the respawn. From 4.0.0, 4.0.1 or 4.0.2, stop the server and replace
-  the JAR; update servers that share a database together.
+  changes hands, when a player dies after both confirmed and is still dead when it is settled. Before, it completed, and
+  the experience the dead player received was gone after the respawn. From 4.0.0, 4.0.1 or 4.0.2, stop the server and
+  replace the JAR; update servers that share a database together.
 
 ### v4.0.2 (2026-12-25)
 
@@ -406,8 +406,8 @@ Cancelling returns each participant's own stake. An online owner receives items 
 drops at their actual feet. If another plugin cancels that drop, the items it refused are saved in
 `trade_pending_returns` for that player; they receive them at a later join, once their inventory has room. The same
 applies to the items a completed trade gives. Items for a player who is dead at that moment are saved too and arrive
-after the respawn. A death ends the trade until the money, experience and items change hands, also after both players
-have confirmed. If the server cannot resolve an owner, **first save the stake for that owner**
+after the respawn. After both players have confirmed, a death still ends the trade if the player has not respawned by
+the time the money, experience and items change hands. If the server cannot resolve an owner, **first save the stake for that owner**
 in `trade_pending_returns`, even when their offline location is unavailable. A successful save keeps
 the items assigned to the original owner for their next join; a missing location alone never transfers ownership.
 
@@ -429,7 +429,7 @@ held CLAIMED entries still need operator review below.
 
 取消交易后，各方取回自己的押物。在线物主先收进背包，余量掉在其真实脚下。若其他插件取消了掉落，未能掉落的物品会存入 `trade_pending_returns`，
 等背包有空位后，下次进服时领取；成交得到的物品同样如此。交付时玩家已死亡的，物品也会先保存，重生后发还。
-双方确认后，只要金币、经验和物品还没有易手，有玩家死亡仍会取消交易。服务器无法解析物主时，
+双方确认后有玩家死亡，且到金币、经验和物品易手时尚未重生的，仍会取消交易。服务器无法解析物主时，
 **先在 `trade_pending_returns` 中为原物主保存押物**，即使无法取得其离线位置也一样。保存成功后由原物主下次进服领取；
 仅仅缺少位置绝不会改变物品归属。
 
