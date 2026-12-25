@@ -323,7 +323,7 @@ class TradePendingReturnTest {
         Item added = mock(Item.class);
         when(added.isValid()).thenReturn(false);
         when(added.isDead()).thenReturn(false);
-        when(far.dropItemNaturally(any(), any())).thenReturn(added);
+        when(far.dropItemNaturally(any(), any(), any())).thenReturn(added);
         when(far.getName()).thenReturn("far");
         org.bukkit.OfflinePlayer offline = mock(org.bukkit.OfflinePlayer.class);
         when(offline.getLocation()).thenReturn(new org.bukkit.Location(far, 5000, 70, 5000));
@@ -337,7 +337,7 @@ class TradePendingReturnTest {
             service.cleanupExpiredTradeWindows();
         }
 
-        verify(far, org.mockito.Mockito.times(2)).dropItemNaturally(any(), any());
+        verify(far, org.mockito.Mockito.times(2)).dropItemNaturally(any(), any(), any());
         assertThat(store.rows).isEmpty();
         assertThat(session.getState()).isEqualTo(TradeSession.TradeState.CANCELLED);
     }
@@ -367,6 +367,7 @@ class TradePendingReturnTest {
             assertThat(item.getLocation().distance(lastSeen))
                     .as("dropped where the player was last seen, not at the world spawn %s", world.getSpawnLocation())
                     .isLessThan(2.0);
+            assertThat(item.getOwner()).isEqualTo(away.getUniqueId());
         }
     }
 
@@ -484,6 +485,7 @@ class TradePendingReturnTest {
         assertThat(droppedInWorld(Material.DIAMOND_SWORD)).isEqualTo(1);
         assertThat(world.getEntitiesByClass(Item.class)).allSatisfy(item ->
                 assertThat(item.getLocation().distance(feet)).isLessThan(2));
+        assertThat(world.getEntitiesByClass(Item.class)).allMatch(item -> present.getUniqueId().equals(item.getOwner()));
         assertThat(session.getPlayerItems(away.getUniqueId()).get(0).getAmount()).isEqualTo(10);
         assertThat(store.rows).isEmpty();
     }
