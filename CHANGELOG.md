@@ -5,27 +5,54 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 本文件记录本项目的所有重要更改，格式基于 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)。
 
-## [Unreleased]
+## [4.0.2] - 2026-12-25
+
+Requires UltiTools-API 7.8.0 or later. When updating from 4.0.0 or 4.0.1, finish all trades, stop the server, make a
+[backup](https://github.com/UltiKits/UltiTrade/blob/v4.0.2/README.md#backing-up-and-restoring--备份与还原), replace the JAR
+and start it again. Servers that share a database must all be stopped first and updated together. Settings and stored
+data do not change. When updating from 4.0.0, also read the section of
+[4.0.1](https://github.com/UltiKits/UltiTrade/blob/v4.0.2/CHANGELOG.md#401---2026-12-25). When updating from a version before
+4.0.0, first read each of these changelog sections that is newer than your version, in this order:
+
+1. [2.0.0](https://github.com/UltiKits/UltiTrade/blob/v4.0.2/CHANGELOG.md#200---2026-10-21)
+2. [2.1.0](https://github.com/UltiKits/UltiTrade/blob/v4.0.2/CHANGELOG.md#210---2026-11-09)
+3. [3.0.0](https://github.com/UltiKits/UltiTrade/blob/v4.0.2/CHANGELOG.md#300---2026-12-07)
+4. [4.0.0](https://github.com/UltiKits/UltiTrade/blob/v4.0.2/CHANGELOG.md#400---2026-12-24)
+5. [4.0.1](https://github.com/UltiKits/UltiTrade/blob/v4.0.2/CHANGELOG.md#401---2026-12-25)
+
+需要 UltiTools-API 7.8.0 或更高版本。从 4.0.0 或 4.0.1 升级时，请先结束所有交易并停服，做好[备份](https://github.com/UltiKits/UltiTrade/blob/v4.0.2/README.md#backing-up-and-restoring--备份与还原)，
+更换 JAR 后再启动；共用数据库的服务器要全部停下、一起更新。设置和已保存的数据不变。从 4.0.0 升级的，请同时阅读
+[4.0.1](https://github.com/UltiKits/UltiTrade/blob/v4.0.2/CHANGELOG.md#401---2026-12-25) 一节。
+从 4.0.0 以前的版本升级时，请先按顺序阅读下列更新日志中比你当前版本新的各节：
+
+1. [2.0.0](https://github.com/UltiKits/UltiTrade/blob/v4.0.2/CHANGELOG.md#200---2026-10-21)
+2. [2.1.0](https://github.com/UltiKits/UltiTrade/blob/v4.0.2/CHANGELOG.md#210---2026-11-09)
+3. [3.0.0](https://github.com/UltiKits/UltiTrade/blob/v4.0.2/CHANGELOG.md#300---2026-12-07)
+4. [4.0.0](https://github.com/UltiKits/UltiTrade/blob/v4.0.2/CHANGELOG.md#400---2026-12-24)
+5. [4.0.1](https://github.com/UltiKits/UltiTrade/blob/v4.0.2/CHANGELOG.md#401---2026-12-25)
 
 ### Fixed
 
+- Items kept for a player who was dead when a trade ended now arrive after the respawn, however quickly the database
+  saved them. Before, a very quick save could delay them until the player's next join. They were saved all the time;
+  none were missing. The same applies to an offer that goes back to a player who is dead when the payment is refused.
+  What does not fit in the inventory, for example because `keepInventory` left it full, stays saved and is handed over
+  at a later join, once there is room (UltiKits/UltiTrade#166).
+  交易结束时玩家已死亡的，为其保存的物品现在会在重生后发还，与数据库保存的快慢无关。过去数据库保存得很快时，物品可能要等玩家下次进服才到；
+  物品一直保存着，没有丢。付款被拒时原主已死亡的，退回的物品同样如此。背包放不下的部分（例如开启 `keepInventory` 且背包已满）会继续保存，
+  等有空位后，在以后进服时发还。
 - With `enable-trade-log: false`, completed trades now count in the players' statistics: the number of trades, the money,
-  the experience and the last trade time. The setting only decides whether trades are recorded in the trade log, and its
-  comment in `config/trade.yml` now says so. A record that cannot be written no longer keeps a trade out of the
-  statistics either. Turning the log on again adds nothing for earlier trades: neither their records nor the statistics
-  missed up to 4.0.1 (UltiKits/UltiTrade#158).
-  `enable-trade-log: false` 时，完成的交易现在照常计入玩家统计：交易次数、金额、经验和上次交易时间。这个开关只决定交易是否写入交易日志，
-  `config/trade.yml` 中的注释也已写明。交易日志写入失败时，该笔交易也不再漏计。重新打开日志后，不会补写以前的交易记录，
-  也不会补算 4.0.1 及以前漏掉的统计。
-- In an existing `config/trade.yml`, the comment of `confirm-threshold` is now updated to the wording that says "at or
-  above", which 4.0.1 only wrote into new files. Comments you changed yourself are kept (UltiKits/UltiTrade#159).
-  已有的 `config/trade.yml` 中，`confirm-threshold` 的注释现在也会更新为“达到或超过”的说法，4.0.1 只在新文件中这样写。你自己改过的注释保持不变。
-- Items kept for a player who was dead when a trade ended now always arrive after the respawn. When the database saved
-  them very quickly, they could stay away until the player's next join. They were saved all the time, so nothing was
-  lost. The same applies to an offer that goes back to a player who is dead when the payment is refused
-  (UltiKits/UltiTrade#166).
-  交易结束时玩家已死亡的，为其保存的物品现在重生后必定发还。过去数据库保存得很快时，物品可能要等玩家下次进服才到；
-  物品一直保存着，没有丢失。付款被拒时原主已死亡的，退回的物品同样如此。
+  the experience and the last trade time. The setting only decides whether trades are recorded in the trade log. A record
+  that cannot be written no longer keeps a trade out of the statistics either. Statistics missed up to 4.0.1 are not
+  added later, and turning the log on again does not add records of earlier trades (UltiKits/UltiTrade#158).
+  `enable-trade-log: false` 时，完成的交易现在照常计入玩家统计：交易次数、金额、经验和上次交易时间。这个开关只决定交易是否写入交易日志。
+  交易日志写入失败时，该笔交易也不再漏计。4.0.1 及以前漏掉的统计不会补算，重新打开日志后也不会补写以前的交易记录。
+- In an existing `config/trade.yml`, two comments are updated at the first start: the one of `enable-trade-log` now says
+  that statistics are counted even when the log is off (UltiKits/UltiTrade#158), and the one of `confirm-threshold` says
+  "at or above", which 4.0.1 only wrote into new files (UltiKits/UltiTrade#159). Your values and the comments you changed
+  yourself are kept.
+  已有的 `config/trade.yml` 会在首次启动时更新两处注释：`enable-trade-log` 的注释写明关闭日志时仍计入统计；
+  `confirm-threshold` 的注释改为“达到或超过”的说法，4.0.1 只在新文件中这样写。你设置的值和自己改过的注释保持不变。
 
 ## [4.0.1] - 2026-12-25
 
