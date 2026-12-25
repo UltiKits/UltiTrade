@@ -47,7 +47,7 @@ class TradeInterruptedPayoutTest {
         trade.setExp(buyer.getUniqueId(), 30);
         trade.setExp(seller.getUniqueId(), 4);
         var journal = UltiTradeTestHelper.<StakeJournal>getField(trades, "journal");
-        journal.pending().join();
+        PendingReturnJoins.awaitStakes(trade);
         trades.completeTrade(trade);
         journal.pending().join();
 

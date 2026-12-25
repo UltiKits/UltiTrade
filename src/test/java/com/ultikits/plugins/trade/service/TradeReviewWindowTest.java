@@ -812,7 +812,7 @@ class TradeReviewWindowTest {
         offer(server, second, EMERALDS);
         trade.setExp(first.getUniqueId(), experience);
         // Advancing the test clock does not advance the asynchronous storage worker.
-        UltiTradeTestHelper.<StakeJournal>getField(trades, "journal").pending().join();
+        PendingReturnJoins.awaitStakes(trade);
         clock.addAndGet(Duration.ofSeconds(4).toNanos());
         time.advanceTicks(5);
         return new Fixture(first, second, trade, time, clock);
