@@ -3354,8 +3354,13 @@ public class TradeService {
      */
     @Scheduled(period = 20, async = false)
     public void cleanupExpiredTradeWindows() {
-        if (journal != null && !journal.retryableRetirements().isEmpty() && cleanupNotice.due(Bukkit.getCurrentTick())) {
-            retireStakes(journal.retryableRetirements());
+        if (journal != null && !journal.failedRetirements().isEmpty() && cleanupNotice.due(Bukkit.getCurrentTick())) {
+            // A row that somebody else has changed fails each time. It must not take the others with it.
+            Set<String> retryable = journal.retryableRetirements();
+            Set<String> changed = new HashSet<>(journal.failedRetirements());
+            changed.removeAll(retryable);
+            retireStakes(retryable);
+            retireStakes(changed);
         }
         cleanupExpiredTradeWindows(nanoTime.getAsLong());
     }
