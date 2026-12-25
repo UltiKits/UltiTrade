@@ -50,6 +50,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockingDetails;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 /**
  * A cancelled trade whose participant the server cannot resolve
@@ -109,6 +110,7 @@ class TradePendingReturnTest {
 
         service = new TradeService();
         UltiTradeTestHelper.setField(service, "plugin", plugin);
+        UltiTradeTestHelper.setField(service, "ui", UltiTradeTestHelper.mockGridUi());
         com.ultikits.plugins.trade.i18n.CatalogueText.install(service, "en");
         UltiTradeTestHelper.setField(service, "config", config);
         UltiTradeTestHelper.setField(service, "logService", logService);
@@ -288,6 +290,56 @@ class TradePendingReturnTest {
         assertThat(store.rows).as("nothing was saved").isEmpty();
         verify(logger).error(any(Throwable.class), argThat((String s) -> s.contains(away.getUniqueId().toString())
                 && s.contains("DIAMOND x10") && s.contains("DIAMOND_SWORD x1")));
+    }
+
+    @Test
+    @DisplayName("Neither saved nor dropped: the stake is held and saved once the store works again (UltiTrade#156)")
+    void aRefusedFallbackDropKeepsTheStake() throws Exception {
+        store.failInsert = true;
+        org.bukkit.event.Listener veto = new TradeRefusedDropTest.Veto();
+        server.getPluginManager().registerEvents(veto, MockBukkit.createMockPlugin());
+        TradeSession session = sessionWithStakes();
+
+        service.completeTrade(session);
+
+        assertThat(world.getEntitiesByClass(Item.class)).isEmpty();
+        assertThat(TradeUnverifiedUnloadTest.heldItems(service, session, away.getUniqueId()))
+                .containsExactlyInAnyOrder(new ItemStack(Material.DIAMOND, 10), namedSword());
+        verify(logger, never()).error(any(Throwable.class), argThat((String s) -> s.contains("they were dropped")));
+
+        store.failInsert = false;
+        server.getScheduler().performTicks(20);
+        service.cleanupExpiredTradeWindows();
+        assertThat(savedStacksOf(away)).containsExactlyInAnyOrder(new ItemStack(Material.DIAMOND, 10), namedSword());
+        assertThat(session.getState()).isEqualTo(TradeSession.TradeState.CANCELLED);
+    }
+
+    /** Paper adds an item in a chunk that is not loaded, but calls it valid only once the chunk is loaded. */
+    @Test
+    @DisplayName("A drop in a chunk that is not loaded counts as dropped, so it is not saved as well (UltiTrade#156)")
+    void aDropInAnUnloadedChunkIsNotAlsoSaved() throws Exception {
+        store.failInsert = true;
+        World far = mock(World.class);
+        Item added = mock(Item.class);
+        when(added.isValid()).thenReturn(false);
+        when(added.isDead()).thenReturn(false);
+        when(far.dropItemNaturally(any(), any())).thenReturn(added);
+        when(far.getName()).thenReturn("far");
+        org.bukkit.OfflinePlayer offline = mock(org.bukkit.OfflinePlayer.class);
+        when(offline.getLocation()).thenReturn(new org.bukkit.Location(far, 5000, 70, 5000));
+        TradeSession session = sessionWithStakes();
+        try (org.mockito.MockedStatic<org.bukkit.Bukkit> bukkit = org.mockito.Mockito.mockStatic(
+                org.bukkit.Bukkit.class, org.mockito.Mockito.CALLS_REAL_METHODS)) {
+            bukkit.when(() -> org.bukkit.Bukkit.getOfflinePlayer(away.getUniqueId())).thenReturn(offline);
+            service.cancelTrade(session, Text.plain("test"));
+            store.failInsert = false;
+            server.getScheduler().performTicks(400);
+            service.cleanupExpiredTradeWindows();
+        }
+
+        verify(far, org.mockito.Mockito.times(2)).dropItemNaturally(any(), any());
+        assertThat(store.rows).isEmpty();
+        assertThat(session.getState()).isEqualTo(TradeSession.TradeState.CANCELLED);
     }
 
     @Test
@@ -483,8 +535,8 @@ class TradePendingReturnTest {
         assertThat(count(joined, Material.EMERALD)).isEqualTo(4);
         assertThat(count(joined, Material.DIAMOND)).isZero();
         assertThat(joined.nextMessage()).isEqualTo(org.bukkit.ChatColor.GREEN + ("en".equals(language)
-                ? "Items kept for you from a cancelled trade have been returned to you."
-                : "已取消交易中为你保留的物品已发还给你。"));
+                ? "Items kept for you from a trade have been returned to you."
+                : "交易中为你保留的物品已发还给你。"));
         listener.onPlayerJoin(new PlayerJoinEvent(joined, "joined again"));
         PendingReturnJoins.finish(restarted, joined);
         listener.onPlayerJoin(new PlayerJoinEvent(saving(away), "partner joined"));

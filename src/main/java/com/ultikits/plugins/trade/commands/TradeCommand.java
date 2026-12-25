@@ -5,6 +5,7 @@ import static com.ultikits.plugins.trade.text.TradeText.arg;
 import com.ultikits.plugins.trade.entity.PlayerTradeSettings;
 import com.ultikits.plugins.trade.service.TradeLogService;
 import com.ultikits.plugins.trade.service.TradeService;
+import com.ultikits.plugins.trade.service.TradeTerms;
 import com.ultikits.plugins.trade.text.TradeText;
 import com.ultikits.ultitools.abstracts.command.BaseCommandExecutor;
 import com.ultikits.ultitools.annotations.command.*;
@@ -185,6 +186,17 @@ public class TradeCommand extends BaseCommandExecutor {
                     arg("time", time.format(new Date(claim.getClaimedAt()))),
                     arg("server", claim.getServer()),
                     arg("items", claim.getItems()));
+            TradeTerms terms = claim.getTerms();
+            if (terms != null) {
+                tradeText.send(sender, "pending_list_terms",
+                        arg("player", claim.getOwnerName()),
+                        arg("money", TradeService.exactAmount(terms.money())),
+                        arg("exp", terms.experience()),
+                        arg("other", terms.otherName()),
+                        arg("other_uuid", terms.otherUuid()),
+                        arg("other_money", TradeService.exactAmount(terms.otherMoney())),
+                        arg("other_exp", terms.otherExperience()));
+            }
         }
     }
 

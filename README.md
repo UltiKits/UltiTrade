@@ -24,7 +24,7 @@ UltiTrade 是一个功能完整的 Minecraft 玩家间交易系统插件，基�
 
 - 🚫 **玩家黑名单** - 屏蔽不想交易的玩家
 - 🔐 **交易开关** - 玩家可自主开关交易功能
-- ⚠️ **大额交易确认** - 超过阈值自动弹出确认界面
+- ⚠️ **大额交易确认** - 达到或超过阈值自动弹出确认界面
 - 📊 **交易日志** - 记录所有交易，支持自动清理
 - 📈 **PlaceholderAPI** - 交易统计变量支持
 
@@ -146,7 +146,7 @@ trade-tax: 0.0                # 金币交易税率（0-1）
 exp-tax-rate: 0.0             # 经验交易税率（0-1）
 
 # 大额交易确认
-confirm-threshold: 10000      # 确认阈值（金币或经验）
+confirm-threshold: 10000      # 确认阈值（金币或经验达到或超过此值需二次确认）
 
 # 日志设置
 enable-trade-log: true        # 启用交易日志
@@ -185,7 +185,7 @@ enable-clickable-buttons: true # 启用聊天可点击按钮
 ### 物品详情预览
 
 对方的报价区只读，保留物品原有的名称和提示，不附加耐久度或附魔说明。点击取回自己的物品时，物品先进光标；
-右键可拆堆，Shift 取回只移动能放入背包的量。成交或取消仍先进背包，装不下的掉在收件人脚边。
+右键可拆堆，Shift 取回只移动能放入背包的量。成交或取消仍先进背包，装不下的掉在收件人脚边；其他插件不允许掉落时，这部分会为收件人保留，下次进服领取。
 
 金币和经验通过输入框提交，取消输入返回交易窗。报价实际变化后，双方的确认按钮置灰并倒数三秒。
 大额交易仍用五行复核窗，按 Esc 返回主窗；进行中的交易始终保留开单时的标题。
@@ -301,16 +301,22 @@ players receive them when they join, and `/trade pending list` shows them. The s
 `plugins/UltiTools/UltiTrade/server-id`, so keep that file and never copy it to another server. A crash at the very moment
 items change hands can still duplicate them or bring back the previous offer. If the crash came while a trade was being
 paid out, its items stay held in the list: check both the payment and the inventories before you release or void them.
+For such an entry the list also names the other trader and the money and experience each side agreed to pay, before tax.
+Entries that a version before this one left behind do not have these details.
 
 进行中的交易里放入的物品会随改动保存。崩溃后再次启动时，它们会变成待领取记录：玩家进服时收到，`/trade pending list` 也会列出。
 服务器靠 `plugins/UltiTools/UltiTrade/server-id` 识别自己的交易，请保留该文件，不要复制到其他服务器。
 恰好在物品转手时崩溃，仍可能多出一份物品，或退回的是上一次的报价。如果崩溃发生在付款结算过程中，物品会留在暂扣清单里：
-请先核对付款和双方背包，再决定重发或作废。
+请先核对付款和双方背包，再决定重发或作废。清单会为这类条目列出对方玩家，以及双方约定支付的金币和经验（税前）。
+此前版本留下的条目没有这些信息。
 
 ## Cancelled-trade item returns / 取消交易后的物品返还
 
 Cancelling returns each participant's own stake. An online owner receives items in inventory; overflow
-drops at their actual feet. If the server cannot resolve an owner, **first save the stake for that owner**
+drops at their actual feet. If another plugin cancels that drop, the items it refused are saved in
+`trade_pending_returns` for that player; they receive them at a later join, once their inventory has room. The same
+applies to the items a completed trade gives. Items for a player who is dead at that moment are saved too and arrive
+after the respawn. If the server cannot resolve an owner, **first save the stake for that owner**
 in `trade_pending_returns`, even when their offline location is unavailable. A successful save keeps
 the items assigned to the original owner for their next join; a missing location alone never transfers ownership.
 
@@ -330,7 +336,8 @@ retain the items, an error names the owner, recipient and items for operator rec
 guarantees cover normal operation and normal restarts, not automatic exactly-once hard-crash recovery;
 held CLAIMED entries still need operator review below.
 
-取消交易后，各方取回自己的押物。在线物主先收进背包，余量掉在其真实脚下。服务器无法解析物主时，
+取消交易后，各方取回自己的押物。在线物主先收进背包，余量掉在其真实脚下。若其他插件取消了掉落，未能掉落的物品会存入 `trade_pending_returns`，
+等背包有空位后，下次进服时领取；成交得到的物品同样如此。交付时玩家已死亡的，物品也会先保存，重生后发还。服务器无法解析物主时，
 **先在 `trade_pending_returns` 中为原物主保存押物**，即使无法取得其离线位置也一样。保存成功后由原物主下次进服领取；
 仅仅缺少位置绝不会改变物品归属。
 
@@ -358,16 +365,9 @@ See [the 6.x to 7.x upgrade guide](docs/migration-6x-to-7x.md) before upgrading.
   The ERROR log includes the source, original owner, recipient and all serialized items. Reconcile storage and actual deliveries before replacing
   items ([UltiTrade #104](https://github.com/UltiKits/UltiTrade/issues/104)).
   **请在停服或卸载前结束交易。** 若待退没写成且数据库始终不可读，即使原主已上线也不自动退还；停服时数据库不可用且收件人离线同样可能丢失。ERROR 包含来源、原主、收件人和完整物品，补发前需对账。
-- **A drop veto can discard overflow from a full inventory.** When another plugin cancels the
-  `ItemSpawnEvent` for an item returned at the player's feet, the item does not appear in the world.
-  This also affects 6.x. UltiTrade does not bypass protection plugins; where drops are allowed,
-  full-inventory returns still drop at the player's feet. The framework's unload return has the same
-  limitation ([UltiTools-Reborn #1215](https://github.com/UltiKits/UltiTools-Reborn/issues/1215)).
 - **Failed pending-return rollback has an unverified slot risk.** The existing rollback removes
   matching items, not necessarily from the slots that received them. No fault-injection comparison
   has established whether it can undo the wrong slots. Normal collection is unchanged.
-- **满包退还遇掉落取消可能丢失物品。** 6.x 同样如此。模块不绕过取消 `ItemSpawnEvent` 的保护插件；允许掉落时仍照常落在脚边。
-  框架接管卸载退还时也受此限制（[UltiTools-Reborn #1215](https://github.com/UltiKits/UltiTools-Reborn/issues/1215)）。
 - **待退领取失败时，是否撤错背包格尚未证实。** 回撤按匹配物品移除，不保证移除刚放入的格位；未做故障对照，正常领取不变。
   升级前请阅读[迁移说明](docs/migration-6x-to-7x.md)。
 - **数据库变慢时，设置命令的回复会晚到。** `/trade toggle`、`/trade block` 和 `/trade unblock` 在后台读写数据库，不再让服务器等待

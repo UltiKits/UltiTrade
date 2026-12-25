@@ -29,7 +29,7 @@ class UltiTradeLanguageCatalogueTest {
     private static final List<String> NEW_KEYS = List.of("trade.gui.confirm_countdown", "trade.input.offer_changed",
             "trade.input.unsupported", "trade.input.timed_out", "trade.cancel.reason_player_died",
             "trade.cancel.reason_stake_save", "trade.pending.recovered",
-            "trade.message.pending_return_waiting", "trade.log.settings_load_failed",
+            "trade.pending.list_terms", "trade.message.pending_return_waiting", "trade.log.settings_load_failed",
             "trade.settings.loading", "trade.command.help.status_loading", "trade.log.settings_unfinished",
             "trade.log.settings_work_broken");
 
@@ -85,6 +85,41 @@ class UltiTradeLanguageCatalogueTest {
     private static final Set<String> STORAGE_RESULT_UNKNOWN = Set.of("trade.settings.not_saved",
             "trade.pending.resolve_failed", "trade.log.pending_return_resolve_failed");
 
+    /** Reworded after the migration (UltiKits/UltiTrade#156, #159, #160). The table keeps the old text. */
+    private static final Set<String> REWORDED = Set.of("trade.input.money_prompt", "trade.input.exp_prompt",
+            "trade.confirm.threshold", "trade.config.comment.confirm_threshold", "trade.log.pending_return_saved",
+            "trade.log.pending_return_delivered", "trade.message.pending_return_partial",
+            "trade.message.pending_return_retry", "trade.message.pending_return_held",
+            "trade.message.pending_return_delivered");
+
+    @Test
+    void theAmountFormDoesNotSendPlayersToTheChat() {
+        for (String locale : List.of("en", "zh")) {
+            var texts = CatalogueText.catalogue(locale);
+            for (String key : List.of("trade.input.money_prompt", "trade.input.exp_prompt")) {
+                assertThat(texts.get(key)).as("%s %s", locale, key).doesNotContain("聊天").doesNotContainIgnoringCase("chat");
+            }
+        }
+    }
+
+    /** The second confirmation opens at the threshold itself. */
+    @Test
+    void theThresholdTextsIncludeTheThreshold() {
+        for (String key : List.of("trade.confirm.threshold", "trade.config.comment.confirm_threshold")) {
+            assertThat(CatalogueText.catalogue("en").get(key)).as(key).contains("at or above");
+            assertThat(CatalogueText.catalogue("zh").get(key)).as(key).contains("达到或超过");
+        }
+    }
+
+    /** The items of a completed trade can be kept too, when they do not fit and may not drop. */
+    @Test
+    void theTextsAboutKeptItemsDoNotSayThatTheTradeWasCancelled() {
+        for (String key : REWORDED) {
+            assertThat(CatalogueText.catalogue("en").get(key)).as(key).doesNotContainIgnoringCase("cancelled");
+            assertThat(CatalogueText.catalogue("zh").get(key)).as(key).doesNotContain("取消");
+        }
+    }
+
     @Test
     void eachMigrationRowKeepsTheOriginalTextAndNamedPlaceholders() throws Exception {
         var keys = new HashSet<>(TradeKeys.all().values());
@@ -117,6 +152,14 @@ class UltiTradeLanguageCatalogueTest {
                 if (row.group(1).equals("trade.log.pending_return_lookup_failed")) {
                     assertThat(zh.get(row.group(1))).contains("<player>", "在线期间");
                     assertThat(en.get(row.group(1))).contains("<player>", "while the player is online");
+                    continue;
+                }
+                if (REWORDED.contains(row.group(1))) {
+                    Pattern.compile("\\{([A-Z_]+)}").matcher(row.group(2)).results()
+                            .map(name -> "<" + name.group(1).toLowerCase(Locale.ROOT) + ">").forEach(name -> {
+                                assertThat(zh.get(row.group(1))).contains(name);
+                                assertThat(en.get(row.group(1))).contains(name);
+                            });
                     continue;
                 }
                 assertSameRendering(row.group(1), row.group(2), zh.get(row.group(1)));

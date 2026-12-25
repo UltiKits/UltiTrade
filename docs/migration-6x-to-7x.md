@@ -21,10 +21,8 @@
   serialized items. Reconcile the storage
   and actual deliveries before replacing items; the log is not a backup or an automatic recovery
   queue ([UltiTrade #104](https://github.com/UltiKits/UltiTrade/issues/104)).
-- If another plugin cancels an `ItemSpawnEvent` for overflow from a full inventory, the returned
-  stake can disappear. This affects 6.x as well. UltiTrade respects the veto and retains the ordinary
-  drop-at-feet behavior when the event is not cancelled. Framework-managed unload returns have the
-  same limitation ([UltiTools-Reborn #1215](https://github.com/UltiKits/UltiTools-Reborn/issues/1215)).
+- Overflow from a full inventory still drops at the player's feet. If another plugin cancels the `ItemSpawnEvent`,
+  the items are saved for that player and handed over at a later join; up to 4.0.0, and in 6.x, they disappeared.
 - Normal pending item collection is unchanged. On a failed claim the existing rollback removes
   the same kind and quantity of items, not the specific slots that received them. Whether a failed
   claim can undo the wrong slot or affect the total has not been verified with a fault-injection
