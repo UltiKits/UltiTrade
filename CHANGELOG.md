@@ -55,11 +55,11 @@ version: [4.0.1](https://github.com/UltiKits/UltiTrade/blob/v4.1.0/CHANGELOG.md#
 
 ### Changed
 
-- Items of a cancelled or completed trade that do not fit in the inventory still drop at the recipient's feet, but now only
-  that player can pick them up. The same applies when the module or the server stops during a trade, and to items that are
+- Items of a cancelled or completed trade that do not fit in the inventory still drop at the recipient's feet, but now no
+  other player can pick them up. The same applies when the module or the server stops during a trade, and to items that are
   dropped where an offline owner was last seen. The items of a player who dies during a trade without `keepInventory`
   remain ordinary death drops, which anybody can pick up.
-  取消或完成交易时，背包放不下的物品仍掉在收件人脚边，但现在只有收件人能捡。交易进行中模块停用或停服，以及物品掉落在离线原主最后所在位置时，
+  取消或完成交易时，背包放不下的物品仍掉在收件人脚边，但现在其他玩家捡不走。交易进行中模块停用或停服，以及物品掉落在离线原主最后所在位置时，
   同样如此。未开启 `keepInventory` 时，交易中死亡的玩家押入的物品仍是普通的死亡掉落，谁都能捡。
 - For an entry that an interrupted settlement left, `/trade pending list` and the warning at the start now say who offered
   the items, who is to receive them, and which command to use after checking the payment. This includes entries of 4.0.0,
