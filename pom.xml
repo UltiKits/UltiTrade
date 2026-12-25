@@ -6,7 +6,7 @@
 
     <groupId>com.ultikits.plugins</groupId>
     <artifactId>UltiTrade</artifactId>
-    <version>4.0.3</version>
+    <version>4.1.0</version>
     <packaging>jar</packaging>
 
     <name>UltiTrade</name>

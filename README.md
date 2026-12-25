@@ -180,7 +180,8 @@ last ten seconds (with a limit of ten seconds or less, the opening notice and th
 "trade window time limit reached; nothing was transferred" under `language: en`.
 
 Expiry uses the same return path as `/trade cancel`: each player gets their own items back, overflow
-drops at the owner's feet, and an unavailable player's items are kept in the existing pending-return
+drops at the owner's feet, where only they can pick it up, and an unavailable player's items are
+kept in the existing pending-return
 system. Money and experience have not been taken, so neither changes. A confirmation after the
 deadline cannot complete the trade while waiting for the next timer check. The check runs on the
 server thread every 20 ticks; a lagging server acts on the next available check, not on an async
@@ -193,7 +194,7 @@ removed: explicitly set `window-timeout` to opt in. `enable-bossbar` still contr
 
 设置 `window-timeout: 120` 可让已打开的交易在两分钟后取消，默认 `0` 不限时，有效范围为 0-600 秒。
 它与请求超时分别计时；修改物品、金币、经验或确认都不会重置。双方开窗时获知总时长，最后十秒收到一次提醒（时限不超过十秒时，开窗通知与提醒同时到达），
-到期经原取消流程各自退回物品、放不下则掉落在原主脚下，离线物品沿用待返还机制，金币和经验不变。
+到期经原取消流程各自退回物品、放不下则掉落在原主脚下（只有原主能捡），离线物品沿用待返还机制，金币和经验不变。
 重载只影响之后打开的新交易，旧交易保留原时限；旧键 `trade-timeout` 仍无效，必须明确设置新键来启用。
 
 ```yaml
@@ -257,12 +258,20 @@ The number of trades, the money, the experience and the last trade time count co
 ### 物品详情预览
 
 对方的报价区只读，保留物品原有的名称和提示，不附加耐久度或附魔说明。点击取回自己的物品时，物品先进光标；
-右键可拆堆，Shift 取回只移动能放入背包的量。成交或取消仍先进背包，装不下的掉在收件人脚边；其他插件不允许掉落时，这部分会为收件人保留，下次进服领取。
+右键可拆堆，Shift 取回只移动能放入背包的量。成交或取消仍先进背包，装不下的掉在收件人脚边，只有收件人能捡；其他插件不允许掉落时，这部分会为收件人保留，下次进服领取。
 
 金币和经验通过输入框提交，取消输入返回交易窗。报价实际变化后，双方的确认按钮置灰并倒数三秒。
 大额交易仍用五行复核窗，按 Esc 返回主窗；进行中的交易始终保留开单时的标题。
 
 ## 📝 更新日志
+
+### v4.1.0 (2026-12-25)
+
+- 退回或买到的物品放不进背包时，掉在脚边后只有收件人能捡。新增 `/trade pending return <id>`，把结算中断留下的物品退给押入它们的玩家。从 4.0.x 升级时，
+  停服后更换 JAR 即可；共用数据库的服务器要一起更新。Returned or bought items that do not fit in the inventory now
+  lie at the recipient's feet for that player only. `/trade pending return <id>` gives the items of an interrupted
+  settlement back to the player who offered them. From 4.0.x, stop the server and replace the JAR; update servers that
+  share a database together.
 
 ### v4.0.3 (2026-12-25)
 
@@ -432,7 +441,9 @@ like one that 4.0.0 left. If you have used `redeliver` for an entry before, do n
 ## Cancelled-trade item returns / 取消交易后的物品返还
 
 Cancelling returns each participant's own stake. An online owner receives items in inventory; overflow
-drops at their actual feet. If another plugin cancels that drop, the items it refused are saved in
+drops at their actual feet, and only they can pick it up. The items of a player who dies during a trade without
+`keepInventory` are part of their death drops, which anybody can pick up. If another plugin cancels an
+overflow drop, the items it refused are saved in
 `trade_pending_returns` for that player; they receive them at a later join, once their inventory has room. The same
 applies to the items a completed trade gives. Items for a player who is dead at that moment are saved too and arrive
 after the respawn. After both players have confirmed, a death still ends the trade if the player has not respawned by
@@ -441,7 +452,8 @@ in `trade_pending_returns`, even when their offline location is unavailable. A s
 the items assigned to the original owner for their next join; a missing location alone never transfers ownership.
 
 Only after that save fails does fallback apply: drop at the original owner's real last position if
-available; otherwise return the stake to the **original trade initiator**. An online initiator receives
+available, where only that owner can pick them up; otherwise return the stake to the **original trade
+initiator**. An online initiator receives
 items through the same inventory/actual-feet overflow path and is told: "The other trader's staked items
 could not be saved for them and their location is unavailable; the items have been returned to you."
 An offline initiator has the items saved under their UUID for their next join. Every redirect writes an
@@ -456,13 +468,14 @@ retain the items, an error names the owner, recipient and items for operator rec
 guarantees cover normal operation and normal restarts, not automatic exactly-once hard-crash recovery;
 held CLAIMED entries still need operator review below.
 
-取消交易后，各方取回自己的押物。在线物主先收进背包，余量掉在其真实脚下。若其他插件取消了掉落，未能掉落的物品会存入 `trade_pending_returns`，
+取消交易后，各方取回自己的押物。在线物主先收进背包，余量掉在其真实脚下，只有本人能捡。未开启 `keepInventory` 时，
+交易中死亡的玩家押入的物品属于死亡掉落，谁都能捡。若其他插件取消了掉落，未能掉落的物品会存入 `trade_pending_returns`，
 等背包有空位后，下次进服时领取；成交得到的物品同样如此。交付时玩家已死亡的，物品也会先保存，重生后发还。
 双方确认后有玩家死亡，且到金币、经验和物品易手时尚未重生的，仍会取消交易。服务器无法解析物主时，
 **先在 `trade_pending_returns` 中为原物主保存押物**，即使无法取得其离线位置也一样。保存成功后由原物主下次进服领取；
 仅仅缺少位置绝不会改变物品归属。
 
-只有保存失败后才降级：若原物主真实位置可用，沿用在该位置掉落的处理；否则改交**最初发起交易的人**。
+只有保存失败后才降级：若原物主真实位置可用，沿用在该位置掉落的处理（只有原物主能捡）；否则改交**最初发起交易的人**。
 发起人在线时按背包优先、真实脚下掉落余量处理，并收到「无法为对方保存押物且无法取得其位置；其押入的物品已返还给你。」
 发起人离线时按其 UUID 保存，供下次进服领取。每次重定向都记录 WARNING 日志，包含原物主、收件人、物品类型与数量。
 已重定向的押物不会再由原物主领取；发起人自己的押物始终归本人。
@@ -588,7 +601,8 @@ See [the 6.x to 7.x upgrade guide](docs/migration-6x-to-7x.md) before upgrading.
   players get their items back and the saved copies are removed from the database. If the database cannot be reached,
   the module keeps trying for up to 30 seconds. If the database is still away then, the console prints
   `Stake cleanup incomplete at shutdown.` with the IDs of the `trade_pending_returns` rows that are left. Check that the players have the items; what did not
-  fit in a full inventory lies on the ground where the player stood. Then delete those rows before you start the server
+  fit in a full inventory lies on the ground where the player stood, and only that player can pick
+  it up. Then delete those rows before you start the server
   again, or the players receive the items a second time (UltiKits/UltiTrade#140).
 - **Do not kill a server that stops slowly because the database does not answer.** The module waits up to 30 seconds
   for the return of an offline player that is being saved, and then up to 30 seconds for the clean-up above; a database
@@ -665,7 +679,7 @@ See [the 6.x to 7.x upgrade guide](docs/migration-6x-to-7x.md) before upgrading.
   但 MySQL 之后仍可能完成这次写入。若 `/trade pending redeliver` 或 `/trade pending void` 提示结果未知，请先用 `/trade pending list` 核对，再重试或手动补发物品。
 - **停服时数据库断线可能使押入的物品退还两次。** 带着进行中的交易停服时，物品会退回玩家背包，数据库里保存的副本随后删除。
   若此时连不上数据库，本模块会在最多 30 秒内反复重试。若到时仍连不上，控制台会打印 `Stake cleanup incomplete at shutdown.` 和 `trade_pending_returns` 表中剩余行的 ID。请先确认玩家已持有这些物品
-  （背包已满时，装不下的会掉在玩家脚下），再删除这些行，然后启动服务器；不删除，玩家会再次收到同样的物品（UltiKits/UltiTrade#140）。
+  （背包已满时，装不下的会掉在玩家脚下，只有该玩家能捡），再删除这些行，然后启动服务器；不删除，玩家会再次收到同样的物品（UltiKits/UltiTrade#140）。
 - **数据库无响应时停服会变慢，请不要强制结束进程。** 本模块最多等待 30 秒，让正在保存的离线玩家退还物品写完，随后最多再用 30 秒完成上述清理；
   数据库若一直等到超时才报错，还会更久：每笔已完成但尚未写入交易日志和统计的交易，最多要等三次失败的写入尝试。请把面板、容器或系统服务的停止超时设为至少两分钟。若提前被强制结束，数据库里仍有保存的副本：
   离线玩家下次进服时会收到一次物品，但已经拿回物品的玩家可能再收到一次（UltiKits/UltiTrade#143）。
