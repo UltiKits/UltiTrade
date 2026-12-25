@@ -7,6 +7,7 @@ import com.ultikits.ultitools.scheduling.Scheduler;
 import com.ultikits.ultitools.scheduling.TaskContext;
 import com.ultikits.ultitools.scheduling.TaskHandle;
 import com.ultikits.ultitools.ui.ContainerSpec;
+import com.ultikits.ultitools.ui.Delivery;
 import com.ultikits.ultitools.ui.Grid;
 import com.ultikits.ultitools.ui.GridSession;
 import com.ultikits.ultitools.ui.SlotContainer;
@@ -43,6 +44,7 @@ import org.mockbukkit.mockbukkit.services.ServicesManagerMock;
 
 import java.lang.reflect.Field;
 import java.time.Duration;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.logging.Logger;
@@ -90,6 +92,8 @@ public final class UltiTradeTestHelper {
             when(container.contents()).thenReturn(spec.initial());
             return container;
         });
+        when(ui.deliver(any(Player.class), anyList())).thenAnswer(invocation -> deliverAtTheFeet(
+                invocation.getArgument(0), invocation.getArgument(1)));
         when(ui.show(any(Player.class), any(Grid.class))).thenAnswer(invocation -> {
             GridSession view = mock(GridSession.class);
             when(view.result()).thenReturn(new CompletableFuture<>());
@@ -97,6 +101,12 @@ public final class UltiTradeTestHelper {
             return view;
         });
         return ui;
+    }
+
+    /** What {@code UiService#deliver} does for a full inventory, without the tick it waits. */
+    private static CompletableFuture<Delivery> deliverAtTheFeet(Player player, List<ItemStack> items) {
+        items.forEach(item -> player.getWorld().dropItemNaturally(player.getLocation(), item));
+        return CompletableFuture.completedFuture(new Delivery(List.of(), items, List.of()));
     }
 
     /**
@@ -312,7 +322,7 @@ public final class UltiTradeTestHelper {
     }
 
     /**
-     * Matcher for a stack delivered through {@code TradeService#giveOrDrop}, which hands the inventory a
+     * Matcher for a stack delivered by {@code TradeService}, which hands the inventory a
      * copy rather than the caller's own object (UltiKits/UltiTrade#37).
      * <p>
      * Identity matching cannot be used for a delivered stack under this fixture: measured, a real

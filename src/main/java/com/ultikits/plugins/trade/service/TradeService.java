@@ -136,6 +136,8 @@ public class TradeService {
     private boolean localPendingStore;
     private final Map<String, StakeTransfer> stakeTransfers = new LinkedHashMap<>();
     private final Map<PlayerDeathEvent, StakeTransfer> deathTransfers = new IdentityHashMap<>();
+    /** The player of the death event being handled, if they keep their inventory. */
+    private Player keepingInventory;
     // Returns of offline owners are stored off the server thread, one at a time (UltiKits/UltiTrade#143).
     private java.util.concurrent.Executor returnWriter = Thread::startVirtualThread;
     private CompletableFuture<Void> returnWrites = CompletableFuture.completedFuture(null);
@@ -1296,10 +1298,12 @@ public class TradeService {
             // A payment can disconnect its recipient. Park the exact offers for review
             // before calling the economy, then resume on the server thread next tick.
             if (journal != null) {
-                Map<String, UUID> buyers = new LinkedHashMap<>();
+                Map<String, StakeJournal.Buyer> buyers = new LinkedHashMap<>();
                 for (var transfer : transfers) {
                     if (session.hasBoundStake(transfer.owner) && !transfer.remaining().isEmpty()) {
-                        buyers.put(transfer.key(), session.getOtherPlayer(transfer.owner));
+                        UUID buyer = session.getOtherPlayer(transfer.owner);
+                        buyers.put(transfer.key(),
+                                new StakeJournal.Buyer(buyer, TradeTerms.of(session, buyer).toYaml()));
                     }
                 }
                 if (!buyers.isEmpty()) {
@@ -1595,7 +1599,7 @@ public class TradeService {
      * UltiTools-Reborn#625 -- is printed as {@code String.valueOf} prints it, because {@code BigDecimal.valueOf} throws for
      * it, and a throw here would escape the money path after money had moved (gate-1 F5 of PR #66).
      */
-    private static String exactAmount(double amount) {
+    public static String exactAmount(double amount) {
         return Double.isFinite(amount) ? BigDecimal.valueOf(amount).toPlainString() : String.valueOf(amount);
     }
 
@@ -1703,14 +1707,24 @@ public class TradeService {
     }
 
     public void cancelTradeOnDeath(PlayerDeathEvent event) {
-        cancelTradeByPlayer(event.getEntity(), event);
+        keepingInventory = event.getKeepInventory() ? event.getEntity() : null;
+        try {
+            cancelTradeByPlayer(event.getEntity(), event);
+        } finally {
+            keepingInventory = null;
+        }
     }
 
     public void finishDeathTransfer(PlayerDeathEvent event) {
         StakeTransfer transfer = deathTransfers.remove(event);
         if (transfer != null && event.isCancelled()) {
             stakeTransfers.put(transfer.key(), transfer);
-            processReturns(transfer.session.getSessionId(), transfer.owner, false);
+            keepingInventory = event.getEntity(); // the server revives them after this event
+            try {
+                processReturns(transfer.session.getSessionId(), transfer.owner, false);
+            } finally {
+                keepingInventory = null;
+            }
         }
     }
 
@@ -1721,41 +1735,6 @@ public class TradeService {
         }
     }
     
-    /**
-     * Give an item to a player, dropping at the player's own feet whatever the inventory cannot
-     * hold.
-     * <p>
-     * {@link org.bukkit.inventory.Inventory#addItem(ItemStack...)} returns the stacks it could not
-     * store. Discarding that return value destroys them, which is what UltiKits/UltiTrade#20
-     * reported for the trade window's remove-item click. Every path in this module that hands an
-     * item back to a player goes through this one method, so no call site can discard the leftover
-     * again.
-     *
-     * The item is copied before delivery. {@code CraftInventory#addItem} reports its leftover by
-     * calling {@code setAmount} on the stack it is given, so passing a caller's own object rewrites it:
-     * for a merge into an existing partial stack that left the trade session recording a smaller amount
-     * than the player actually staked, and the trade log serialises the session
-     * (UltiKits/UltiTrade#37).
-     *
-     * @param player the player to give the item to, and at whose location any overflow is dropped;
-     *               must not be {@code null}
-     * @param item   the item to give; {@code null} or an empty stack is nothing to give and is ignored
-     * @throws IllegalArgumentException if {@code player} is {@code null}
-     * @since 1.0.0
-     */
-    public void giveOrDrop(Player player, ItemStack item) {
-        if (player == null) {
-            throw new IllegalArgumentException("player must not be null");
-        }
-        if (item == null || item.getType().isAir()) {
-            return;
-        }
-        HashMap<Integer, ItemStack> overflow = player.getInventory().addItem(item.clone());
-        for (ItemStack drop : overflow.values()) {
-            player.getWorld().dropItemNaturally(player.getLocation(), drop);
-        }
-    }
-
     // ==================== Stakes of an owner the server could not find (UltiKits/UltiTrade#32) ====================
 
     private static final class StakeTransfer {
@@ -1769,6 +1748,12 @@ public class TradeService {
         boolean mayHavePersisted;
         boolean paid;
         boolean waitForBuyer;
+        /** The framework delivers {@link #taken} on the next tick; until then nothing else may touch the items. */
+        boolean delivering;
+        /** The recipient could not get {@link #taken}, so it is stored for them although they may be online. */
+        boolean undelivered;
+        /** Part of the stake has reached the recipient or the ground, so its escrow row lists too much. */
+        boolean partlyHandedOver;
 
         StakeTransfer(TradeSession session, UUID owner) {
             this.session = session;
@@ -1807,7 +1792,11 @@ public class TradeService {
 
     private void returnFromUnloadedContainer(TradeSession trade, UUID owner, UUID contributor, List<ItemStack> items) {
         var transfer = new StakeTransfer(trade, owner);
-        undeliveredOnUnload.add(transfer.key());
+        // The escrow row lists the whole offer. If the framework has handed over part of it, the row must not stay for
+        // the next start, even if these items cannot be saved.
+        if (amount(items) == amount(trade.snapshotAuditItems(owner))) {
+            undeliveredOnUnload.add(transfer.key());
+        }
         transfer.taken = items.stream().map(ItemStack::clone).collect(java.util.stream.Collectors.toCollection(ArrayList::new));
         if (!owner.equals(contributor)) {
             reportStake(transfer, items, "unloaded contents have no matching contributor: " + contributor, null);
@@ -1842,9 +1831,14 @@ public class TradeService {
         try {
             boolean checkStorage = lastAttempt || returnBackoff == 0 || Bukkit.getCurrentTick() - nextReturnCheck >= 0;
             for (StakeTransfer transfer : new ArrayList<>(stakeTransfers.values())) {
-                if ((sessionId != null && !sessionId.equals(transfer.session.getSessionId()))
+                if ((transfer.delivering && !lastAttempt)
+                        || (sessionId != null && !sessionId.equals(transfer.session.getSessionId()))
                         || (joining != null && !joining.equals(transfer.recipient))
                         || (transfer.session.getState() == TradeSession.TradeState.SETTLING && !transfer.paid)) {
+                    continue;
+                }
+                if (transfer.delivering) {
+                    giveUp(transfer); // the framework ends every delivery before a stop, unless it failed
                     continue;
                 }
                 try {
@@ -1854,10 +1848,13 @@ public class TradeService {
                         continue;
                     }
                     Player recipient = Bukkit.getPlayer(transfer.recipient);
-                    if (recipient != null && transfer.expected == null) {
+                    if (recipient != null && transfer.expected == null && !transfer.undelivered) {
                         deliverStake(transfer, recipient);
-                        finishTransfer(transfer);
-                    } else if ((checkStorage || transfer.write != null) && !transfer.waitForBuyer) {
+                        if (transfer.delivering || !transfer.undelivered) {
+                            continue;
+                        }
+                    }
+                    if ((checkStorage || transfer.write != null) && !transfer.waitForBuyer) {
                         if (!lastAttempt && !transfer.session.stakesSaved() && !transfer.session.stakeSaveFailed()) {
                             transfer.take();
                             continue;
@@ -1885,10 +1882,7 @@ public class TradeService {
                     logQuietly(() -> plugin.getLogger().error(failure, "Stake return failed: " + transfer.id()));
                 }
                 if (lastAttempt && stakeTransfers.containsKey(transfer.key())) {
-                    reportStake(transfer, transfer.remaining(),
-                            transfer.expected == null ? "not delivered" : "return outcome unknown", null);
-                    undeliveredOnUnload.add(transfer.key());
-                    finishTransfer(transfer);
+                    giveUp(transfer);
                 }
             }
         } finally {
@@ -1902,6 +1896,15 @@ public class TradeService {
                 }
             }
         }
+    }
+
+    private void giveUp(StakeTransfer transfer) {
+        reportStake(transfer, transfer.remaining(),
+                transfer.expected == null ? "not delivered" : "return outcome unknown", null);
+        if (!transfer.partlyHandedOver) {
+            undeliveredOnUnload.add(transfer.key());
+        }
+        finishTransfer(transfer);
     }
 
     /**
@@ -2048,34 +2051,78 @@ public class TradeService {
         }
     }
 
+    /**
+     * Puts the items into the player's inventory and has the framework drop the rest at their feet. The transfer ends
+     * when nothing is left; what another plugin does not let drop stays in it and is stored for the player
+     * (UltiKits/UltiTrade#156). So is everything for a dead player, because respawning discards the inventory.
+     */
     private void deliverStake(StakeTransfer transfer, Player player) {
         transfer.take();
+        if (player.isDead() && player != keepingInventory) {
+            finishDelivery(transfer, transfer.taken);
+            return;
+        }
+        var inventory = player.getInventory();
+        int offered = amount(transfer.taken);
+        List<ItemStack> overflow = new ArrayList<>();
         while (!transfer.taken.isEmpty()) {
-            ItemStack item = transfer.taken.get(0);
-            World world = player.getWorld();
-            Location location = player.getLocation();
-            org.bukkit.inventory.PlayerInventory inventory = player.getInventory();
-            ItemStack input = item.clone();
-            transfer.taken.remove(0);
-            Collection<ItemStack> overflow;
+            ItemStack item = transfer.taken.remove(0);
             try {
-                overflow = inventory.addItem(input).values();
+                overflow.addAll(inventory.addItem(item.clone()).values());
             } catch (RuntimeException uncertain) {
                 reportStake(transfer, Collections.singletonList(item), "inventory movement not verified", uncertain);
-                continue;
             }
-            dropStake(transfer, overflow, world, location);
+        }
+        transfer.taken.addAll(overflow);
+        transfer.partlyHandedOver |= amount(overflow) < offered;
+        if (overflow.isEmpty()) {
+            finishTransfer(transfer);
+        } else if (shuttingDown) {
+            // The framework delivers nothing more for this module.
+            finishDelivery(transfer, dropStake(transfer, overflow, player.getWorld(), player.getLocation()));
+        } else {
+            transfer.delivering = true;
+            ui.deliver(player, overflow).thenAccept(delivery -> {
+                List<ItemStack> undelivered = new ArrayList<>(delivery.undelivered());
+                if (player.isDead() && !delivery.given().isEmpty()) {
+                    // They died since: what went into the emptied inventory would be lost when they respawn.
+                    player.getInventory().removeItem(delivery.given().toArray(new ItemStack[0]));
+                    undelivered.addAll(delivery.given());
+                }
+                finishDelivery(transfer, undelivered);
+                processReturns(null, false);
+            });
         }
     }
 
-    private void dropStake(StakeTransfer transfer, Collection<ItemStack> stacks, World world, Location location) {
+    private void finishDelivery(StakeTransfer transfer, List<ItemStack> undelivered) {
+        transfer.delivering = false;
+        transfer.partlyHandedOver |= amount(undelivered) < amount(transfer.taken);
+        transfer.taken = new ArrayList<>(undelivered);
+        transfer.undelivered = !undelivered.isEmpty();
+        if (transfer.undelivered) {
+            transfer.waitForBuyer = false;
+        } else {
+            finishTransfer(transfer);
+        }
+    }
+
+    /**
+     * Drops the stacks and returns those that another plugin kept out of the world. The server removes such an item at
+     * once. {@code isValid} would not tell: it is also false for an item that was dropped in a chunk that is not loaded.
+     */
+    private List<ItemStack> dropStake(StakeTransfer transfer, List<ItemStack> stacks, World world, Location location) {
+        List<ItemStack> refused = new ArrayList<>();
         for (ItemStack stack : stacks) {
             try {
-                world.dropItemNaturally(location, stack);
+                if (world.dropItemNaturally(location, stack).isDead()) {
+                    refused.add(stack);
+                }
             } catch (RuntimeException uncertain) {
                 reportStake(transfer, Collections.singletonList(stack), "drop not verified", uncertain);
             }
         }
+        return refused;
     }
 
     private ReturnWrite.Outcome finishStoredReturn(StakeTransfer transfer, Player recipient, boolean now) {
@@ -2088,9 +2135,14 @@ public class TradeService {
         } else if (outcome == ReturnWrite.Outcome.NOT_WRITTEN) {
             transfer.expected = null;
             transfer.mayHavePersisted = false;
+            if (recipient != null && transfer.undelivered && !shuttingDown) {
+                return ReturnWrite.Outcome.UNRESOLVED; // neither way works now, so the store is tried again later
+            }
+            transfer.undelivered = false;
             if (recipient != null) {
                 deliverStake(transfer, recipient);
-                finishTransfer(transfer);
+            } else if (transfer.paid && transfer.partlyHandedOver) {
+                return ReturnWrite.Outcome.UNRESOLVED; // no escrow row will cover the rest after a stop
             } else if (transfer.paid) {
                 transfer.waitForBuyer = true;
             } else {
@@ -2107,20 +2159,27 @@ public class TradeService {
         Location where = lastKnownLocation(transfer.owner);
         if (where != null) {
             transfer.take();
-            int count = transfer.taken.size();
-            String summary = summarize(transfer.taken);
             World world = where.getWorld();
-            List<ItemStack> drops = new ArrayList<>(transfer.taken);
-            transfer.taken.clear();
-            dropStake(transfer, drops, world, where);
-            finishTransfer(transfer);
+            List<ItemStack> refused = dropStake(transfer, transfer.taken, world, where);
+            List<ItemStack> dropped = new ArrayList<>(transfer.taken);
+            dropped.removeIf(stack -> refused.stream().anyMatch(kept -> kept == stack));
+            if (dropped.isEmpty()) {
+                return ReturnWrite.Outcome.UNRESOLVED;
+            }
+            int count = dropped.size();
+            String summary = summarize(dropped);
+            transfer.partlyHandedOver = true;
+            transfer.taken = new ArrayList<>(refused);
+            if (refused.isEmpty()) {
+                finishTransfer(transfer);
+            }
             logQuietly(() -> plugin.getLogger().error(new IllegalStateException("Pending return not saved"),
                     tradeText.log("log_pending_return_save_failed",
                             arg("player", describeOwner(transfer.owner)),
                             arg("count", String.valueOf(count)),
                             arg("location", world.getName() + " " + where.getBlockX() + " " + where.getBlockY() + " " + where.getBlockZ()),
                             arg("items", summary))));
-            return ReturnWrite.Outcome.NOT_WRITTEN;
+            return refused.isEmpty() ? ReturnWrite.Outcome.NOT_WRITTEN : ReturnWrite.Outcome.UNRESOLVED;
         }
         UUID initiator = transfer.session.getPlayer1();
         if (transfer.owner.equals(initiator)) {
@@ -2136,7 +2195,6 @@ public class TradeService {
             return finishStoredReturn(transfer, null, now);
         }
         deliverStake(transfer, player);
-        finishTransfer(transfer);
         logQuietly(() -> tradeText.send(player, "message_pending_return_redirected"));
         return ReturnWrite.Outcome.NOT_WRITTEN;
     }
@@ -2162,7 +2220,7 @@ public class TradeService {
                 entry.setCreatedAt(System.currentTimeMillis());
                 transfer.expected = entry;
             }
-            boolean online = Bukkit.getPlayer(transfer.recipient) != null;
+            boolean online = Bukkit.getPlayer(transfer.recipient) != null && !transfer.undelivered;
             var write = new ReturnWrite(pendingReturns, transfer.expected,
                     journal != null && transfer.session.hasBoundStake(transfer.owner)
                             ? StakeJournal.stakeId(transfer.key()) : null,
@@ -2617,14 +2675,21 @@ public class TradeService {
         private final String items;
         private final long claimedAt;
         private final String server;
+        private final TradeTerms terms;
 
         public HeldClaim(String id, String ownerUuid, String ownerName, String items, long claimedAt, String server) {
+            this(id, ownerUuid, ownerName, items, claimedAt, server, null);
+        }
+
+        public HeldClaim(String id, String ownerUuid, String ownerName, String items, long claimedAt, String server,
+                         TradeTerms terms) {
             this.id = id;
             this.ownerUuid = ownerUuid;
             this.ownerName = ownerName;
             this.items = items;
             this.claimedAt = claimedAt;
             this.server = server;
+            this.terms = terms;
         }
 
         public String getId() {
@@ -2649,6 +2714,11 @@ public class TradeService {
 
         public String getServer() {
             return server;
+        }
+
+        /** What was agreed, for an entry left by an interrupted payout; {@code null} for any other entry. */
+        public TradeTerms getTerms() {
+            return terms;
         }
     }
 
@@ -2700,13 +2770,17 @@ public class TradeService {
         } catch (RuntimeException e) {
             name = null;
         }
-        String items;
+        String items = "?";
+        TradeTerms terms = null;
         try {
-            items = summarize(deserializeStacks(entry.getAfterDelivery()));
+            YamlConfiguration stored = parseStake(entry.getAfterDelivery());
+            terms = TradeTerms.read(stored);
+            items = summarize(stacksOf(stored));
         } catch (RuntimeException e) {
-            items = "?";
+            // listed without what cannot be read
         }
-        return new HeldClaim(entry.getId(), entry.getOwnerUuid(), name == null ? "?" : name, items, claimedAt, server);
+        return new HeldClaim(entry.getId(), entry.getOwnerUuid(), name == null ? "?" : name, items, claimedAt, server,
+                terms);
     }
 
     /**
@@ -3138,12 +3212,20 @@ public class TradeService {
      * @throws IllegalStateException if the text does not read back as a list of item stacks
      */
     static List<ItemStack> deserializeStacks(String text) {
+        return stacksOf(parseStake(text));
+    }
+
+    private static YamlConfiguration parseStake(String text) {
         YamlConfiguration yaml = new YamlConfiguration();
         try {
             yaml.loadFromString(text == null ? "" : text);
         } catch (org.bukkit.configuration.InvalidConfigurationException e) {
             throw new IllegalStateException("saved stake is not valid YAML", e);
         }
+        return yaml;
+    }
+
+    private static List<ItemStack> stacksOf(YamlConfiguration yaml) {
         List<?> raw = yaml.getList("items");
         if (raw == null || raw.isEmpty()) {
             throw new IllegalStateException("saved stake holds no items");

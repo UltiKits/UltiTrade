@@ -16,6 +16,24 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   MySQL 无响应时，玩家进服不再卡住服务器：交易设置和待退还物品列表改为在后台读取。列表读取失败时，本模块会在玩家在线期间重试，
   数据库恢复后自动发还物品，无需重新进服。
 
+- Items are no longer lost when a trade ends, the player's inventory is full and another plugin cancels the drop. They
+  are saved for the player, who receives them at a later join once there is room
+  ([#156](https://github.com/UltiKits/UltiTrade/issues/156)).
+  交易结束时背包已满、且其他插件取消了掉落的，物品不再丢失：会为玩家保留，等背包有空位后，下次进服时发还。
+- A player who dies while a confirmed trade is being paid out no longer loses the items they bought. The items went into
+  the dead player's inventory, which respawning discards; now they are saved and handed over after the respawn.
+  交易确认后、结算完成前死亡的玩家，不再丢失换得的物品：过去物品会放进死亡玩家的背包，重生时被清空；现在会先保存，重生后发还。
+- For an entry left by a crash during the payout, `/trade pending list` now also shows the other trader and the money and
+  experience both sides agreed to pay, before tax. Entries left by 4.0.0 do not have these details
+  ([#157](https://github.com/UltiKits/UltiTrade/issues/157)).
+  结算过程中崩溃留下的条目，`/trade pending list` 现在还会显示对方玩家，以及双方约定支付的金币和经验（税前）。4.0.0 留下的条目没有这些信息。
+- The large-trade texts now say that the second confirmation opens at or above the threshold, not only above it
+  ([#159](https://github.com/UltiKits/UltiTrade/issues/159)).
+  大额交易的文字现在写明：金币或经验达到或超过阈值时需二次确认，而不只是超过时。
+- The Chinese amount form no longer tells players to type the amount in chat
+  ([#160](https://github.com/UltiKits/UltiTrade/issues/160)).
+  中文的数额输入框不再提示玩家在聊天框中输入。
+
 ## [4.0.0] - 2026-12-24
 
 ### Upgrade notes

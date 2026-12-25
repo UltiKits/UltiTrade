@@ -167,11 +167,14 @@ final class StakeJournal {
         return tail;
     }
 
-    CompletableFuture<Void> prepareSettlement(Map<String, UUID> buyers, String claim) {
+    /** Who receives a stake once the payment has gone through, and the {@link TradeTerms} as stored text. */
+    record Buyer(UUID id, String terms) {}
+
+    CompletableFuture<Void> prepareSettlement(Map<String, Buyer> buyers, String claim) {
         return enqueue(token -> buyers.forEach((id, buyer) -> hold(id, token, claim, buyer)));
     }
 
-    private void hold(String id, String token, String claim, UUID buyer) {
+    private void hold(String id, String token, String claim, Buyer buyer) {
         var row = store.getById(stakeId(id));
         if (buyer == null && (row == null || TradeService.isClaimMarker(row.getDeliveryToken()))) {
             return;
@@ -182,10 +185,11 @@ final class StakeJournal {
             }
             throw new IllegalStateException("Missing active stake " + stakeId(id));
         }
-        if (buyer != null) {
-            row.setOwnerUuid(buyer.toString());
-        }
         row.setAfterDelivery(row.getItems());
+        if (buyer != null) {
+            row.setOwnerUuid(buyer.id().toString());
+            row.setAfterDelivery(row.getItems() + buyer.terms());
+        }
         row.setItems("");
         row.setDeliveryToken(claim);
         if (!store.updateIf(row, WhereCondition.builder().column("delivery_token").value(token).build())) {
