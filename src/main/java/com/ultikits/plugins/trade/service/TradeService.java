@@ -229,7 +229,7 @@ public class TradeService {
                 }
             }
             returned.removeAll(undeliveredOnUnload);
-            returned.addAll(journal.failedRetirements());
+            returned.addAll(journal.retryableRetirements());
             retireStakes(returned);
         }
         // Cancel all active sessions. Each is isolated: a failure while closing one trade must not
@@ -3373,8 +3373,8 @@ public class TradeService {
      */
     @Scheduled(period = 20, async = false)
     public void cleanupExpiredTradeWindows() {
-        if (journal != null && !journal.failedRetirements().isEmpty() && cleanupNotice.due(Bukkit.getCurrentTick())) {
-            retireStakes(journal.failedRetirements());
+        if (journal != null && !journal.retryableRetirements().isEmpty() && cleanupNotice.due(Bukkit.getCurrentTick())) {
+            retireStakes(journal.retryableRetirements());
         }
         cleanupExpiredTradeWindows(nanoTime.getAsLong());
     }
@@ -3402,8 +3402,9 @@ public class TradeService {
         }
     }
 
+    /** Whether this server still has the items of the entry, or has handed them over and has yet to remove the entry. */
     private boolean isOutstandingReturn(String id) {
-        return stakeTransfers.values().stream().anyMatch(transfer -> transfer.id().equals(id)
+        return journal != null && journal.retiring(id) || stakeTransfers.values().stream().anyMatch(transfer -> transfer.id().equals(id)
                 || StakeJournal.stakeId(transfer.key()).equals(id));
     }
 

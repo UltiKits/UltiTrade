@@ -56,7 +56,6 @@ import static org.mockito.Mockito.verify;
  */
 @DisplayName("/trade pending return gives an interrupted settlement's items back to their owner (UltiTrade#173)")
 class TradeReturnHeldOfferTest {
-    private static final ItemStack OFFER = new ItemStack(Material.EMERALD, 7);
 
     enum Storage { JSON, SQLITE, MYSQL }
 
@@ -64,6 +63,7 @@ class TradeReturnHeldOfferTest {
     Path dir;
 
     private ServerMock server;
+    private ItemStack offer; // only a running test server can create it
     private AutoCloseable database = () -> { };
     /** Opens the storage once more, as another server sharing it does; JSON files have one user. */
     private Supplier<DataOperator<PendingStakeReturn>> open;
@@ -77,6 +77,7 @@ class TradeReturnHeldOfferTest {
     void setUp() throws Exception {
         UltiTradeTestHelper.tearDown();
         server = MockBukkit.mock();
+        offer = new ItemStack(Material.EMERALD, 7);
         seller = player("Seller");
         buyer = player("Buyer");
         store(Storage.SQLITE);
@@ -101,7 +102,7 @@ class TradeReturnHeldOfferTest {
             assertThat(row.getOwnerUuid()).isEqualTo(seller.getUniqueId().toString());
             assertThat(row.getDeliveryToken()).isNull();
             assertThat(row.getStackCount()).isEqualTo(1);
-            assertThat(TradeService.deserializeStacks(row.getItems())).containsExactly(OFFER);
+            assertThat(TradeService.deserializeStacks(row.getItems())).containsExactly(offer);
         });
         assertThat(service.heldClaims()).isEmpty();
         PendingReturnJoins.join(service, buyer);
@@ -165,7 +166,7 @@ class TradeReturnHeldOfferTest {
     @ValueSource(strings = {"stake_%s_%s", "stake:%s:%s"})
     void anEntryOfAnEarlierVersionNamesItsOwnerAndIsReturned(String format) throws Exception {
         var id = format.formatted(session, seller.getUniqueId());
-        held(id, buyer, TradeService.serializeStacks(List.of(OFFER)));
+        held(id, buyer, TradeService.serializeStacks(List.of(offer)));
         var service = service(open.get());
 
         assertThat(service.heldClaims()).singleElement().satisfies(claim -> {
@@ -246,7 +247,7 @@ class TradeReturnHeldOfferTest {
     void anEntryThatIsNotHeldIsRefused() throws Exception {
         var journal = new StakeJournal(table, dir.resolve("server"), Set.of());
         var key = session + "_" + seller.getUniqueId();
-        journal.save(key, seller.getUniqueId(), TradeService.serializeStacks(List.of(OFFER)), 1).join();
+        journal.save(key, seller.getUniqueId(), TradeService.serializeStacks(List.of(offer)), 1).join();
         var open = rows();
         var service = service(table);
 
@@ -339,7 +340,7 @@ class TradeReturnHeldOfferTest {
     @Test
     void theStartUpWarningNamesBothPlayersAndBothCommands() throws Exception {
         var id = interruptedSettlement();
-        held("some-row", buyer, TradeService.serializeStacks(List.of(OFFER)));
+        held("some-row", buyer, TradeService.serializeStacks(List.of(offer)));
 
         assertThat(service(open.get()).warnAboutHeldClaims()).isEqualTo(2);
 
@@ -387,7 +388,7 @@ class TradeReturnHeldOfferTest {
     private String interruptedSettlement() {
         var key = session + "_" + seller.getUniqueId();
         var journal = new StakeJournal(table, dir.resolve("server"), Set.of());
-        journal.save(key, seller.getUniqueId(), TradeService.serializeStacks(List.of(OFFER)), 1).join();
+        journal.save(key, seller.getUniqueId(), TradeService.serializeStacks(List.of(offer)), 1).join();
         var terms = new TradeTerms(seller.getUniqueId().toString(), "NameInTheTrade", 100, 5, 0, 0);
         journal.prepareSettlement(Map.of(key, new StakeJournal.Buyer(buyer.getUniqueId(), terms.toYaml())), marker()).join();
         new StakeJournal(table, dir.resolve("server"), Set.of()).pending().join(); // the next start
@@ -414,7 +415,7 @@ class TradeReturnHeldOfferTest {
     }
 
     private void assertRefused(String id, PlayerMock recipient, HeldResolution reason) throws Exception {
-        held(id, recipient, TradeService.serializeStacks(List.of(OFFER)));
+        held(id, recipient, TradeService.serializeStacks(List.of(offer)));
         var before = rows();
         var service = service(open.get());
 

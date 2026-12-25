@@ -29,6 +29,15 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   对结算中断留下的条目，`/trade pending list` 和启动时的警告现在会写明物品由谁押入、条目上的收件人是谁，以及核对付款后该用哪条命令。
   4.0.0 留下的条目没有约定的数额，但同样会写明。
 
+### Fixed
+
+- `/trade pending list` no longer shows an entry whose items this server has already handed over while the database still
+  refuses to remove the entry, and `return`, `redeliver` and `void` leave it alone. Handing it out in those seconds gave
+  the items twice. An entry that somebody else has changed no longer delays the removal of the others
+  (UltiKits/UltiTrade#173).
+  物品已由本服发出、只是数据库暂时删不掉的条目，`/trade pending list` 不再列出，`return`、`redeliver` 和 `void` 也不会处理它；
+  过去在这几秒内发放会多出一份物品。被别人改动过的条目也不再拖住其他条目的清理。
+
 ## [4.0.3] - 2026-12-25
 
 Requires UltiTools-API 7.8.0 or later. When updating from 4.0.0, 4.0.1 or 4.0.2, finish all trades, stop the server, make
