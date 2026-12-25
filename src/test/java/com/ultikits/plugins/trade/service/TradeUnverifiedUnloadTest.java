@@ -345,7 +345,7 @@ class TradeUnverifiedUnloadTest {
         verify(fault.operator, times(1)).insert(any(PendingStakeReturn.class));
         assertThat(fixture.storage().getById(fixture.sourceId())).isNull();
         assertThat(errors).singleElement().satisfies(message -> assertThat(message)
-                .contains(readable ? "unloaded contents not written" : "unloaded contents return outcome unknown",
+                .contains(readable ? "not delivered" : "return outcome unknown",
                         fixture.sourceId(), TradeService.serializeStacks(List.of(fixture.stack()))));
     }
 

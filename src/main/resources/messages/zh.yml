@@ -180,7 +180,7 @@ trade.reload.partial_window_redraw: "<players> 的交易窗口未能重绘，重
 trade.log.removed_key_check_failed: "无法检查 <file> 中已移除的配置项；模块在不做此检查的情况下继续运行。"
 trade.log.shutdown_cancel_failed: "关闭时取消一笔交易失败；继续处理其余交易。"
 trade.log.pending_return_saved: "交易中为 <player> 保留的 <count> 组物品已保存，将在该玩家下次进服时发还：<items>"
-trade.log.pending_return_save_failed: "无法保存 <player> 在已取消交易中押入的 <count> 组物品，已改为掉落在 <location>：<items>"
+trade.log.pending_return_save_failed: "无法保存 <player> 在已取消交易中押入的 <count> 组物品，已改为掉落在 <location>，只有该玩家能捡：<items>"
 trade.log.pending_return_lookup_failed: "无法读取 <player> 已保存的交易押金；未发还任何物品，将在其在线期间或下次进服时重新查找"
 trade.log.pending_return_unreadable: "<player> 已保存的一笔交易押金（条目 <id>）无法读取；已保留在列表中，未发还其中任何物品"
 trade.log.pending_return_remove_failed: "<player> 已收到保存的交易物品 <id>，其数据已保存，但条目未能确认；该条目保持暂扣，可用 /trade pending list 查看"

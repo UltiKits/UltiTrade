@@ -130,7 +130,7 @@ public class TradeListener implements Listener {
     public void onPlayerQuit(PlayerQuitEvent event) {
         Player player = event.getPlayer();
         if (tradeService.isTrading(player.getUniqueId())) {
-            tradeService.cancelTrade(player);
+            tradeService.cancelTradeOnQuit(player);
         }
     }
 

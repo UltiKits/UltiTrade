@@ -5,7 +5,39 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 本文件记录本项目的所有重要更改，格式基于 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)。
 
-## [Unreleased]
+## [4.1.0] - 2026-12-25
+
+Requires UltiTools-API 7.8.0 or later. When updating from 4.0.0, 4.0.1, 4.0.2 or 4.0.3, finish all trades, stop the
+server, make a [backup](https://github.com/UltiKits/UltiTrade/blob/v4.1.0/README.md#backing-up-and-restoring--备份与还原), replace the
+JAR and start it again. Servers that share a database must all be stopped first and updated together. Settings and stored
+data do not change. When updating from 4.0.0, 4.0.1 or 4.0.2, also read those of these sections that are newer than your
+version: [4.0.1](https://github.com/UltiKits/UltiTrade/blob/v4.1.0/CHANGELOG.md#401---2026-12-25),
+[4.0.2](https://github.com/UltiKits/UltiTrade/blob/v4.1.0/CHANGELOG.md#402---2026-12-25) and
+[4.0.3](https://github.com/UltiKits/UltiTrade/blob/v4.1.0/CHANGELOG.md#403---2026-12-25). When updating from a version before
+4.0.0, first read each of these changelog sections that is newer than your version, in this order:
+
+1. [2.0.0](https://github.com/UltiKits/UltiTrade/blob/v4.1.0/CHANGELOG.md#200---2026-10-21)
+2. [2.1.0](https://github.com/UltiKits/UltiTrade/blob/v4.1.0/CHANGELOG.md#210---2026-11-09)
+3. [3.0.0](https://github.com/UltiKits/UltiTrade/blob/v4.1.0/CHANGELOG.md#300---2026-12-07)
+4. [4.0.0](https://github.com/UltiKits/UltiTrade/blob/v4.1.0/CHANGELOG.md#400---2026-12-24)
+5. [4.0.1](https://github.com/UltiKits/UltiTrade/blob/v4.1.0/CHANGELOG.md#401---2026-12-25)
+6. [4.0.2](https://github.com/UltiKits/UltiTrade/blob/v4.1.0/CHANGELOG.md#402---2026-12-25)
+7. [4.0.3](https://github.com/UltiKits/UltiTrade/blob/v4.1.0/CHANGELOG.md#403---2026-12-25)
+
+需要 UltiTools-API 7.8.0 或更高版本。从 4.0.0、4.0.1、4.0.2 或 4.0.3 升级时，请先结束所有交易并停服，做好[备份](https://github.com/UltiKits/UltiTrade/blob/v4.1.0/README.md#backing-up-and-restoring--备份与还原)，
+更换 JAR 后再启动；共用数据库的服务器要全部停下、一起更新。设置和已保存的数据不变。从 4.0.0、4.0.1 或 4.0.2 升级的，请同时阅读
+[4.0.1](https://github.com/UltiKits/UltiTrade/blob/v4.1.0/CHANGELOG.md#401---2026-12-25)、
+[4.0.2](https://github.com/UltiKits/UltiTrade/blob/v4.1.0/CHANGELOG.md#402---2026-12-25) 和
+[4.0.3](https://github.com/UltiKits/UltiTrade/blob/v4.1.0/CHANGELOG.md#403---2026-12-25) 中比你当前版本新的各节。
+从 4.0.0 以前的版本升级时，请先按顺序阅读下列更新日志中比你当前版本新的各节：
+
+1. [2.0.0](https://github.com/UltiKits/UltiTrade/blob/v4.1.0/CHANGELOG.md#200---2026-10-21)
+2. [2.1.0](https://github.com/UltiKits/UltiTrade/blob/v4.1.0/CHANGELOG.md#210---2026-11-09)
+3. [3.0.0](https://github.com/UltiKits/UltiTrade/blob/v4.1.0/CHANGELOG.md#300---2026-12-07)
+4. [4.0.0](https://github.com/UltiKits/UltiTrade/blob/v4.1.0/CHANGELOG.md#400---2026-12-24)
+5. [4.0.1](https://github.com/UltiKits/UltiTrade/blob/v4.1.0/CHANGELOG.md#401---2026-12-25)
+6. [4.0.2](https://github.com/UltiKits/UltiTrade/blob/v4.1.0/CHANGELOG.md#402---2026-12-25)
+7. [4.0.3](https://github.com/UltiKits/UltiTrade/blob/v4.1.0/CHANGELOG.md#403---2026-12-25)
 
 ### Added
 
@@ -23,6 +55,12 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- Items of a cancelled or completed trade that do not fit in the inventory still drop at the recipient's feet, but now no
+  other player can pick them up. The same applies when the module or the server stops during a trade, and to items that are
+  dropped where an offline owner was last seen. The items of a player who dies during a trade without `keepInventory`
+  remain ordinary death drops, which anybody can pick up.
+  取消或完成交易时，背包放不下的物品仍掉在收件人脚边，但现在其他玩家捡不走。交易进行中模块停用或停服，以及物品掉落在离线原主最后所在位置时，
+  同样如此。未开启 `keepInventory` 时，交易中死亡的玩家押入的物品仍是普通的死亡掉落，谁都能捡。
 - For an entry that an interrupted settlement left, `/trade pending list` and the warning at the start now say who offered
   the items, who is to receive them, and which command to use after checking the payment. This includes entries of 4.0.0,
   which do not hold what was agreed (UltiKits/UltiTrade#173).

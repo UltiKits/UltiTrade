@@ -1958,7 +1958,7 @@ class TradeServiceTest {
             service.completeTrade(session);
 
             // Should drop the overflowed items
-            verify(player2.getWorld()).dropItemNaturally(eq(player2.getLocation()), eq(diamond));
+            verify(player2.getWorld()).dropItemNaturally(eq(player2.getLocation()), eq(diamond), any());
             assertThat(session.getState()).isEqualTo(TradeSession.TradeState.COMPLETED);
         }
 
@@ -2114,7 +2114,7 @@ class TradeServiceTest {
 
             service.cancelTrade(session, Text.plain("test"));
 
-            verify(player1.getWorld()).dropItemNaturally(eq(player1.getLocation()), eq(diamond));
+            verify(player1.getWorld()).dropItemNaturally(eq(player1.getLocation()), eq(diamond), any());
         }
 
         @Test
@@ -2513,7 +2513,7 @@ class TradeServiceTest {
 
             service.completeTrade(session);
 
-            verify(player1.getWorld()).dropItemNaturally(eq(player1.getLocation()), eq(emerald));
+            verify(player1.getWorld()).dropItemNaturally(eq(player1.getLocation()), eq(emerald), any());
             assertThat(session.getState()).isEqualTo(TradeSession.TradeState.COMPLETED);
         }
 
@@ -2540,7 +2540,7 @@ class TradeServiceTest {
 
             service.cancelTrade(session, Text.plain("test"));
 
-            verify(player2.getWorld()).dropItemNaturally(eq(player2.getLocation()), eq(emerald));
+            verify(player2.getWorld()).dropItemNaturally(eq(player2.getLocation()), eq(emerald), any());
         }
     }
 }

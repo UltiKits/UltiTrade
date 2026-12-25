@@ -178,7 +178,7 @@ class TradeListenerTest {
 
             listener.onPlayerQuit(event);
 
-            verify(tradeService).cancelTrade(player1);
+            verify(tradeService).cancelTradeOnQuit(player1);
         }
 
         @Test
@@ -190,7 +190,7 @@ class TradeListenerTest {
 
             listener.onPlayerQuit(event);
 
-            verify(tradeService, never()).cancelTrade(any());
+            verify(tradeService, never()).cancelTradeOnQuit(any());
         }
 
     }

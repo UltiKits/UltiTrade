@@ -138,6 +138,8 @@ public class TradeService {
     private final Map<PlayerDeathEvent, StakeTransfer> deathTransfers = new IdentityHashMap<>();
     /** The player of the death event being handled, if they keep their inventory. */
     private Player keepingInventory;
+    /** The player of the quit event being handled. */
+    private Player leaving;
     // Returns of offline owners are stored off the server thread, one at a time (UltiKits/UltiTrade#143).
     private java.util.concurrent.Executor returnWriter = Thread::startVirtualThread;
     private CompletableFuture<Void> returnWrites = CompletableFuture.completedFuture(null);
@@ -217,8 +219,14 @@ public class TradeService {
         shuttingDown = true;
         returnReads.clear(); // the rows being read are unclaimed, so the next join finds them again
         settlements.clear();
-        // The framework has already returned managed containers. Submit a single cleanup
-        // transaction before writing cancellation logs, while the store is still available.
+        for (StakeTransfer transfer : List.copyOf(stakeTransfers.values())) {
+            if (transfer.taken == null && transfer.session.hasBoundStake(transfer.owner)) {
+                finishTransfer(transfer);
+            }
+        }
+        // The framework has ended the windows and left their stakes to this module. Hand them over, then submit a single
+        // cleanup transaction before writing cancellation logs, while the store is still available.
+        managedWindows.keySet().forEach(id -> processReturns(id, true));
         if (journal != null) {
             Set<String> returned = new HashSet<>();
             for (UUID id : managedWindows.keySet()) {
@@ -253,11 +261,6 @@ public class TradeService {
                 if (plugin != null) {
                     plugin.getLogger().warn(e, tradeText.log("log_shutdown_cancel_failed"));
                 }
-            }
-        }
-        for (StakeTransfer transfer : List.copyOf(stakeTransfers.values())) {
-            if (transfer.taken == null && transfer.session.hasBoundStake(transfer.owner)) {
-                finishTransfer(transfer);
             }
         }
         awaitReturnWrites();
@@ -988,7 +991,7 @@ public class TradeService {
             var titles = Map.of(first.getUniqueId(), tradeTitle(first, second), second.getUniqueId(), tradeTitle(second, first));
             var escrow = new TradeEscrow(ui, trade, owner -> canEdit(trade, owner),
                     owner -> stakeChanged(trade, owner),
-                    owner -> (contributor, items) -> returnFromUnloadedContainer(trade, owner, contributor, items));
+                    (owner, items) -> holdUnloadedStake(trade, owner, items));
             var windows = new ManagedWindows(escrow, titles);
             managedWindows.put(trade.getSessionId(), windows);
             openMainWindow(trade, windows, first);
@@ -1352,8 +1355,8 @@ public class TradeService {
             cancelSettlement(session, tradeText.text("cancel_reason_player_offline"));
             return;
         }
-        // The respawn discards the experience and the items a dead player is given. Their death did not end the trade
-        // itself, because it came while the offers were being reserved for the settlement.
+        // The respawn discards the experience a dead player is given. Their death did not end the trade itself, because
+        // it came while the offers were being reserved for the settlement.
         if (player1.isDead() || player2.isDead()) {
             cancelSettlement(session, deathReason(player1.isDead() ? player1 : player2));
             return;
@@ -1713,6 +1716,15 @@ public class TradeService {
         cancelTradeByPlayer(player, null);
     }
 
+    public void cancelTradeOnQuit(Player player) {
+        leaving = player;
+        try {
+            cancelTrade(player);
+        } finally {
+            leaving = null;
+        }
+    }
+
     public void cancelTradeOnDeath(PlayerDeathEvent event) {
         keepingInventory = event.getKeepInventory() ? event.getEntity() : null;
         try {
@@ -1755,8 +1767,8 @@ public class TradeService {
         boolean mayHavePersisted;
         boolean paid;
         boolean waitForBuyer;
-        /** The framework delivers {@link #taken} on the next tick; until then nothing else may touch the items. */
-        boolean delivering;
+        /** The module stopped while the trade was open. */
+        boolean heldAtStop;
         /** The recipient could not get {@link #taken}, so it is stored for them although they may be online. */
         boolean undelivered;
         /** Part of the stake has reached the recipient or the ground, so its escrow row lists too much. */
@@ -1797,32 +1809,18 @@ public class TradeService {
         return transfers;
     }
 
-    private void returnFromUnloadedContainer(TradeSession trade, UUID owner, UUID contributor, List<ItemStack> items) {
-        var transfer = new StakeTransfer(trade, owner);
-        // The escrow row lists the whole offer. If the framework has handed over part of it, the row must not stay for
-        // the next start, even if these items cannot be saved.
-        if (amount(items) == amount(trade.snapshotAuditItems(owner))) {
-            undeliveredOnUnload.add(transfer.key());
-        }
-        transfer.taken = items.stream().map(ItemStack::clone).collect(java.util.stream.Collectors.toCollection(ArrayList::new));
-        if (!owner.equals(contributor)) {
-            reportStake(transfer, items, "unloaded contents have no matching contributor: " + contributor, null);
-            return;
-        }
-        try {
-            switch (persistReturn(transfer, true)) {
-                case STORED -> {
-                    undeliveredOnUnload.remove(transfer.key());
-                    logSavedReturn(transfer.expected, summarize(items));
-                }
-                case NOT_WRITTEN -> reportStake(transfer, items, "unloaded contents not written", null);
-                default -> reportStake(transfer, items,
-                        "unloaded contents return outcome unknown; verify storage before redelivering", null);
-            }
-        } catch (RuntimeException failure) {
-            reportStake(transfer, items,
-                    "unloaded contents return outcome unknown; verify storage before redelivering", failure);
-        }
+    /**
+     * Takes over a stake whose window the framework ends because the module stops. That happens before {@link #shutdown}
+     * runs, which hands the items over once every window is closed. Until then nothing else may end the trade.
+     */
+    private void holdUnloadedStake(TradeSession trade, UUID owner, List<ItemStack> items) {
+        frameworkUnloading = true;
+        trade.setState(TradeSession.TradeState.CANCELLING);
+        var held = new StakeTransfer(trade, owner);
+        var transfer = Objects.requireNonNullElse(stakeTransfers.putIfAbsent(held.key(), held), held);
+        transfer.taken = items.stream().filter(item -> !item.isEmpty()).map(ItemStack::clone)
+                .collect(java.util.stream.Collectors.toCollection(ArrayList::new));
+        transfer.heldAtStop = true;
     }
 
     private void processReturns(UUID sessionId, boolean lastAttempt) {
@@ -1838,14 +1836,9 @@ public class TradeService {
         try {
             boolean checkStorage = lastAttempt || returnBackoff == 0 || Bukkit.getCurrentTick() - nextReturnCheck >= 0;
             for (StakeTransfer transfer : new ArrayList<>(stakeTransfers.values())) {
-                if ((transfer.delivering && !lastAttempt)
-                        || (sessionId != null && !sessionId.equals(transfer.session.getSessionId()))
+                if ((sessionId != null && !sessionId.equals(transfer.session.getSessionId()))
                         || (joining != null && !joining.equals(transfer.recipient))
                         || (transfer.session.getState() == TradeSession.TradeState.SETTLING && !transfer.paid)) {
-                    continue;
-                }
-                if (transfer.delivering) {
-                    giveUp(transfer); // the framework ends every delivery before a stop, unless it failed
                     continue;
                 }
                 try {
@@ -1857,7 +1850,7 @@ public class TradeService {
                     Player recipient = Bukkit.getPlayer(transfer.recipient);
                     if (recipient != null && transfer.expected == null && !transfer.undelivered) {
                         deliverStake(transfer, recipient);
-                        if (transfer.delivering || !transfer.undelivered) {
+                        if (!transfer.undelivered) {
                             continue;
                         }
                     }
@@ -1986,9 +1979,9 @@ public class TradeService {
         if (!open.isEmpty()) {
             plugin.getLogger().error(failure != null ? failure : journal.retirementFailure(),
                     "Stake cleanup incomplete at shutdown. The items of these trade_pending_returns rows were already "
-                            + "handed on: " + open + ". Check the players' items, which lie at the player's feet if the "
-                            + "inventory was full, and delete these rows before the next start, or the items can be "
-                            + "handed out again. After a start, /trade pending list shows the rows that are still "
+                            + "handed on: " + open + ". Check the players' items (with a full inventory they lie at the "
+                            + "player's feet, and only that player can pick them up) and delete these rows before the "
+                            + "next start, or the items can be handed out again. After a start, /trade pending list shows the rows that are still "
                             + "there.");
         } else if (failure != null) {
             plugin.getLogger().error(failure, "Stake cleanup incomplete at shutdown. Check returns before restart.");
@@ -2050,7 +2043,8 @@ public class TradeService {
 
     private void finishTransfer(StakeTransfer transfer) {
         if (journal != null && transfer.session.hasBoundStake(transfer.owner)
-                && !undeliveredOnUnload.contains(transfer.key())) {
+                && !undeliveredOnUnload.contains(transfer.key())
+                && !(shuttingDown && managedWindows.containsKey(transfer.session.getSessionId()))) { // see shutdown()
             retireStakes(Set.of(transfer.key()));
         }
         stakeTransfers.remove(transfer.key(), transfer);
@@ -2061,9 +2055,10 @@ public class TradeService {
     }
 
     /**
-     * Puts the items into the player's inventory and has the framework drop the rest at their feet. The transfer ends
-     * when nothing is left; what another plugin does not let drop stays in it and is stored for the player
-     * (UltiKits/UltiTrade#156). So is everything for a dead player, because respawning discards the inventory.
+     * Puts the items into the player's inventory and drops the rest at their feet, where only they can pick it up. The
+     * transfer ends when nothing is left; what another plugin does not let drop stays in it and is stored for the player
+     * (UltiKits/UltiTrade#156). So is the rest of a player who is leaving, and everything for a dead player, who
+     * receives it after the respawn.
      */
     private void deliverStake(StakeTransfer transfer, Player player) {
         transfer.take();
@@ -2072,41 +2067,23 @@ public class TradeService {
             return;
         }
         var inventory = player.getInventory();
-        int offered = amount(transfer.taken);
+        List<ItemStack> stake = transfer.taken;
+        transfer.taken = new ArrayList<>(); // whatever happens below, nothing hands these out a second time
         List<ItemStack> overflow = new ArrayList<>();
-        while (!transfer.taken.isEmpty()) {
-            ItemStack item = transfer.taken.remove(0);
+        for (ItemStack item : stake) {
             try {
                 overflow.addAll(inventory.addItem(item.clone()).values());
             } catch (RuntimeException uncertain) {
                 reportStake(transfer, Collections.singletonList(item), "inventory movement not verified", uncertain);
             }
         }
-        transfer.taken.addAll(overflow);
-        transfer.partlyHandedOver |= amount(overflow) < offered;
-        if (overflow.isEmpty()) {
-            finishTransfer(transfer);
-        } else if (shuttingDown) {
-            // The framework delivers nothing more for this module.
-            finishDelivery(transfer, dropStake(transfer, overflow, player.getWorld(), player.getLocation()));
-        } else {
-            transfer.delivering = true;
-            ui.deliver(player, overflow).thenAccept(delivery -> {
-                List<ItemStack> undelivered = new ArrayList<>(delivery.undelivered());
-                if (player.isDead() && !delivery.given().isEmpty()) {
-                    // They died since: what went into the emptied inventory would be lost when they respawn.
-                    player.getInventory().removeItem(delivery.given().toArray(new ItemStack[0]));
-                    undelivered.addAll(delivery.given());
-                }
-                finishDelivery(transfer, undelivered);
-                processReturns(null, false);
-            });
-        }
+        List<ItemStack> refused = player == leaving ? overflow
+                : dropStake(transfer, overflow, player.getWorld(), player.getLocation());
+        transfer.partlyHandedOver |= amount(refused) < amount(stake);
+        finishDelivery(transfer, refused);
     }
 
     private void finishDelivery(StakeTransfer transfer, List<ItemStack> undelivered) {
-        transfer.delivering = false;
-        transfer.partlyHandedOver |= amount(undelivered) < amount(transfer.taken);
         transfer.taken = new ArrayList<>(undelivered);
         transfer.undelivered = !undelivered.isEmpty();
         if (transfer.undelivered) {
@@ -2117,14 +2094,15 @@ public class TradeService {
     }
 
     /**
-     * Drops the stacks and returns those that another plugin kept out of the world. The server removes such an item at
-     * once. {@code isValid} would not tell: it is also false for an item that was dropped in a chunk that is not loaded.
+     * Drops the stacks for the recipient, who alone can pick them up from the moment they appear, and returns those that
+     * another plugin kept out of the world. The server removes such an item at once. {@code isValid} would not tell: it
+     * is also false for an item that was dropped in a chunk that is not loaded.
      */
     private List<ItemStack> dropStake(StakeTransfer transfer, List<ItemStack> stacks, World world, Location location) {
         List<ItemStack> refused = new ArrayList<>();
         for (ItemStack stack : stacks) {
             try {
-                if (world.dropItemNaturally(location, stack).isDead()) {
+                if (world.dropItemNaturally(location, stack, item -> item.setOwner(transfer.recipient)).isDead()) {
                     refused.add(stack);
                 }
             } catch (RuntimeException uncertain) {
@@ -2144,6 +2122,9 @@ public class TradeService {
         } else if (outcome == ReturnWrite.Outcome.NOT_WRITTEN) {
             transfer.expected = null;
             transfer.mayHavePersisted = false;
+            if (transfer.heldAtStop && !transfer.partlyHandedOver) {
+                return ReturnWrite.Outcome.UNRESOLVED; // the escrow row still covers them and stays for the next start
+            }
             if (recipient != null && transfer.undelivered && !shuttingDown) {
                 return ReturnWrite.Outcome.UNRESOLVED; // neither way works now, so the store is tried again later
             }
@@ -2412,7 +2393,7 @@ public class TradeService {
      * finds their entries, still unclaimed, at the next join. An owner in a trade waits until it ends: the
      * hand-over saves the player's data, and between a click in the trade window and the save of the changed
      * offer that could store an inventory without the item before the offer that holds it. A dead owner
-     * waits until they respawn, because respawning discards the inventory. All wait until the database takes writes
+     * waits until they respawn. All wait until the database takes writes
      * (UltiKits/UltiTrade#145), and their entries stay unclaimed until then. They also wait while the stakes of the
      * last run are released: that writes in the background, and a claim could wait for its lock on this thread.
      *

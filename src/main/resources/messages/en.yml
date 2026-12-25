@@ -180,7 +180,7 @@ trade.reload.partial_window_redraw: "the open trade windows of <players> were no
 trade.log.removed_key_check_failed: "Could not check <file> for removed configuration keys; the module continues without that check."
 trade.log.shutdown_cancel_failed: "Failed to cancel a trade during shutdown; continuing with the remaining trades."
 trade.log.pending_return_saved: "Items from a trade are kept for <player>; <count> stack(s) were saved and will be returned when that player next joins: <items>"
-trade.log.pending_return_save_failed: "Could not save the staked items of <player> from a cancelled trade (<count> stack(s)); they were dropped at <location> instead: <items>"
+trade.log.pending_return_save_failed: "Could not save the staked items of <player> from a cancelled trade (<count> stack(s)); they were dropped at <location> instead, where only that player can pick them up: <items>"
 trade.log.pending_return_lookup_failed: "Could not read the saved trade stakes of <player>; nothing was handed over, and they will be looked up again while the player is online, or at their next join"
 trade.log.pending_return_unreadable: "A saved trade stake of <player> (entry <id>) cannot be read; it was left in the list and nothing from it was handed over"
 trade.log.pending_return_remove_failed: "<player> received saved trade stake <id> and their data was saved, but the entry could not be confirmed; it stays held and is listed by /trade pending list"

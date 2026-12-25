@@ -287,11 +287,11 @@ class TradePendingReturnDecodeTest {
         saveOffer(journal, openTrade()).join();
         readOnEveryCarrier();
 
-        // The framework gives the contents of its trade containers back before it stops the module.
-        owner.getInventory().addItem(new ItemStack(Material.EMERALD, 3));
         long start = System.nanoTime();
         service.shutdown();
         assertThat(TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - start)).isLessThan(5);
+        assertThat(owner.getInventory().all(Material.EMERALD).values()).extracting(ItemStack::getAmount)
+                .containsExactly(3);
         assertThat(rowsOfOwner()).singleElement().satisfies(row -> {
             assertThat(row.getItems()).isEqualTo(SLOW_STAKE);
             assertThat(row.getDeliveryToken()).isNull();
@@ -345,7 +345,7 @@ class TradePendingReturnDecodeTest {
         assertThat(table.getAll()).isEmpty();
     }
 
-    /** The inventory of a dead player is discarded at respawn, so a stake added to it would be lost. */
+    /** Nothing is put into the inventory of a dead player. */
     @Test
     void aDeadOwnerReceivesTheStakeAfterRespawning() throws Exception {
         joinAndWaitForTheRead();
