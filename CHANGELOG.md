@@ -5,6 +5,47 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 本文件记录本项目的所有重要更改，格式基于 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)。
 
+## [4.0.3] - 2026-12-25
+
+Requires UltiTools-API 7.8.0 or later. When updating from 4.0.0, 4.0.1 or 4.0.2, finish all trades, stop the server, make
+a [backup](https://github.com/UltiKits/UltiTrade/blob/v4.0.3/README.md#backing-up-and-restoring--备份与还原), replace the
+JAR and start it again. Servers that share a database must all be stopped first and updated together. Settings and stored
+data do not change. When updating from 4.0.0 or 4.0.1, also read the newer sections of
+[4.0.1](https://github.com/UltiKits/UltiTrade/blob/v4.0.3/CHANGELOG.md#401---2026-12-25) and
+[4.0.2](https://github.com/UltiKits/UltiTrade/blob/v4.0.3/CHANGELOG.md#402---2026-12-25). When updating from a version before
+4.0.0, first read each of these changelog sections that is newer than your version, in this order:
+
+1. [2.0.0](https://github.com/UltiKits/UltiTrade/blob/v4.0.3/CHANGELOG.md#200---2026-10-21)
+2. [2.1.0](https://github.com/UltiKits/UltiTrade/blob/v4.0.3/CHANGELOG.md#210---2026-11-09)
+3. [3.0.0](https://github.com/UltiKits/UltiTrade/blob/v4.0.3/CHANGELOG.md#300---2026-12-07)
+4. [4.0.0](https://github.com/UltiKits/UltiTrade/blob/v4.0.3/CHANGELOG.md#400---2026-12-24)
+5. [4.0.1](https://github.com/UltiKits/UltiTrade/blob/v4.0.3/CHANGELOG.md#401---2026-12-25)
+6. [4.0.2](https://github.com/UltiKits/UltiTrade/blob/v4.0.3/CHANGELOG.md#402---2026-12-25)
+
+需要 UltiTools-API 7.8.0 或更高版本。从 4.0.0、4.0.1 或 4.0.2 升级时，请先结束所有交易并停服，做好[备份](https://github.com/UltiKits/UltiTrade/blob/v4.0.3/README.md#backing-up-and-restoring--备份与还原)，
+更换 JAR 后再启动；共用数据库的服务器要全部停下、一起更新。设置和已保存的数据不变。从 4.0.0 或 4.0.1 升级的，请同时阅读
+[4.0.1](https://github.com/UltiKits/UltiTrade/blob/v4.0.3/CHANGELOG.md#401---2026-12-25) 和
+[4.0.2](https://github.com/UltiKits/UltiTrade/blob/v4.0.3/CHANGELOG.md#402---2026-12-25) 中比你当前版本新的各节。
+从 4.0.0 以前的版本升级时，请先按顺序阅读下列更新日志中比你当前版本新的各节：
+
+1. [2.0.0](https://github.com/UltiKits/UltiTrade/blob/v4.0.3/CHANGELOG.md#200---2026-10-21)
+2. [2.1.0](https://github.com/UltiKits/UltiTrade/blob/v4.0.3/CHANGELOG.md#210---2026-11-09)
+3. [3.0.0](https://github.com/UltiKits/UltiTrade/blob/v4.0.3/CHANGELOG.md#300---2026-12-07)
+4. [4.0.0](https://github.com/UltiKits/UltiTrade/blob/v4.0.3/CHANGELOG.md#400---2026-12-24)
+5. [4.0.1](https://github.com/UltiKits/UltiTrade/blob/v4.0.3/CHANGELOG.md#401---2026-12-25)
+6. [4.0.2](https://github.com/UltiKits/UltiTrade/blob/v4.0.3/CHANGELOG.md#402---2026-12-25)
+
+### Fixed
+
+- A player who dies after both players confirmed, but before the trade is settled, no longer trades. The trade is
+  cancelled, both players read who died, and no money, experience or item changes hands. Before, the trade completed, and
+  the experience the dead player received was gone after the respawn. This applies with `keepInventory` on or off. The
+  other player gets their items back at once, the dead player after the respawn. This moment is usually very short, and
+  longer while the database is slow. A trade that has been settled stays as it is (UltiKits/UltiTrade#170).
+  双方确认后、交易结算前有玩家死亡的，交易现在会取消，并告知双方是谁死亡，金币、经验和物品都不会易手。过去交易照样完成，
+  死亡玩家收到的经验在重生后就没了。无论 `keepInventory` 是否开启都是如此。另一方立即取回自己的物品，死亡的玩家重生后取回。
+  这段时间通常很短，数据库较慢时会变长。已经结算的交易不受影响。
+
 ## [4.0.2] - 2026-12-25
 
 Requires UltiTools-API 7.8.0 or later. When updating from 4.0.0 or 4.0.1, finish all trades, stop the server, make a
