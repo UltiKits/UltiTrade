@@ -428,7 +428,7 @@ class TradeReviewWindowTest {
         assertThat(trade.matchesOffer(originalOffer)).isFalse();
         assertThat(trade.confirmationSecondsRemaining()).isEqualTo(3);
 
-        UltiTradeTestHelper.<StakeJournal>getField(trades, "journal").pending().join();
+        PendingReturnJoins.awaitStakes(trade);
         fixture.clock().addAndGet(Duration.ofMillis(2999).toNanos());
         fixture.time().advanceTicks(3);
         for (var player : List.of(first, second)) {
@@ -482,7 +482,7 @@ class TradeReviewWindowTest {
         assertThat(secondView.getCursor().getType()).isEqualTo(Material.AIR);
         assertThat(fixture.trade().snapshotStake(fixture.first().getUniqueId())).containsExactly(DIAMONDS, offer);
 
-        UltiTradeTestHelper.<StakeJournal>getField(trades, "journal").pending().join();
+        PendingReturnJoins.awaitStakes(fixture.trade());
         fixture.clock().addAndGet(Duration.ofSeconds(3).toNanos());
         trades.confirmTrade(fixture.second());
         fixture.time().advanceTicks(5);
@@ -812,7 +812,7 @@ class TradeReviewWindowTest {
         offer(server, second, EMERALDS);
         trade.setExp(first.getUniqueId(), experience);
         // Advancing the test clock does not advance the asynchronous storage worker.
-        UltiTradeTestHelper.<StakeJournal>getField(trades, "journal").pending().join();
+        PendingReturnJoins.awaitStakes(trade);
         clock.addAndGet(Duration.ofSeconds(4).toNanos());
         time.advanceTicks(5);
         return new Fixture(first, second, trade, time, clock);

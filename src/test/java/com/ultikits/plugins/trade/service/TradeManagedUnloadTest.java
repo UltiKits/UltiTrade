@@ -77,7 +77,7 @@ class TradeManagedUnloadTest {
         doThrow(new IllegalStateException("Experience rebuild failed")).when(settlement).setTotalExperience(buyer, 3);
 
         var journal = UltiTradeTestHelper.<StakeJournal>getField(trades, "journal");
-        journal.pending().join();
+        PendingReturnJoins.awaitStakes(trade);
         settlement.completeTrade(trade);
         journal.pending().join();
         settlement.refreshConfirmationCountdowns();
@@ -224,7 +224,7 @@ class TradeManagedUnloadTest {
         offer(server, owner, stack);
         offer(server, partner, partnerStack);
         trade.setExp(owner.getUniqueId(), 1);
-        UltiTradeTestHelper.<StakeJournal>getField(trades, "journal").pending().join();
+        PendingReturnJoins.awaitStakes(trade);
         clock.addAndGet(Duration.ofSeconds(3).toNanos());
         time.advanceTicks(5);
         trades.confirmTrade(owner);
