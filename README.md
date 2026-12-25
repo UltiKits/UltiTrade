@@ -43,15 +43,8 @@ UltiTrade 是一个功能完整的 Minecraft 玩家间交易系统插件，基�
 
 1. Finish all trades and stop every server that shares the database.
    结束所有交易，停止共用数据库的全部服务器。
-2. Back up the database, the player data and, if it exists, `plugins/UltiTools/UltiTrade/server-id`.
-   With SQLite the database is `plugins/UltiTools/sqliteDB/UltiTrade.db`, with JSON the folder
-   `plugins/UltiTools/data/UltiTrade/`. Copy them only while the servers are stopped: while a server runs, the newest data
-   may not be in the files yet. If `UltiTrade.db-wal` is still beside the SQLite file after the stop, copy it too. With
-   MySQL, export the database, for example with `mysqldump`.
-   备份数据库、玩家数据，以及已有的 `plugins/UltiTools/UltiTrade/server-id`。使用 SQLite 时，数据库是
-   `plugins/UltiTools/sqliteDB/UltiTrade.db`；使用 JSON 时，是 `plugins/UltiTools/data/UltiTrade/` 目录。请在停服后再复制：
-   服务器运行时，最新的数据可能还没有写进这些文件。停服后 SQLite 文件旁边仍有 `UltiTrade.db-wal` 的，也一起复制。
-   使用 MySQL 时，请导出数据库，例如用 `mysqldump`。
+2. While they are stopped, make a [backup](#backing-up-and-restoring--备份与还原) of every server.
+   趁停服，为每台服务器做好[备份](#backing-up-and-restoring--备份与还原)。
 3. If you already use MySQL, run [docs/mysql-trade-log.sql](docs/mysql-trade-log.sql) once; running it again is
    harmless. Without it, a trade whose item summary for one player exceeds 65,535 bytes still completes but is missing
    from the trade log (up to 4.0.1, from the statistics too), or its summary is cut off if MySQL is not in strict mode.
@@ -66,6 +59,57 @@ can recover the items. 如需换回 3.0.0，请先结束所有交易并正常停
 
 从 6.x 升级时，按[文案迁移对照表](docs/migration-6x-to-7x.md#moving-customized-messages)把自定义文案移到
 `plugins/UltiTools/pluginConfig/UltiTrade/messages/<locale>.yml`。旧语言文件不会自动导入。
+
+### Backing up and restoring / 备份与还原
+
+Finish all trades and stop the server before you copy anything; if several servers share the database, stop all of them.
+While a server runs, the newest data may not be in the files yet. Then copy all of this on each server:
+
+- the UltiTools-API JAR in `plugins/`;
+- the whole folder `plugins/UltiTools/`. It holds the module JARs, the settings, your custom messages and
+  `UltiTrade/server-id`, the file by which a server recognises its own trades;
+- the player and world data. Take them at the same time as the database: if one is older than the other, players can
+  receive items twice or miss some.
+
+Where the trade data is depends on the storage:
+
+- **SQLite:** `plugins/UltiTools/sqliteDB/UltiTrade.db`. If `UltiTrade.db-wal` or `UltiTrade.db-shm` is still beside it
+  after the stop, copy it together with the database.
+- **JSON:** the folder `plugins/UltiTools/data/UltiTrade/`. Copy it whole.
+- **MySQL:** the data is not in these folders. Also export the whole database, for example with `mysqldump`.
+
+To restore, stop the server, or all servers that share the database, and use only files from the same backup:
+
+1. **SQLite:** first move the current `UltiTrade.db`, `UltiTrade.db-wal` and `UltiTrade.db-shm` away. An old `-wal` file
+   left there can bring newer changes back into the restored database.
+   **MySQL:** first export the current data to another file. Then import the backup into an empty database, because
+   tables that are not in the backup would stay. Data of other plugins in the same database goes back to the backup too.
+2. Replace each folder as a whole. Do not copy the backup over the existing folder: newer files would stay in it.
+3. Put the UltiTools-API JAR of the backup back into `plugins/` and move the newer one away.
+4. With several servers, give each server its own copy back. Do not put the `server-id` of one server on another.
+5. Start the servers only when all of this is done.
+
+复制任何东西之前，先结束所有交易并停服；多台服务器共用数据库时，请全部停服。服务器运行时，最新的数据可能还没有写进文件。
+然后在每台服务器上复制以下全部内容：
+
+- `plugins/` 中的 UltiTools-API JAR；
+- 整个 `plugins/UltiTools/` 文件夹，其中有各模块的 JAR、设置、自定义文案，以及服务器用来识别自己交易的 `UltiTrade/server-id`；
+- 玩家和世界数据。必须与数据库同时备份：两者新旧不一时，玩家可能重复收到物品，也可能少了物品。
+
+交易数据的位置取决于存储方式：
+
+- **SQLite：** `plugins/UltiTools/sqliteDB/UltiTrade.db`。停服后旁边如果还有 `UltiTrade.db-wal` 或 `UltiTrade.db-shm`，要和数据库文件一起复制。
+- **JSON：** `plugins/UltiTools/data/UltiTrade/` 文件夹，整个复制。
+- **MySQL：** 数据不在这些文件夹里，请另外导出整个数据库，例如用 `mysqldump`。
+
+还原时先停服（多台服务器共用数据库时，全部停服），并且只用同一份备份里的文件：
+
+1. **SQLite：** 先移走现有的 `UltiTrade.db`、`UltiTrade.db-wal` 和 `UltiTrade.db-shm`。留下的旧 `-wal` 文件可能把较新的改动带回还原后的数据库。
+   **MySQL：** 先把现有数据另外导出一份，再把备份导入空的数据库，否则备份里没有的表会留下来。同一数据库中其他插件的数据也会一起回到备份时的状态。
+2. 文件夹要整个替换，不要把备份覆盖到现有文件夹上，否则较新的文件会留在里面。
+3. 把备份里的 UltiTools-API JAR 放回 `plugins/`，并移走较新的 JAR。
+4. 有多台服务器时，每台都放回自己的那一份，不要把一台服务器的 `server-id` 放到另一台上。
+5. 全部完成后再启动服务器。
 
 ## 🎮 命令
 
@@ -202,6 +246,13 @@ The number of trades, the money, the experience and the last trade time count co
 大额交易仍用五行复核窗，按 Esc 返回主窗；进行中的交易始终保留开单时的标题。
 
 ## 📝 更新日志
+
+### v4.0.2 (2026-12-25)
+
+- 交易结束时已死亡的玩家，重生后必定收到为其保存的物品；关闭 `enable-trade-log` 时，完成的交易照常计入统计。从 4.0.0 或 4.0.1 升级时，
+  停服后更换 JAR 即可；共用数据库的服务器要一起更新。A player who is dead when a trade ends now always receives the kept
+  items after the respawn, and completed trades count in the statistics when `enable-trade-log` is off. From 4.0.0 or
+  4.0.1, stop the server and replace the JAR; update servers that share a database together.
 
 ### v4.0.1 (2026-12-25)
 
