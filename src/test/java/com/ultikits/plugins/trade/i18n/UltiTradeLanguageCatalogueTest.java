@@ -164,6 +164,13 @@ class UltiTradeLanguageCatalogueTest {
                     assertThat(en.get(row.group(1))).contains("<player>", "while the player is online");
                     continue;
                 }
+                // Reworded after the migration: only the owner can pick up what drops.
+                if (row.group(1).equals("trade.log.pending_return_save_failed")) {
+                    String[] names = {"<player>", "<count>", "<location>", "<items>"};
+                    assertThat(zh.get(row.group(1))).contains(names).contains("只有该玩家能捡");
+                    assertThat(en.get(row.group(1))).contains(names).contains("only that player can pick them up");
+                    continue;
+                }
                 if (REWORDED.contains(row.group(1))) {
                     Pattern.compile("\\{([A-Z_]+)}").matcher(row.group(2)).results()
                             .map(name -> "<" + name.group(1).toLowerCase(Locale.ROOT) + ">").forEach(name -> {
