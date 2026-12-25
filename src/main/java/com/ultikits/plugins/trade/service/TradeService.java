@@ -1889,7 +1889,9 @@ public class TradeService {
         } finally {
             processingReturns = false;
         }
-        if (joining == null && sessionId == null && !lastAttempt) {
+        // What was stored within this call is taken up here, because no later call sees it (UltiKits/UltiTrade#166). Only
+        // deliverPendingReturns, which names the player and no trade, looks up the saved returns itself.
+        if ((joining == null || sessionId != null) && !lastAttempt) {
             for (UUID owner : readyToClaim) {
                 Player player = Bukkit.getPlayer(owner);
                 if (player != null) {

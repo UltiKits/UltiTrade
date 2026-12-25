@@ -1,6 +1,7 @@
 package com.ultikits.plugins.trade.service;
 
 import com.ultikits.plugins.trade.UltiTradeTestHelper;
+import com.ultikits.plugins.trade.entity.TradeSession;
 import org.bukkit.entity.Player;
 
 import java.util.concurrent.CompletableFuture;
@@ -39,6 +40,20 @@ final class PendingReturnJoins {
             }
         } catch (Exception failure) {
             throw new AssertionError("The check did not end", failure);
+        }
+    }
+
+    /**
+     * Waits until {@code trade} counts its offers as saved; until then it cannot be settled. The end of the journal's
+     * write is not enough: the trade learns of it a moment later, on the writing thread.
+     */
+    static void awaitStakes(TradeSession trade) {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (!trade.stakesSaved()) {
+            if (trade.stakeSaveFailed() || System.nanoTime() - deadline > 0) {
+                throw new AssertionError("The offers were not saved");
+            }
+            Thread.onSpinWait();
         }
     }
 

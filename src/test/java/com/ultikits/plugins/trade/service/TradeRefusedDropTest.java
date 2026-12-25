@@ -9,6 +9,7 @@ import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.interfaces.DataOperator;
 import com.ultikits.ultitools.manager.PluginManager;
+import com.ultikits.ultitools.ui.Delivery;
 import com.ultikits.ultitools.ui.UiService;
 import com.ultikits.ultitools.testkit.UltiToolsTest;
 import com.ultikits.ultitools.testkit.time.TestTime;
@@ -45,6 +46,10 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executor;
+import java.util.concurrent.TimeUnit;
 import java.util.logging.Handler;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
@@ -79,6 +84,7 @@ class TradeRefusedDropTest {
     /** Whether the database refuses the writes of returns, and those of the escrow rows. */
     private volatile boolean returnsRefused;
     private volatile boolean stakesRefused;
+    private boolean experienceBreaks;
 
     public static final class Veto implements Listener {
         @EventHandler
@@ -358,24 +364,196 @@ class TradeRefusedDropTest {
     }
 
     /** A trade that is being paid out goes on when a trader dies, but respawning discards the inventory. */
-    @Test
-    void aBuyerWhoDiesDuringThePayoutGetsTheItemsAfterTheRespawn(ServerMock server) throws Exception {
+    @ParameterizedTest(name = "the save ends at once: {0}")
+    @ValueSource(booleans = {true, false})
+    void aBuyerWhoDiesDuringThePayoutGetsTheItemsAfterTheRespawn(boolean atOnce, ServerMock server) throws Exception {
         openTrade(server);
+        if (atOnce) {
+            savesEndAtOnce();
+        }
 
-        trades.completeTrade(trade);
-        partner.setHealth(0);
-        journal().pending().join();
-        run();
+        settleWhileDead(partner);
 
         assertThat(trade.getState()).isEqualTo(TradeSession.TradeState.COMPLETED);
         assertThat(partner.isDead()).isTrue();
         assertThat(emeralds(partner) + onTheGround()).isZero();
         assertKept(partner, OFFER);
 
+        respawn(partner);
+        assertReceivedOnce(partner, OFFER);
+    }
+
+    @Test
+    void aSaveThatEndsAfterTheRespawnStillBringsTheItemsOnce(ServerMock server) throws Exception {
+        openTrade(server);
+        var answer = new CountDownLatch(1);
+        UltiTradeTestHelper.setField(trades, "returnWriter", (Executor) task -> Thread.startVirtualThread(() -> {
+            try {
+                answer.await(30, TimeUnit.SECONDS);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            }
+            task.run();
+        }));
+        trades.completeTrade(trade);
+        partner.setHealth(0);
+        journal().pending().join();
+        time.advanceTicks(5);
         partner.respawn();
+        time.advanceTicks(25);
+        assertThat(emeralds(partner)).as("precondition: not saved yet").isZero();
+
+        answer.countDown();
         run();
-        assertThat(emeralds(partner)).isEqualTo(OFFER);
-        assertThat(rows(partner)).isEmpty();
+
+        assertReceivedOnce(partner, OFFER);
+    }
+
+    @ParameterizedTest(name = "the save ends at once: {0}")
+    @ValueSource(booleans = {true, false})
+    void aBuyerWhoRespawnsWhileTheDatabaseRefusesTheItemsGetsThemOnce(boolean atOnce, ServerMock server) throws Exception {
+        openTrade(server);
+        if (atOnce) {
+            savesEndAtOnce();
+        }
+        returnsRefused = true;
+        settleWhileDead(partner);
+        respawn(partner);
+        returnsRefused = false;
+        time.advanceTicks(400);
+        run();
+
+        assertReceivedOnce(partner, OFFER);
+    }
+
+    @ParameterizedTest(name = "the save ends at once: {0}")
+    @ValueSource(booleans = {true, false})
+    void aDeadBuyerWhoLeavesFindsTheItemsOnceAtTheNextJoin(boolean atOnce, ServerMock server) throws Exception {
+        openTrade(server);
+        if (atOnce) {
+            savesEndAtOnce();
+        }
+        settleWhileDead(partner);
+
+        server.getPlayerList().disconnectPlayer(partner);
+        run();
+        assertKept(partner, OFFER);
+        assertThat(rowsAfterRestart(partner)).as("a crash now leaves the same single entry").hasSize(1);
+        partner.respawn();
+        PendingReturnJoins.join(trades, partner);
+
+        assertReceivedOnce(partner, OFFER);
+    }
+
+    /** As at a join: what fits is handed over, and the rest stays listed. */
+    @ParameterizedTest(name = "the save ends at once: {0}")
+    @ValueSource(booleans = {true, false})
+    void aBuyerWithoutRoomAfterTheRespawnGetsWhatFits(boolean atOnce, ServerMock server) throws Exception {
+        openTrade(server);
+        if (atOnce) {
+            savesEndAtOnce();
+        }
+        settleWhileDead(partner);
+
+        partner.respawn();
+        fillLeavingRoomForFour(partner);
+        run();
+
+        assertThat(emeralds(partner)).isEqualTo(64);
+        assertThat(onTheGround()).isZero();
+        assertKept(partner, OFFER - 4);
+    }
+
+    @ParameterizedTest(name = "the save ends at once: {0}")
+    @ValueSource(booleans = {true, false})
+    void twoDeadTradersEachGetWhatTheyBoughtAfterTheirRespawn(boolean atOnce, ServerMock server) throws Exception {
+        openTrade(server);
+        offer(server, partner, new ItemStack(Material.DIAMOND, 5));
+        if (atOnce) {
+            savesEndAtOnce();
+        }
+
+        settleWhileDead(owner, partner);
+        respawn(partner);
+        assertThat(count(owner, Material.DIAMOND)).as("still dead").isZero();
+        respawn(owner);
+
+        assertReceivedOnce(partner, OFFER);
+        assertReceivedOnce(owner, 0);
+        assertThat(count(owner, Material.DIAMOND)).isEqualTo(5);
+        assertThat(count(partner, Material.DIAMOND)).isZero();
+    }
+
+    /** The payout is refused, so the dead trader's own offer comes back. */
+    @ParameterizedTest(name = "the save ends at once: {0}")
+    @ValueSource(booleans = {true, false})
+    void aTraderWhoIsDeadWhenThePayoutIsRefusedGetsTheOfferBackAfterTheRespawn(boolean atOnce, ServerMock server)
+            throws Exception {
+        openTrade(server);
+        if (atOnce) {
+            savesEndAtOnce();
+        }
+        trade.setMoney(partner.getUniqueId(), 5); // there is no economy
+
+        settleWhileDead(owner);
+        assertThat(trade.getState()).isEqualTo(TradeSession.TradeState.CANCELLED);
+        respawn(owner);
+
+        assertReceivedOnce(owner, OFFER);
+        assertThat(emeralds(partner)).isZero();
+    }
+
+    /** The payment has gone through, so the trade counts as completed and the buyer keeps the claim to the items. */
+    @ParameterizedTest(name = "the save ends at once: {0}")
+    @ValueSource(booleans = {true, false})
+    void aDeadBuyerGetsTheItemsAfterTheRespawnAlthoughThePayoutBrokeOff(boolean atOnce, ServerMock server) throws Exception {
+        openTrade(server);
+        if (atOnce) {
+            savesEndAtOnce();
+        }
+        owner.setLevel(5);
+        trade.setExp(owner.getUniqueId(), 3);
+        experienceBreaks = true;
+
+        settleWhileDead(partner);
+        assertThat(trade.getState()).isEqualTo(TradeSession.TradeState.COMPLETED);
+        respawn(partner);
+
+        assertReceivedOnce(partner, OFFER);
+    }
+
+    /** Another plugin prevents the death, the inventory is full, and the drop is refused before the call returns. */
+    @ParameterizedTest(name = "the save ends at once: {0}")
+    @ValueSource(booleans = {true, false})
+    void anOfferRefusedAfterAPreventedDeathArrivesOnceThereIsRoom(boolean atOnce, ServerMock server) throws Exception {
+        openTrade(server);
+        fill(owner);
+        UiService real = UltiTradeTestHelper.getField(trades, "ui");
+        var ui = mock(UiService.class);
+        when(ui.deliver(any(), any())).thenAnswer(call -> CompletableFuture.completedFuture(
+                new Delivery(List.of(), List.of(), call.getArgument(1))));
+        UltiTradeTestHelper.setField(trades, "ui", ui);
+        if (atOnce) {
+            savesEndAtOnce();
+        }
+        var prevention = new Listener() {
+            @EventHandler(priority = EventPriority.HIGHEST)
+            public void onDeath(PlayerDeathEvent event) {
+                event.setCancelled(true);
+            }
+        };
+        server.getPluginManager().registerEvents(prevention, server.getPluginManager().getPlugin("UltiTools"));
+        try {
+            owner.setHealth(0);
+        } finally {
+            HandlerList.unregisterAll(prevention);
+            UltiTradeTestHelper.setField(trades, "ui", real); // the module is shared with the next test
+        }
+        owner.setHealth(20);
+        owner.getInventory().setItem(0, null);
+        run();
+
+        assertReceivedOnce(owner, OFFER);
     }
 
     @Test
@@ -459,18 +637,48 @@ class TradeRefusedDropTest {
         UltiTradeTestHelper.setField(trades, "journal",
                 new StakeJournal(refusing(() -> stakesRefused), dir.resolve("server"), Set.of()));
         UltiTradeTestHelper.setField(trades, "returnBackoff", 0);
+        UltiTradeTestHelper.setField(trades, "returnWriter", (Executor) Thread::startVirtualThread);
         owner = join(server, "Owner");
         partner = join(server, "Partner");
         onlyItemsOfThisTest();
         trades.startTrade(owner, partner);
         time.advanceTicks(5);
         trade = trades.getSession(owner.getUniqueId());
-        var view = owner.getOpenInventory();
-        view.setCursor(new ItemStack(Material.EMERALD, OFFER));
-        server.getPluginManager().callEvent(new InventoryClickEvent(view, InventoryType.SlotType.CONTAINER,
-                TradeGUI.YOUR_SLOTS[0], ClickType.LEFT, InventoryAction.PLACE_ALL));
-        journal().pending().join();
+        offer(server, owner, new ItemStack(Material.EMERALD, OFFER));
+        PendingReturnJoins.awaitStakes(trade);
         assertThat(rows(owner)).singleElement().matches(StakeJournal::active);
+    }
+
+    /** The database ends the save of a return within the call that starts it. */
+    private void savesEndAtOnce() throws Exception {
+        UltiTradeTestHelper.setField(trades, "returnWriter", (Executor) Runnable::run);
+    }
+
+    /** Both have confirmed, and the money and the items move on the next tick. */
+    private void settleWhileDead(PlayerMock... dead) {
+        trades.completeTrade(trade);
+        assertThat(trade.getState()).as("precondition").isEqualTo(TradeSession.TradeState.SETTLING);
+        for (PlayerMock player : dead) {
+            player.setHealth(0);
+        }
+        journal().pending().join();
+        run();
+    }
+
+    private void respawn(PlayerMock player) {
+        player.respawn();
+        run();
+    }
+
+    /** {@code player} has the items, and neither time nor a join brings them again. */
+    private void assertReceivedOnce(PlayerMock player, int amount) {
+        assertThat(emeralds(player)).isEqualTo(amount);
+        assertThat(rows(player)).isEmpty();
+        time.advanceTicks(400);
+        run();
+        PendingReturnJoins.join(trades, player);
+        assertThat(emeralds(player)).isEqualTo(amount);
+        assertThat(onTheGround()).isZero();
     }
 
     @SuppressWarnings("unchecked")
@@ -484,15 +692,33 @@ class TradeRefusedDropTest {
         });
     }
 
+    private void offer(ServerMock server, PlayerMock player, ItemStack item) {
+        var view = player.getOpenInventory();
+        // Without the window the event below is one that the test server skips the test for.
+        assertThat(view.getTopInventory().getSize()).as("the trade window is open").isEqualTo(54);
+        view.setCursor(item);
+        server.getPluginManager().callEvent(new InventoryClickEvent(view, InventoryType.SlotType.CONTAINER,
+                TradeGUI.YOUR_SLOTS[0], ClickType.LEFT, InventoryAction.PLACE_ALL));
+        PendingReturnJoins.awaitStakes(trade);
+    }
+
     private void onlyItemsOfThisTest() {
         owner.getWorld().getEntitiesByClass(Item.class).forEach(Item::remove);
     }
 
-    private static PlayerMock join(ServerMock server, String name) {
+    private PlayerMock join(ServerMock server, String name) {
         PlayerMock player = new PlayerMock(server, name, UUID.randomUUID()) {
             @Override
             public void saveData() {
                 // The inventory of this object is what the test reads.
+            }
+
+            @Override
+            public void giveExp(int amount) {
+                if (experienceBreaks) {
+                    throw new IllegalStateException("experience cannot be given");
+                }
+                super.giveExp(amount);
             }
 
             @Override
@@ -562,8 +788,12 @@ class TradeRefusedDropTest {
     }
 
     private static int emeralds(PlayerMock player) {
+        return count(player, Material.EMERALD);
+    }
+
+    private static int count(PlayerMock player, Material type) {
         return Arrays.stream(player.getInventory().getContents()).filter(Objects::nonNull)
-                .filter(item -> item.getType() == Material.EMERALD).mapToInt(ItemStack::getAmount).sum();
+                .filter(item -> item.getType() == type).mapToInt(ItemStack::getAmount).sum();
     }
 
     private static List<String> messages(PlayerMock player) {

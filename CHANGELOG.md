@@ -20,6 +20,12 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - In an existing `config/trade.yml`, the comment of `confirm-threshold` is now updated to the wording that says "at or
   above", which 4.0.1 only wrote into new files. Comments you changed yourself are kept (UltiKits/UltiTrade#159).
   已有的 `config/trade.yml` 中，`confirm-threshold` 的注释现在也会更新为“达到或超过”的说法，4.0.1 只在新文件中这样写。你自己改过的注释保持不变。
+- Items kept for a player who was dead when a trade ended now always arrive after the respawn. When the database saved
+  them very quickly, they could stay away until the player's next join. They were saved all the time, so nothing was
+  lost. The same applies to an offer that goes back to a player who is dead when the payment is refused
+  (UltiKits/UltiTrade#166).
+  交易结束时玩家已死亡的，为其保存的物品现在重生后必定发还。过去数据库保存得很快时，物品可能要等玩家下次进服才到；
+  物品一直保存着，没有丢失。付款被拒时原主已死亡的，退回的物品同样如此。
 
 ## [4.0.1] - 2026-12-25
 
