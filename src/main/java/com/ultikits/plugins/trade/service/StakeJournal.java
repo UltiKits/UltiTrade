@@ -170,6 +170,12 @@ final class StakeJournal {
         return ids;
     }
 
+    /** Whether the items of this row were handed on, and removing the row has not ended or will be tried again. */
+    boolean retiring(String stakeId) {
+        return java.util.stream.Stream.concat(queuedRetirements.stream(), retryableRetirements().stream())
+                .anyMatch(id -> stakeId(id).equals(stakeId));
+    }
+
     CompletableFuture<Void> retireAll(Set<String> ids, String claim) {
         var keys = new HashSet<>(ids);
         keys.retainAll(edited);
