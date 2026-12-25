@@ -373,6 +373,7 @@ See [the 6.x to 7.x upgrade guide](docs/migration-6x-to-7x.md) before upgrading.
 - **数据库变慢时，设置命令的回复会晚到。** `/trade toggle`、`/trade block` 和 `/trade unblock` 在后台读写数据库，不再让服务器等待
   （UltiKits/UltiTrade#154）。数据库确认后才会回复玩家并生效，同一玩家的多次修改按下达顺序执行；一名玩家有 5 次修改未完成时，
   再次修改会提示稍后重试。停服时最多等待 5 秒，仍未得到确认的修改会在控制台写明玩家名，它可能没有保存。
+  收到回复前不要切换到共用数据库的另一台服务器，那里可能仍使用修改前的设置。
 - **交易设置尚未读取时，占位符为空。** 玩家进服后，设置在后台读取；读完之前，除 `%ultitrade_is_trading%` 外的占位符返回空文本，
   发起交易会提示稍后重试。读取失败后，占位符每 10 秒最多触发一次重试。对不在本服的玩家，首次查询同样返回空文本，之后显示的数值最多每 30 秒更新一次。
 - **MySQL 无响应时，大量玩家同时进服可能用完数据库连接。** 每次进服都在后台读取，并占用一个连接，直到得到响应或超时。所有 UltiTools
@@ -383,6 +384,7 @@ See [the 6.x to 7.x upgrade guide](docs/migration-6x-to-7x.md) before upgrading.
   player is answered, and the change takes effect, once the database has confirmed it. One player's changes run in the
   order they were given; with 5 of them unfinished, another one is answered with a request to try again. A stop waits
   up to 5 seconds. For a change not confirmed by then, the console names the player; it may not have been saved.
+  Do not switch to another server that shares the database before the reply: it may still use the old settings.
 - **Placeholders are empty until the trade settings have been read.** They are read in the background after a join. Until
   then every placeholder except `%ultitrade_is_trading%` returns empty text, and a trade request is answered with a
   request to try again. After a failed read, placeholders repeat it at most every 10 seconds. For a player who is not on
