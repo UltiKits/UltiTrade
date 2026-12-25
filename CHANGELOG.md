@@ -5,6 +5,30 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 本文件记录本项目的所有重要更改，格式基于 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)。
 
+## [Unreleased]
+
+### Added
+
+- `/trade pending return <id>` gives the items of an interrupted settlement back to the player who offered them. When the
+  server ends before the payment, or a cancelled trade's items cannot be saved before the stop, the offers stay held for
+  the other trader. Until now an administrator could only hand them to that player or remove them. The owner receives the
+  items at once if they are online on that server, after the respawn if they are dead, and otherwise at their next join.
+  Entries from another source are refused with the reason and stay as they are. The permission is the one of the other
+  `/trade pending` commands, and `/trade` lists these commands for administrators. Entries that 4.0.0 to 4.0.3 left can be
+  returned too (UltiKits/UltiTrade#173).
+  新增 `/trade pending return <id>`，把结算中断留下的物品退给押入它们的玩家。服务器在付款前中断，或已取消交易的物品在停服前没能保存时，
+  物品会一直为交易对方暂扣。过去管理员只能把它们发给对方或作废。原主在该服在线则立即收到，已死亡的重生后收到，不在线的下次进服收到。
+  其他来源的条目会被拒绝并说明原因，条目保持不变。所需权限与其他 `/trade pending` 命令相同，管理员执行 `/trade` 时会看到这些命令。
+  4.0.0 到 4.0.3 留下的条目也可以退还。
+
+### Changed
+
+- For an entry that an interrupted settlement left, `/trade pending list` and the warning at the start now say who offered
+  the items, who is to receive them, and which command to use after checking the payment. This includes entries of 4.0.0,
+  which do not hold what was agreed (UltiKits/UltiTrade#173).
+  对结算中断留下的条目，`/trade pending list` 和启动时的警告现在会写明物品由谁押入、条目上的收件人是谁，以及核对付款后该用哪条命令。
+  4.0.0 留下的条目没有约定的数额，但同样会写明。
+
 ## [4.0.3] - 2026-12-25
 
 Requires UltiTools-API 7.8.0 or later. When updating from 4.0.0, 4.0.1 or 4.0.2, finish all trades, stop the server, make

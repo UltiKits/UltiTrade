@@ -381,8 +381,10 @@ class TradeRefusedDropTest {
         settleWhileDead(owner);
         assertThat(trade.getState()).isEqualTo(TradeSession.TradeState.CANCELLING);
 
-        stop(server);
+        List<String> errors = stop(server);
 
+        assertThat(errors).anySatisfy(line -> assertThat(line).startsWith("[UltiTrade] Stake ")
+                .contains("original owner " + owner.getUniqueId(), "EMERALD x" + OFFER));
         returnsRefused = false;
         assertThat(rowsAfterRestart(owner)).isEmpty();
         assertThat(rows(partner)).singleElement().matches(row -> TradeService.isClaimMarker(row.getDeliveryToken()));
