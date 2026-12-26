@@ -49,9 +49,9 @@ than your version: [4.0.1](https://github.com/UltiKits/UltiTrade/blob/v4.1.1/CHA
   only. Until now hoppers, hopper minecarts and mobs that pick up items could take them; other players could not. This
   also holds after a restart. Items that 4.1.0 dropped before the update stay as they were, and so do all other items on
   the ground, including the death drops of a player who dies during a trade without `keepInventory`. While the module is
-  not loaded, hoppers and hopper minecarts can take the items.
+  not loaded, hoppers and hopper minecarts can take the items, and after a restart without it mobs can too.
   放不进收件人背包、掉在地上的交易物品，现在只有收件人能拿走。此前其他玩家拿不走，但漏斗、漏斗矿车和会捡东西的生物可以。重启后仍然有效。
-  更新前由 4.1.0 掉落的物品不变，地上的其他物品也不变，包括未开启 `keepInventory` 时玩家在交易中死亡的掉落。模块未加载期间，漏斗和漏斗矿车可以拿走这些物品。
+  更新前由 4.1.0 掉落的物品不变，地上的其他物品也不变，包括未开启 `keepInventory` 时玩家在交易中死亡的掉落。模块未加载期间，漏斗和漏斗矿车可以拿走这些物品；不带本模块重启后，生物也可以。
 
 ### Fixed
 

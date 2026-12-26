@@ -627,15 +627,19 @@ See [the 6.x to 7.x upgrade guide](docs/migration-6x-to-7x.md) before upgrading.
   the saved copies cannot be deleted, and this lasts as long as the database refuses it. If the server process dies
   before `Clean-up of trade stakes succeeded` appears, the players receive these items a second time. Repair the
   database first. If the process has died, check the named rows and delete those whose items the players have before you
-  start the server again.
+  start the server again. Look on the ground where the players stood too: with a full inventory the items land there.
 - **Another plugin's error can interrupt a hand-over.** If another plugin fails while items are put into an inventory or
   dropped, the console prints an ERROR, `Stake inventory movement not verified` or `Stake drop not verified`, with the
   recipient and the complete items. The module does not try these again: check what the player has, and give them what is
-  missing.
-- **On MySQL, a return whose save has an unknown result waits for a restart.** If the connection breaks while a return is
+  missing. Look on the ground at the player's feet too: with a full inventory the items land there.
+- **On MySQL, a return whose save has an unknown result has to be checked after a restart.** If the connection breaks while a return is
   saved and MySQL then does not show it, the console prints a WARN with `Pending return write failed`, and the items stay
-  held until the server stops, which prints an ERROR with `return outcome unknown`. The player receives them after that
-  restart; do not replace them by hand before it.
+  held until the server stops, which prints an ERROR with `return outcome unknown` and the items. Do not replace them
+  before the restart. After it, let the player join once with free inventory space, and then look at
+  `/trade pending list`. If it has a held entry for these items, follow the steps in
+  [Trades cut short by a crash](#trades-cut-short-by-a-crash--因崩溃中断的交易). If it has no entry for them and the player
+  did not receive them, for example because a part had already been handed over before the stop, give the player the
+  items that the `return outcome unknown` line lists.
 - **Do not kill a server that stops slowly because the database does not answer.** The module waits up to 30 seconds
   for the return of an offline player that is being saved, and then up to 30 seconds for the clean-up above; a database
   that only times out can add to that: a completed trade that is not yet in the trade log and the statistics waits for up
@@ -718,10 +722,14 @@ See [the 6.x to 7.x upgrade guide](docs/migration-6x-to-7x.md) before upgrading.
   （背包已满时，装不下的会掉在玩家脚下，只有该玩家能拿走），再删除这些行，然后启动服务器；不删除，玩家会再次收到同样的物品（UltiKits/UltiTrade#140）。
 - **数据库拒绝改动期间崩溃，可能使物品多发一份。** 控制台出现 `Clean-up of trade stakes failed` 并列出 `trade_pending_returns` 的行 ID 时，玩家已经拿到这些物品，
   只是数据库里的副本删不掉；数据库故障持续多久，这种状态就持续多久。若服务器进程在出现 `Clean-up of trade stakes succeeded` 之前崩溃，玩家会再次收到这些物品。请先修好数据库；进程已经崩溃的，请先核对所列的行，删除玩家已拿到物品的那些，再启动服务器。
+  核对时也看玩家所站位置的地上：背包满时物品会掉在那里。
 - **其他插件出错可能打断物品交付。** 物品放进背包或掉落时若有其他插件抛出异常，控制台会打印 `Stake inventory movement not verified` 或 `Stake drop not verified` 的 ERROR，
   写明收件人和完整的物品。本模块不会再次发放，请核对玩家已有的物品，补发缺少的部分。
-- **使用 MySQL 时，保存结果不明的退还要等重启。** 保存退还物品时连接中断，之后又在 MySQL 里查不到这条记录的，控制台会打印 `Pending return write failed` 的 WARN，
-  物品由模块保留到停服，停服时再打印带有 `return outcome unknown` 的 ERROR。玩家在这次重启后收到物品，重启前请不要手动补发。
+  也看玩家脚边的地上：背包满时物品会掉在那里。
+- **使用 MySQL 时，保存结果不明的退还要在重启后核对。** 保存退还物品时连接中断，之后又在 MySQL 里查不到这条记录的，控制台会打印 `Pending return write failed` 的 WARN，
+  物品由模块保留到停服，停服时再打印带有 `return outcome unknown` 和物品内容的 ERROR。重启前请不要补发。
+  重启后，让玩家留出背包空位进服一次，再看 `/trade pending list`：其中有这些物品的暂扣条目时，按[因崩溃中断的交易](#trades-cut-short-by-a-crash--因崩溃中断的交易)一节的步骤处理；
+  没有对应条目、玩家也没收到的（例如停服前已经发出过一部分），按 `return outcome unknown` 那行列出的物品补发。
 - **数据库无响应时停服会变慢，请不要强制结束进程。** 本模块最多等待 30 秒，让正在保存的离线玩家退还物品写完，随后最多再用 30 秒完成上述清理；
   数据库若一直等到超时才报错，还会更久：每笔已完成但尚未写入交易日志和统计的交易，最多要等三次失败的写入尝试。请把面板、容器或系统服务的停止超时设为至少两分钟。若提前被强制结束，数据库里仍有保存的副本：
   离线玩家下次进服时会收到一次物品，但已经拿回物品的玩家可能再收到一次（UltiKits/UltiTrade#143）。
