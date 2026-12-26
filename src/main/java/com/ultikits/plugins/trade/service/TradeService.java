@@ -2094,7 +2094,7 @@ public class TradeService {
     }
 
     /**
-     * Drops the stacks for the recipient, who alone can pick them up from the moment they appear, and returns those that
+     * Drops the stacks for the recipient, who alone can take them from the moment they appear, and returns those that
      * another plugin kept out of the world. The server removes such an item at once. {@code isValid} would not tell: it
      * is also false for an item that was dropped in a chunk that is not loaded.
      */
@@ -2102,7 +2102,7 @@ public class TradeService {
         List<ItemStack> refused = new ArrayList<>();
         for (ItemStack stack : stacks) {
             try {
-                if (world.dropItemNaturally(location, stack, item -> item.setOwner(transfer.recipient)).isDead()) {
+                if (world.dropItemNaturally(location, stack, item -> ReservedDrops.reserve(item, transfer.recipient)).isDead()) {
                     refused.add(stack);
                 }
             } catch (RuntimeException uncertain) {

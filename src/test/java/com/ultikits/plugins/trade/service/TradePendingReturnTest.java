@@ -368,6 +368,7 @@ class TradePendingReturnTest {
                     .as("dropped where the player was last seen, not at the world spawn %s", world.getSpawnLocation())
                     .isLessThan(2.0);
             assertThat(item.getOwner()).isEqualTo(away.getUniqueId());
+            assertThat(ReservedDrops.isReserved(item)).isTrue();
         }
     }
 

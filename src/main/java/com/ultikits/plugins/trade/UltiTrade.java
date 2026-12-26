@@ -5,6 +5,7 @@ import static com.ultikits.plugins.trade.text.TradeText.arg;
 import com.ultikits.plugins.trade.config.RemovedConfigKeys;
 import com.ultikits.plugins.trade.config.TradeConfig;
 import com.ultikits.plugins.placeholderapi.trade.TradePlaceholderExpansion;
+import com.ultikits.plugins.trade.service.ReservedDrops;
 import com.ultikits.plugins.trade.service.TradeLogService;
 import com.ultikits.plugins.trade.service.TradeService;
 import com.ultikits.plugins.trade.text.TradeText;
@@ -69,6 +70,7 @@ public class UltiTrade extends UltiToolsPlugin {
 
         // Initialize services
         initializeServices();
+        ReservedDrops.keepLoadedItemsFromMobs();
 
         // Register PlaceholderAPI expansion if available
         registerPlaceholderAPI();

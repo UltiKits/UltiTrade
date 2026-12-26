@@ -97,6 +97,7 @@ class TradeRefusedDropTest {
     private volatile boolean returnsRefused;
     private volatile boolean stakesRefused;
     private boolean experienceBreaks;
+    private int unreservedAtTheSpawn;
 
     public static final class Veto implements Listener {
         @EventHandler
@@ -329,7 +330,8 @@ class TradeRefusedDropTest {
             HandlerList.unregisterAll(witness);
         }
 
-        assertThat(drops).containsExactly(new ItemStack(Material.EMERALD, OFFER));
+        assertThat(drops).as("plain items, with nothing of the module on them")
+                .containsExactly(new ItemStack(Material.EMERALD, OFFER));
         // The test server does not drop them. What lies there is what the module dropped.
         assertThat(landed()).containsOnly(Map.entry(partner.getUniqueId(), 5));
         assertThat(rows(owner)).isEmpty();
@@ -554,6 +556,7 @@ class TradeRefusedDropTest {
         assertThat(manager.register(UltiTrade.class)).isTrue();
         trades = manager.getPluginList().stream().filter(UltiTrade.class::isInstance).findFirst().orElseThrow()
                 .getBeanRegistry().getBean(TradeService.class);
+        journal().pending().join(); // until the recovery has ended, a join is only noted
         assertThat(trades.heldClaims()).filteredOn(claim -> claim.getId().equals(id)).singleElement()
                 .satisfies(claim -> assertThat(claim.getOriginalOwnerUuid()).isEqualTo(owner.getUniqueId().toString()));
 
@@ -1234,6 +1237,9 @@ class TradeRefusedDropTest {
             @EventHandler
             public void onSpawn(ItemSpawnEvent event) {
                 owners.add(event.getEntity().getOwner());
+                if (!ReservedDrops.isReserved(event.getEntity()) || event.getEntity().canMobPickup()) {
+                    unreservedAtTheSpawn++;
+                }
             }
         };
         server.getPluginManager().registerEvents(witness, server.getPluginManager().getPlugin("UltiTools"));
@@ -1258,6 +1264,7 @@ class TradeRefusedDropTest {
         } else {
             assertThat(ownersAtTheSpawn).containsExactly(player.getUniqueId());
             assertThat(landed()).containsOnly(Map.entry(player.getUniqueId(), OFFER - room.amount));
+            assertThat(unreservedAtTheSpawn).as("items that a hopper or a mob could take").isZero();
         }
         assertThat(rows(player)).isEmpty();
     }

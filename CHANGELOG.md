@@ -5,7 +5,53 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 本文件记录本项目的所有重要更改，格式基于 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)。
 
-## [Unreleased]
+## [4.1.1] - 2026-12-26
+
+Requires UltiTools-API 7.8.0 or later. When updating from 4.0.0, 4.0.1, 4.0.2, 4.0.3 or 4.1.0, finish all trades, stop the
+server, make a [backup](https://github.com/UltiKits/UltiTrade/blob/v4.1.1/README.md#backing-up-and-restoring--备份与还原), replace the
+JAR and start it again. Servers that share a database must all be stopped first and updated together. Settings and stored
+data do not change. When updating from a version from 4.0.0 to 4.0.3, also read those of these sections that are newer
+than your version: [4.0.1](https://github.com/UltiKits/UltiTrade/blob/v4.1.1/CHANGELOG.md#401---2026-12-25),
+[4.0.2](https://github.com/UltiKits/UltiTrade/blob/v4.1.1/CHANGELOG.md#402---2026-12-25),
+[4.0.3](https://github.com/UltiKits/UltiTrade/blob/v4.1.1/CHANGELOG.md#403---2026-12-25) and
+[4.1.0](https://github.com/UltiKits/UltiTrade/blob/v4.1.1/CHANGELOG.md#410---2026-12-25). When updating from a version before
+4.0.0, first read each of these changelog sections that is newer than your version, in this order:
+
+1. [2.0.0](https://github.com/UltiKits/UltiTrade/blob/v4.1.1/CHANGELOG.md#200---2026-10-21)
+2. [2.1.0](https://github.com/UltiKits/UltiTrade/blob/v4.1.1/CHANGELOG.md#210---2026-11-09)
+3. [3.0.0](https://github.com/UltiKits/UltiTrade/blob/v4.1.1/CHANGELOG.md#300---2026-12-07)
+4. [4.0.0](https://github.com/UltiKits/UltiTrade/blob/v4.1.1/CHANGELOG.md#400---2026-12-24)
+5. [4.0.1](https://github.com/UltiKits/UltiTrade/blob/v4.1.1/CHANGELOG.md#401---2026-12-25)
+6. [4.0.2](https://github.com/UltiKits/UltiTrade/blob/v4.1.1/CHANGELOG.md#402---2026-12-25)
+7. [4.0.3](https://github.com/UltiKits/UltiTrade/blob/v4.1.1/CHANGELOG.md#403---2026-12-25)
+8. [4.1.0](https://github.com/UltiKits/UltiTrade/blob/v4.1.1/CHANGELOG.md#410---2026-12-25)
+
+需要 UltiTools-API 7.8.0 或更高版本。从 4.0.0、4.0.1、4.0.2、4.0.3 或 4.1.0 升级时，请先结束所有交易并停服，做好[备份](https://github.com/UltiKits/UltiTrade/blob/v4.1.1/README.md#backing-up-and-restoring--备份与还原)，
+更换 JAR 后再启动；共用数据库的服务器要全部停下、一起更新。设置和已保存的数据不变。从 4.0.0 到 4.0.3 升级的，请同时阅读
+[4.0.1](https://github.com/UltiKits/UltiTrade/blob/v4.1.1/CHANGELOG.md#401---2026-12-25)、
+[4.0.2](https://github.com/UltiKits/UltiTrade/blob/v4.1.1/CHANGELOG.md#402---2026-12-25)、
+[4.0.3](https://github.com/UltiKits/UltiTrade/blob/v4.1.1/CHANGELOG.md#403---2026-12-25) 和
+[4.1.0](https://github.com/UltiKits/UltiTrade/blob/v4.1.1/CHANGELOG.md#410---2026-12-25) 中比你当前版本新的各节。
+从 4.0.0 以前的版本升级时，请先按顺序阅读下列更新日志中比你当前版本新的各节：
+
+1. [2.0.0](https://github.com/UltiKits/UltiTrade/blob/v4.1.1/CHANGELOG.md#200---2026-10-21)
+2. [2.1.0](https://github.com/UltiKits/UltiTrade/blob/v4.1.1/CHANGELOG.md#210---2026-11-09)
+3. [3.0.0](https://github.com/UltiKits/UltiTrade/blob/v4.1.1/CHANGELOG.md#300---2026-12-07)
+4. [4.0.0](https://github.com/UltiKits/UltiTrade/blob/v4.1.1/CHANGELOG.md#400---2026-12-24)
+5. [4.0.1](https://github.com/UltiKits/UltiTrade/blob/v4.1.1/CHANGELOG.md#401---2026-12-25)
+6. [4.0.2](https://github.com/UltiKits/UltiTrade/blob/v4.1.1/CHANGELOG.md#402---2026-12-25)
+7. [4.0.3](https://github.com/UltiKits/UltiTrade/blob/v4.1.1/CHANGELOG.md#403---2026-12-25)
+8. [4.1.0](https://github.com/UltiKits/UltiTrade/blob/v4.1.1/CHANGELOG.md#410---2026-12-25)
+
+### Changed
+
+- Items of a trade that do not fit in the recipient's inventory and lie on the ground can now be taken by the recipient
+  only. Until now hoppers, hopper minecarts and mobs that pick up items could take them; other players could not. This
+  also holds after a restart. Items that 4.1.0 dropped before the update stay as they were, and so do all other items on
+  the ground, including the death drops of a player who dies during a trade without `keepInventory`. While the module is
+  not loaded, hoppers and hopper minecarts can take the items, and after a restart without it mobs can too.
+  放不进收件人背包、掉在地上的交易物品，现在只有收件人能拿走。此前其他玩家拿不走，但漏斗、漏斗矿车和会捡东西的生物可以。重启后仍然有效。
+  更新前由 4.1.0 掉落的物品不变，地上的其他物品也不变，包括未开启 `keepInventory` 时玩家在交易中死亡的掉落。模块未加载期间，漏斗和漏斗矿车可以拿走这些物品；不带本模块重启后，生物也可以。
 
 ### Fixed
 
