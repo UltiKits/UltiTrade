@@ -84,7 +84,7 @@ class UltiTradeServerIT {
         assertThat(left).as("control: each of them has taken its other item; " + server.console(
                 "execute as @e[type=minecraft:item] run data get entity @s Item")).contains("failed");
         assertThat(server.console("execute if entity @e[type=minecraft:item,tag=reserved]"))
-                .endsWith("count: " + Taker.values().length);
+                .endsWith("Count: " + Taker.values().length);
         server.console("kill @e[type=minecraft:item]");
         server.assertNoErrors();
     }
