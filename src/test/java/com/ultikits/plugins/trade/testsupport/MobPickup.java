@@ -1,17 +1,13 @@
 package com.ultikits.plugins.trade.testsupport;
 
-import net.bytebuddy.ByteBuddy;
 import net.bytebuddy.agent.ByteBuddyAgent;
-import net.bytebuddy.dynamic.loading.ClassReloadingStrategy;
-import net.bytebuddy.implementation.MethodDelegation;
-import net.bytebuddy.implementation.bind.annotation.Argument;
-import net.bytebuddy.implementation.bind.annotation.This;
+import net.bytebuddy.agent.builder.AgentBuilder;
+import net.bytebuddy.asm.Advice;
 import org.junit.jupiter.api.extension.BeforeAllCallback;
 import org.junit.jupiter.api.extension.ExtensionContext;
-import org.mockbukkit.mockbukkit.entity.ItemMock;
 
 import java.util.Collections;
-import java.util.Map;
+import java.util.Set;
 import java.util.WeakHashMap;
 
 import static net.bytebuddy.matcher.ElementMatchers.named;
@@ -22,7 +18,8 @@ import static net.bytebuddy.matcher.ElementMatchers.named;
  * {@code junit-platform.properties}, so it applies to every test class.
  */
 public final class MobPickup implements BeforeAllCallback {
-    private static final Map<Object, Boolean> REFUSED = Collections.synchronizedMap(new WeakHashMap<>());
+    /** Public because the code below runs inside MockBukkit's class. */
+    public static final Set<Object> REFUSED = Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
     private static boolean installed;
 
     @Override
@@ -30,15 +27,18 @@ public final class MobPickup implements BeforeAllCallback {
         install();
     }
 
+    /** Changes the bodies only: the coverage agent has added a method to the class, which must stay. */
     private static synchronized void install() {
         if (installed) {
             return;
         }
-        ByteBuddyAgent.install();
-        new ByteBuddy().redefine(ItemMock.class)
-                .method(named("setCanMobPickup")).intercept(MethodDelegation.to(Setter.class))
-                .method(named("canMobPickup")).intercept(MethodDelegation.to(Getter.class))
-                .make().load(ItemMock.class.getClassLoader(), ClassReloadingStrategy.fromInstalledAgent());
+        new AgentBuilder.Default().disableClassFormatChanges()
+                .with(AgentBuilder.RedefinitionStrategy.RETRANSFORMATION)
+                .type(named("org.mockbukkit.mockbukkit.entity.ItemMock"))
+                .transform((type, description, loader, module, domain) -> type
+                        .visit(Advice.to(Setter.class).on(named("setCanMobPickup")))
+                        .visit(Advice.to(Getter.class).on(named("canMobPickup"))))
+                .installOn(ByteBuddyAgent.install());
         installed = true;
     }
 
@@ -46,8 +46,15 @@ public final class MobPickup implements BeforeAllCallback {
         private Setter() {
         }
 
-        public static void set(@This Object item, @Argument(0) boolean allowed) {
-            REFUSED.put(item, !allowed);
+        /** The value returned here skips the method itself. */
+        @Advice.OnMethodEnter(skipOn = Advice.OnNonDefaultValue.class)
+        public static boolean set(@Advice.This Object item, @Advice.Argument(0) boolean allowed) {
+            if (allowed) {
+                REFUSED.remove(item);
+            } else {
+                REFUSED.add(item);
+            }
+            return true;
         }
     }
 
@@ -55,8 +62,14 @@ public final class MobPickup implements BeforeAllCallback {
         private Getter() {
         }
 
-        public static boolean get(@This Object item) {
-            return !REFUSED.getOrDefault(item, false);
+        @Advice.OnMethodEnter(skipOn = Advice.OnNonDefaultValue.class)
+        public static boolean skip() {
+            return true;
+        }
+
+        @Advice.OnMethodExit
+        public static void get(@Advice.This Object item, @Advice.Return(readOnly = false) boolean allowed) {
+            allowed = !REFUSED.contains(item);
         }
     }
 }
