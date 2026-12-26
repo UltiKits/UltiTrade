@@ -54,6 +54,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
@@ -597,6 +598,82 @@ class TradeRefusedDropTest {
         assertThat(emeralds(recipient)).isEqualTo(OFFER);
         assertThat(emeralds(owner) + emeralds(partner) + onTheGround()).isEqualTo(OFFER);
         assertThat(store.getById(id)).isNull();
+    }
+
+    /**
+     * The start could not read the saved offers, so the module looks for those of the last run again while this one
+     * already trades (UltiTrade#177). What this run has written is not left over, whatever has become of its trade.
+     */
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"cancelled", "completed", "cancelled while settling", "open"})
+    void aRepeatedRecoveryOnlyReleasesTheOffersOfTheLastRun(String end, ServerMock server) throws Exception {
+        openTrade(server);
+        UUID earlier = UUID.randomUUID();
+        new StakeJournal(store, dir.resolve("server"), Set.of(trade.getSessionId())).save(UUID.randomUUID() + "_" + earlier,
+                earlier, TradeService.serializeStacks(List.of(new ItemStack(Material.EMERALD, 1))), 1).join();
+        UltiTradeTestHelper.setField(trades, "recovery",
+                CompletableFuture.failedFuture(new IllegalStateException("The database is away")));
+        var recipient = end.equals("completed") ? partner : owner;
+        switch (end) {
+            case "cancelled" -> {
+                stakesRefused = true;
+                trades.cancelTrade(partner);
+            }
+            case "completed" -> {
+                trades.completeTrade(trade);
+                journal().pending().join();
+                stakesRefused = true;
+            }
+            case "cancelled while settling" -> {
+                stakesRefused = true;
+                trades.completeTrade(trade);
+                journal().pending().handle((done, failed) -> done).join();
+            }
+            default -> { }
+        }
+
+        for (int second = 0; second < 6; second++) {
+            run(); // the first repetition is due after five seconds; the row cannot be removed until later
+        }
+
+        assertThat(store.getAll()).filteredOn(row -> row.getOwnerUuid().equals(earlier.toString())).singleElement()
+                .as("left by the last run").matches(StakeJournal::recovered);
+        var id = StakeJournal.stakeId(trade.getSessionId() + "_" + owner.getUniqueId());
+        assertThat(store.getById(id)).as("precondition: written by this run and still there").isNotNull();
+
+        if (end.equals("open")) {
+            trades.cancelTrade(partner);
+        }
+        stakesRefused = false;
+        time.advanceTicks(400);
+        run();
+        PendingReturnJoins.join(trades, recipient);
+        assertReceivedOnce(recipient, OFFER);
+        assertThat(emeralds(owner) + emeralds(partner)).isEqualTo(OFFER);
+        assertThat(store.getById(id)).isNull();
+    }
+
+    /** Released, the row could be handed out by another server on this database while this one holds the items. */
+    @Test
+    void aRepeatedRecoveryKeepsTheRowOfItemsThatStillWaitForTheDatabase(ServerMock server) throws Exception {
+        openTrade(server);
+        fill(owner);
+        refuseDrops(server);
+        returnsRefused = true;
+        UltiTradeTestHelper.setField(trades, "recovery",
+                CompletableFuture.failedFuture(new IllegalStateException("The database is away")));
+        trades.cancelTrade(partner);
+
+        for (int second = 0; second < 6; second++) {
+            run();
+        }
+
+        assertThat(trade.getState()).as("precondition").isEqualTo(TradeSession.TradeState.CANCELLING);
+        assertThat(rows(owner)).singleElement().matches(StakeJournal::active);
+        returnsRefused = false;
+        time.advanceTicks(400);
+        run();
+        assertKept(owner, OFFER);
     }
 
     /** An entry that somebody else has changed cannot be cleaned up any more. */

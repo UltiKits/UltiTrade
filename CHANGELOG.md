@@ -5,6 +5,15 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 本文件记录本项目的所有重要更改，格式基于 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)。
 
+## [Unreleased]
+
+### Fixed
+
+- When the database fails at the start and again shortly afterwards, a player no longer receives the items of a cancelled
+  trade twice. The module repeats its search for the offers that the previous run left, and it now leaves alone those that
+  were saved since this start (UltiKits/UltiTrade#177).
+  启动时数据库出错、不久后又再次出错时，玩家不会再收到两份已取消交易的物品。模块会重新查找上次运行留下的报价，现在不会再动本次启动之后保存的报价。
+
 ## [4.1.0] - 2026-12-25
 
 Requires UltiTools-API 7.8.0 or later. When updating from 4.0.0, 4.0.1, 4.0.2 or 4.0.3, finish all trades, stop the
