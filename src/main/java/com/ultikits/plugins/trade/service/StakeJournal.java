@@ -64,11 +64,15 @@ final class StakeJournal {
         return owners;
     }
 
+    /**
+     * Releases the rows that the last run left. The rows of this run carry the same marker, and a recovery that is
+     * repeated can meet one whose trade has ended: its items are handed over, or this server still holds them.
+     */
     private void recover(String token, Set<UUID> live) {
         var local = WhereCondition.builder().column("delivery_token").value(token).build();
         RuntimeException failed = null;
         for (var row : store.getAll(local)) {
-            if (!token.equals(row.getDeliveryToken()) || !stakeKey(row.getId())) {
+            if (!token.equals(row.getDeliveryToken()) || !stakeKey(row.getId()) || writtenByThisRun(row.getId())) {
                 continue;
             }
             try {
@@ -87,6 +91,11 @@ final class StakeJournal {
         if (failed != null) {
             throw failed;
         }
+    }
+
+    /** An ID is noted before its row is written and forgotten after the row is deleted. */
+    private boolean writtenByThisRun(String stakeId) {
+        return edited.stream().anyMatch(id -> stakeId(id).equals(stakeId));
     }
 
     static boolean active(PendingStakeReturn row) {
