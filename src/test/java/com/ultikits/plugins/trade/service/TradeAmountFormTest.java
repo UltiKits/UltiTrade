@@ -310,15 +310,21 @@ class TradeAmountFormTest {
     }
 
     @Test
-    void longCustomTranslationsKeepThePartnerAmountsAndSubmissionVisible() {
+    void longCustomTranslationsKeepThePartnerAmountsAndSubmissionVisible() throws Exception {
+        var original = trades.getText();
+        var messages = org.mockito.Mockito.spy(original);
+        var custom = net.kyori.adventure.text.Component.text("A\r\nB\nC " + "Long translation ".repeat(32))
+                .decorate(net.kyori.adventure.text.format.TextDecoration.UNDERLINED)
+                .color(net.kyori.adventure.text.format.NamedTextColor.BLACK);
+        doAnswer(call -> call.getArgument(1) instanceof com.ultikits.ultitools.text.Text.Literal literal
+                ? literal.component() : custom).when(messages).render(any(), any(com.ultikits.ultitools.text.Text.class));
+        UltiTradeTestHelper.setField(trades, "tradeText", messages);
         for (boolean money : new boolean[] {true, false}) {
             var session = open(money ? TradeGUI.YOUR_MONEY_SLOT : TradeGUI.YOUR_EXP_SLOT, money ? "0.0" : "0");
             var layout = session.layout();
-            var scope = TestLayout.scope(layout, Locale.US, text ->
-                    text instanceof com.ultikits.ultitools.text.Text.Literal literal ? literal.component()
-                            : net.kyori.adventure.text.Component.text("Long custom translation ".repeat(32)));
+            var scope = TestLayout.scope(layout, Locale.US, text -> original.render(first, text));
             var drawing = TestLayout.record(layout, scope);
-            assertThat(String.join(" ", drawing.lines())).contains(second.getName(),
+            assertThat(String.join(" ", drawing.lines())).contains("A B C", second.getName(),
                     money ? "20.0" : Integer.toString(trades.getTotalExperience(first)));
             var page = (FormPage<FormResponse>) layout.root();
             var field = (TextInput) page.form().inputs().getFirst();
@@ -329,17 +335,42 @@ class TradeAmountFormTest {
         }
     }
 
-    @Test
-    void unavailablePreviewStillAllowsClearingTheOffer() {
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void unavailablePreviewStillAllowsClearingTheOffer(boolean incompatibleProvider) {
         trade.setMoney(first.getUniqueId(), 12.25);
         time.advanceTicks(5);
-        when(((Economy) trades.getEconomy()).getBalance(first)).thenThrow(new IllegalStateException());
+        when(((Economy) trades.getEconomy()).getBalance(first))
+                .thenThrow(incompatibleProvider ? new AbstractMethodError() : new IllegalStateException());
         var session = open(TradeGUI.YOUR_MONEY_SLOT, "12.25");
         var scope = TestLayout.scope(session.layout(), Locale.US, text -> trades.getText().render(first, text));
         assertThat(TestLayout.record(session.layout(), scope).lines()).contains("12.25", "Unavailable");
         session.submit("0");
         time.advanceTicks(5);
         assertThat(trade.getPlayerMoney(first.getUniqueId())).isZero();
+    }
+
+    @Test
+    void nativeFallbackSubmitsAndCancelsWithoutChangingTheOffer(TestDialogs dialogs) throws Exception {
+        UltiTradeTestHelper.setField(trades, "ui", frameworkUi);
+        UltiTradeTestHelper.setField(trade, "player2Name", "علي");
+        click(TradeGUI.YOUR_MONEY_SLOT, InventoryAction.PICKUP_ALL);
+        time.advanceTicks(6);
+        assertThat(dialogs.layout(first)).isEmpty();
+        assertThat(dialogs.current(first).orElseThrow().buttons()).containsOnlyOnce("Cancel");
+        dialogs.submit(first, Map.of("amount", "12.25"));
+        time.advanceTicks(5);
+        assertThat(trade.getPlayerMoney(first.getUniqueId())).isEqualTo(12.25);
+        click(TradeGUI.YOUR_MONEY_SLOT, InventoryAction.PICKUP_ALL);
+        time.advanceTicks(6);
+        assertThat(dialogs.current(first).orElseThrow().values()).containsEntry("amount", "12.25");
+        while (first.nextMessage() != null) { // Drain earlier offer notifications.
+        }
+        dialogs.close(first); // Esc dispatches the same Cancel role.
+        time.advanceTicks(5);
+        assertThat(first.nextMessage()).contains("Input cancelled");
+        assertThat(trade.getPlayerMoney(first.getUniqueId())).isEqualTo(12.25);
+        assertThat(first.getOpenInventory().getTopInventory().getSize()).isEqualTo(TradeGUI.SIZE);
     }
 
     @Test

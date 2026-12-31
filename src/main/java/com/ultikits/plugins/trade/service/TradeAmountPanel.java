@@ -8,18 +8,19 @@ import com.ultikits.ultitools.ui.Layout;
 import com.ultikits.ultitools.ui.TextInput;
 import com.ultikits.ultitools.ui.UiIcon;
 import com.ultikits.ultitools.ui.layout.*;
+import net.kyori.adventure.audience.Audience;
 import org.bukkit.Material;
 
 import static com.ultikits.ultitools.ui.layout.FontSize.*;
 
 /** A snapshot for the trader. Only the native field is read on submission. */
-final class TradeAmountPanel {
+record TradeAmountPanel(TradeText messages, Audience viewer) {
     private static final int INK = 0x151929, CARD = 0x252c41, WHITE = 0xfff9ee, MUTED = 0xc0c9df;
     private static final int GOLD = 0xffdb87, MINT = 0x8ce6c1;
     private static final Node<FormResponse> MARKET = market();
 
-    static Layout<FormResponse> page(TradeText messages, Form plain, TextInput input, boolean money,
-                                     String partner, String offered, Text available) {
+    Layout<FormResponse> page(Form plain, TextInput input, boolean money,
+                              String partner, String offered, Text available) {
         int accent = money ? GOLD : MINT;
         Text title = messages.text(money ? "input_money_title" : "input_exp_title");
         Text label = messages.text(money ? "input_money_label" : "input_exp_label");
@@ -51,9 +52,11 @@ final class TradeAmountPanel {
                 .build();
     }
 
-    private static Node<FormResponse> caption(Text text, int width, FontSize size, int color) {
+    private Node<FormResponse> caption(Text text, int width, FontSize size, int color) {
+        // Only the panel copy is single-line and styled by the theme.
+        String line = messages.plain(viewer, text).replaceAll("\\R", " ");
         return Node.box(Style.builder().width(width).build(),
-                Node.<FormResponse>text(text).size(size).bold(size == TITLE).color(color)
+                Node.<FormResponse>text(Text.plain(line)).size(size).bold(size == TITLE).color(color)
                         .overflow(Node.Overflow.ELLIPSIS));
     }
 

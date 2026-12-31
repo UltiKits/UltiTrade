@@ -1141,7 +1141,7 @@ public class TradeService {
             String partner = trade.getPlayerName(trade.getOtherPlayer(playerId));
             String offered = money ? displayMoney(trade.getPlayerMoney(playerId)) : current;
             Text available = money ? balanceSnapshot(player) : Text.plain(Integer.toString(getTotalExperience(player)));
-            var page = TradeAmountPanel.page(tradeText, form.build(), input, money, partner, offered, available);
+            var page = new TradeAmountPanel(tradeText, player).page(form.build(), input, money, partner, offered, available);
             var view = ui.show(player, page, ShowOptions.builder().timeout(Duration.ofSeconds(10)).build());
             windows.forms.put(playerId, view);
             view.result().thenAccept(result -> {
@@ -1194,7 +1194,7 @@ public class TradeService {
             if (Double.isFinite(balance)) {
                 return Text.plain(displayMoney(balance));
             }
-        } catch (RuntimeException unavailable) {
+        } catch (RuntimeException | LinkageError unavailable) {
             // A failed preview must not prevent clearing an existing offer.
         }
         return tradeText.text("input_unknown");
