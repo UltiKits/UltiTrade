@@ -5,12 +5,31 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 本文件记录本项目的所有重要更改，格式基于 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)。
 
-## [Unreleased]
+## [5.1.0] - 2027-01-01
 
-- Trade controls now use a dark title, clocks and signed books for status, a central summary and a confirmation emerald on the right. Native amount prompts use white text.
-- Large trades open a single review with item icons or a native list, hover details and tax deductions. Back returns to the trade. An edited offer invalidates the review.
-- 交易窗改用深色标题、时钟和签名书，底栏中央显示只读摘要，右下角绿宝石确认。原版输入提示改为白字。
-- 大额交易在同一页列出双方报价与税额，悬停图标或物品名称可看详情。返回保留交易，报价变化会让旧确认失效。
+Requires UltiTools-API 7.15.0 or later. To upgrade from 5.0.0, finish all trades, stop the server, back up your settings and data, replace the UltiTrade JAR and restart. No settings or saved data need manual changes. For earlier versions, read the 5.0.0 notes first.
+
+- Review both sides of a large trade on one page, including tax deductions and net amounts. Hover over item icons (with the resource pack) or item names in the scrollable list (without it) for details. **Back to trade** keeps the trade open. If either offer changes, review it again before confirming.
+- Leaving the review unanswered for 10 minutes cancels the trade and returns the items, even with `window-timeout: 0`. If the page cannot open, you return to the trade window without confirming. For tipped arrows and lingering potions, check the original tooltip there. The review shows the base potion duration, which can exceed the actual effect.
+- A clock means waiting and a signed book means confirmed. The bottom row has a read-only summary in the center and a confirmation emerald on the right. The default trade title is dark blue and native money and XP prompts use white text. Custom translations and non-default `gui-title` values are preserved.
+
+### Translation keys
+
+- Added `trade.review.empty`, `trade.review.exp`, `trade.review.money`, `trade.review.open_failed`.
+- No longer used `trade.confirm.amount`, `trade.confirm.back_lore`, `trade.confirm.back_note`, `trade.confirm.button_lore`, `trade.confirm.button_warning`, `trade.confirm.exp_amount`, `trade.confirm.item_marker`, `trade.confirm.more_items`, `trade.confirm.more_items_lore`, `trade.confirm.needed`, `trade.confirm.other_receives_after_tax`, `trade.confirm.their_exp`, `trade.confirm.their_money`, `trade.confirm.your_exp`, `trade.confirm.your_money`, `trade.gui.their_items`, `trade.gui.your_items`.
+
+### 中文
+
+需要 UltiTools-API 7.15.0 或更高版本。从 5.0.0 升级时，先结束所有交易，停服并备份设置和数据，替换 UltiTrade JAR 后启动，无需手动修改设置或已保存的数据。从更早版本升级请先读 5.0.0 一节。
+
+- 大额交易在同一页列出双方报价、税额和实收。有材质包时悬停物品图标，无材质包时悬停滚动清单中的物品名，即可查看详情。点击「返回交易」会保留交易。任一方更改报价后，须重新核对才能确认。
+- 核对页打开后 10 分钟未作答会取消交易并退还物品，即使设置了 `window-timeout: 0` 也一样。页面打不开时会回到交易窗，交易不会自动确认。药箭和滞留药水显示的是基础药水时长，可能长于实际效果，请返回交易窗查看原版提示。
+- 时钟表示等待，签名书表示已确认。底栏中央显示只读摘要，右下角的绿宝石用于确认。交易窗默认标题改为深蓝色，原版金币和经验输入提示改为白字。自定义翻译和非默认的 `gui-title` 不会被覆盖。
+
+### 翻译键
+
+- 新增 `trade.review.empty`, `trade.review.exp`, `trade.review.money`, `trade.review.open_failed`。
+- 不再使用 `trade.confirm.amount`, `trade.confirm.back_lore`, `trade.confirm.back_note`, `trade.confirm.button_lore`, `trade.confirm.button_warning`, `trade.confirm.exp_amount`, `trade.confirm.item_marker`, `trade.confirm.more_items`, `trade.confirm.more_items_lore`, `trade.confirm.needed`, `trade.confirm.other_receives_after_tax`, `trade.confirm.their_exp`, `trade.confirm.their_money`, `trade.confirm.your_exp`, `trade.confirm.your_money`, `trade.gui.their_items`, `trade.gui.your_items`。
 
 ## [5.0.0] - 2026-12-31
 
