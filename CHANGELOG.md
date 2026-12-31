@@ -5,21 +5,49 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 本文件记录本项目的所有重要更改，格式基于 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)。
 
-## [Unreleased]
+## [5.0.0] - 2026-12-31
 
-Requires UltiTools-API 7.15.0 or later. With the panel pack, the money and XP forms show your
-trading partner, current offer and available funds or XP. The server checks the amount again on submit.
-With or without the pack, Esc cancels amount entry and returns to the trade without changing the offer.
-Both inventory windows keep their existing behavior.
-Players may see an optional resource pack prompt when joining. To disable it, set `dialog-panel.mode`
-to `"off"` in the UltiTools configuration.
-The native dialogs keep `trade.input.money_prompt`, `trade.input.exp_prompt` and `trade.input.exp_current`.
-Panel translations under `trade.input` use `money_title`, `exp_title`, `money_label`, `exp_label`,
-`partner`, `limit`, `offered`, `available` and `unknown`.
+Requires UltiTools-API 7.15.0 or later. Upgrade UltiTools first. To update UltiTrade from 4.x,
+finish all trades before stopping the server. Make a [backup](README.md#backing-up-and-restoring--备份与还原),
+replace the UltiTrade JAR and restart. Stop all servers sharing a database together and update them
+all before restarting any of them. Keep your settings and saved data as they are.
 
-需要 UltiTools-API 7.15.0 或更高版本。加载面板材质包后，金币和经验输入框上方会显示交易对象、当前报价和可用余额或经验。
-提交时仍会重新校验。无论是否加载材质包，按 Esc 都会取消本次输入并返回交易窗口，报价不变。两个物品窗口的操作保持不变。
-玩家进服时可能看到可选材质包提示。服主可在 UltiTools 配置中将 `dialog-panel.mode` 设为 `"off"` 关闭提示。
+If you are upgrading from before 4.0.0, first read the sections newer than your version in this order:
+[2.0.0](CHANGELOG.md#200---2026-10-21), [2.1.0](CHANGELOG.md#210---2026-11-09), [3.0.0](CHANGELOG.md#300---2026-12-07), [4.0.0](CHANGELOG.md#400---2026-12-24), [4.0.1](CHANGELOG.md#401---2026-12-25), [4.0.2](CHANGELOG.md#402---2026-12-25), [4.0.3](CHANGELOG.md#403---2026-12-25), [4.1.0](CHANGELOG.md#410---2026-12-25), [4.1.1](CHANGELOG.md#411---2026-12-26).
+If you are on 4.x, also check the sections after your version through 4.1.1.
+
+With the optional resource pack, the money and XP forms show your trading partner, your current offer
+and your available balance or XP. The server checks the amount again when you submit it.
+With or without the pack, Esc cancels entry and returns you to the trade without changing your offer.
+Both inventory windows work as before.
+
+Players may be prompted to download the pack when joining. If they decline, they can still use the
+standard dialogs. To disable the prompt, set `dialog-panel.mode` to `"off"` in the UltiTools configuration.
+
+### Custom translations
+
+Standard dialogs keep `trade.input.money_prompt`, `trade.input.exp_prompt` and `trade.input.exp_current`.
+The panel adds these keys under `trade.input`:
+`money_title`, `exp_title`, `money_label`, `exp_label`, `partner`, `limit`, `offered`, `available` and `unknown`.
+
+### 中文
+
+需要 UltiTools-API 7.15.0 或更高版本。请先升级 UltiTools。从 UltiTrade 4.x 升级时，先结束所有交易再停服，
+做好[备份](README.md#backing-up-and-restoring--备份与还原)，更换 UltiTrade JAR 后再启动。
+共用数据库的服务器一起停、一起更新，全部更新完再启动。设置和已保存的数据无需改动。
+
+从 4.0.0 以前的版本升级时，请先按顺序阅读以下更新日志中比当前版本新的各节：
+[2.0.0](CHANGELOG.md#200---2026-10-21)、[2.1.0](CHANGELOG.md#210---2026-11-09)、[3.0.0](CHANGELOG.md#300---2026-12-07)、[4.0.0](CHANGELOG.md#400---2026-12-24)、[4.0.1](CHANGELOG.md#401---2026-12-25)、[4.0.2](CHANGELOG.md#402---2026-12-25)、[4.0.3](CHANGELOG.md#403---2026-12-25)、[4.1.0](CHANGELOG.md#410---2026-12-25)、[4.1.1](CHANGELOG.md#411---2026-12-26)。
+从 4.x 升级时，也请查阅当前版本之后到 4.1.1 的各节。
+
+加载可选材质包后，金币和经验输入框上方会显示交易对象、当前报价和可用余额或经验。提交时服务器会重新校验数额。
+无论是否加载材质包，按 Esc 都会取消本次输入并返回交易窗口，报价不变。两个物品窗口的操作保持不变。
+
+玩家进服时可能看到下载材质包的询问，拒绝后仍可使用普通对话框。服主可在 UltiTools 配置中将
+`dialog-panel.mode` 设为 `"off"` 关闭提示。
+
+### 自定义翻译
+
 普通对话框沿用 `trade.input.money_prompt`、`trade.input.exp_prompt` 和 `trade.input.exp_current`。
 面板在 `trade.input` 下新增 `money_title`、`exp_title`、`money_label`、`exp_label`、
 `partner`、`limit`、`offered`、`available` 和 `unknown`。
