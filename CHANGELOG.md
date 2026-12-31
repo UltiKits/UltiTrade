@@ -7,13 +7,22 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [5.0.0] - 2026-12-31
 
-Requires UltiTools-API 7.15.0 or later. Upgrade UltiTools first. To update UltiTrade from 4.x,
-finish all trades before stopping the server. Make a [backup](README.md#backing-up-and-restoring--备份与还原),
-replace the UltiTrade JAR and restart. Stop all servers sharing a database together and update them
-all before restarting any of them. Keep your settings and saved data as they are.
+Requires UltiTools-API 7.15.0 or later. Finish all trades before stopping the server.
+[Back up](https://github.com/UltiKits/UltiTrade/blob/v5.0.0/README.md#backing-up-and-restoring--备份与还原) your configuration and data,
+replace both the UltiTools and UltiTrade JARs, then restart. Stop all servers sharing a database
+together and update them all before restarting any of them. UltiTrade 4.x settings and saved data
+need no manual changes.
 
 If you are upgrading from before 4.0.0, first read the sections newer than your version in this order:
-[2.0.0](CHANGELOG.md#200---2026-10-21), [2.1.0](CHANGELOG.md#210---2026-11-09), [3.0.0](CHANGELOG.md#300---2026-12-07), [4.0.0](CHANGELOG.md#400---2026-12-24), [4.0.1](CHANGELOG.md#401---2026-12-25), [4.0.2](CHANGELOG.md#402---2026-12-25), [4.0.3](CHANGELOG.md#403---2026-12-25), [4.1.0](CHANGELOG.md#410---2026-12-25), [4.1.1](CHANGELOG.md#411---2026-12-26).
+[2.0.0](https://github.com/UltiKits/UltiTrade/blob/v5.0.0/CHANGELOG.md#200---2026-10-21),
+[2.1.0](https://github.com/UltiKits/UltiTrade/blob/v5.0.0/CHANGELOG.md#210---2026-11-09),
+[3.0.0](https://github.com/UltiKits/UltiTrade/blob/v5.0.0/CHANGELOG.md#300---2026-12-07),
+[4.0.0](https://github.com/UltiKits/UltiTrade/blob/v5.0.0/CHANGELOG.md#400---2026-12-24),
+[4.0.1](https://github.com/UltiKits/UltiTrade/blob/v5.0.0/CHANGELOG.md#401---2026-12-25),
+[4.0.2](https://github.com/UltiKits/UltiTrade/blob/v5.0.0/CHANGELOG.md#402---2026-12-25),
+[4.0.3](https://github.com/UltiKits/UltiTrade/blob/v5.0.0/CHANGELOG.md#403---2026-12-25),
+[4.1.0](https://github.com/UltiKits/UltiTrade/blob/v5.0.0/CHANGELOG.md#410---2026-12-25),
+[4.1.1](https://github.com/UltiKits/UltiTrade/blob/v5.0.0/CHANGELOG.md#411---2026-12-26).
 If you are on 4.x, also check the sections after your version through 4.1.1.
 
 With the optional resource pack, the money and XP forms show your trading partner, your current offer
@@ -21,8 +30,13 @@ and your available balance or XP. The server checks the amount again when you su
 With or without the pack, Esc cancels entry and returns you to the trade without changing your offer.
 Both inventory windows work as before.
 
-Players may be prompted to download the pack when joining. If they decline, they can still use the
-standard dialogs. To disable the prompt, set `dialog-panel.mode` to `"off"` in the UltiTools configuration.
+Entering money or XP requires a client that supports dialogs. Once someone opens a panel
+(such as either amount form) or a non-form dialog on the server, players may be offered the
+optional resource pack on subsequent joins. A standalone form does not trigger the offer.
+Players who decline can still use the standard dialogs.
+
+To disable panels, set `mode` under `dialog-panel` to `"off"` in `plugins/UltiTools/config.yml`.
+Upgrading does not add this section to existing files. Add it if missing, then run `/ul reload`.
 
 ### Custom translations
 
@@ -32,19 +46,30 @@ The panel adds these keys under `trade.input`:
 
 ### 中文
 
-需要 UltiTools-API 7.15.0 或更高版本。请先升级 UltiTools。从 UltiTrade 4.x 升级时，先结束所有交易再停服，
-做好[备份](README.md#backing-up-and-restoring--备份与还原)，更换 UltiTrade JAR 后再启动。
-共用数据库的服务器一起停、一起更新，全部更新完再启动。设置和已保存的数据无需改动。
+需要 UltiTools-API 7.15.0 或更高版本。先结束所有交易再停服，[备份](https://github.com/UltiKits/UltiTrade/blob/v5.0.0/README.md#backing-up-and-restoring--备份与还原)配置和数据，
+更换 UltiTools 和 UltiTrade 两个 JAR 后再启动。共用数据库的服务器一起停、一起更新，全部更新完再启动。
+UltiTrade 4.x 的设置和已保存的数据无需手动修改。
 
 从 4.0.0 以前的版本升级时，请先按顺序阅读以下更新日志中比当前版本新的各节：
-[2.0.0](CHANGELOG.md#200---2026-10-21)、[2.1.0](CHANGELOG.md#210---2026-11-09)、[3.0.0](CHANGELOG.md#300---2026-12-07)、[4.0.0](CHANGELOG.md#400---2026-12-24)、[4.0.1](CHANGELOG.md#401---2026-12-25)、[4.0.2](CHANGELOG.md#402---2026-12-25)、[4.0.3](CHANGELOG.md#403---2026-12-25)、[4.1.0](CHANGELOG.md#410---2026-12-25)、[4.1.1](CHANGELOG.md#411---2026-12-26)。
+[2.0.0](https://github.com/UltiKits/UltiTrade/blob/v5.0.0/CHANGELOG.md#200---2026-10-21)、
+[2.1.0](https://github.com/UltiKits/UltiTrade/blob/v5.0.0/CHANGELOG.md#210---2026-11-09)、
+[3.0.0](https://github.com/UltiKits/UltiTrade/blob/v5.0.0/CHANGELOG.md#300---2026-12-07)、
+[4.0.0](https://github.com/UltiKits/UltiTrade/blob/v5.0.0/CHANGELOG.md#400---2026-12-24)、
+[4.0.1](https://github.com/UltiKits/UltiTrade/blob/v5.0.0/CHANGELOG.md#401---2026-12-25)、
+[4.0.2](https://github.com/UltiKits/UltiTrade/blob/v5.0.0/CHANGELOG.md#402---2026-12-25)、
+[4.0.3](https://github.com/UltiKits/UltiTrade/blob/v5.0.0/CHANGELOG.md#403---2026-12-25)、
+[4.1.0](https://github.com/UltiKits/UltiTrade/blob/v5.0.0/CHANGELOG.md#410---2026-12-25)、
+[4.1.1](https://github.com/UltiKits/UltiTrade/blob/v5.0.0/CHANGELOG.md#411---2026-12-26)。
 从 4.x 升级时，也请查阅当前版本之后到 4.1.1 的各节。
 
 加载可选材质包后，金币和经验输入框上方会显示交易对象、当前报价和可用余额或经验。提交时服务器会重新校验数额。
 无论是否加载材质包，按 Esc 都会取消本次输入并返回交易窗口，报价不变。两个物品窗口的操作保持不变。
 
-玩家进服时可能看到下载材质包的询问，拒绝后仍可使用普通对话框。服主可在 UltiTools 配置中将
-`dialog-panel.mode` 设为 `"off"` 关闭提示。
+输入金币或经验数额需要客户端支持对话框。服务器上第一次有人打开面板（如金币或经验输入框）或非表单对话框后，
+玩家再次进服时才可能看到下载可选材质包的询问。单独的普通表单不会触发询问。拒绝下载仍可使用普通对话框。
+
+如需关闭面板，请在 `plugins/UltiTools/config.yml` 里把 `dialog-panel` 下的 `mode` 设为 `"off"`。
+升级不会自动把这一节加到旧配置中。缺少时请自行添加，改完执行 `/ul reload`。
 
 ### 自定义翻译
 

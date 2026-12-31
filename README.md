@@ -265,6 +265,12 @@ The number of trades, the money, the experience and the last trade time count co
 
 ## 📝 更新日志
 
+### v5.0.0 (2026-12-31)
+
+- 需要 UltiTools-API 7.15.0 或更高版本。金币和经验输入框新增可选面板。升级步骤见 [CHANGELOG.md](CHANGELOG.md#500---2026-12-31)。
+  Requires UltiTools-API 7.15.0 or later. Money and XP forms now have optional panels.
+  See the [changelog](CHANGELOG.md#500---2026-12-31) for upgrade steps.
+
 ### v4.1.1 (2026-12-26)
 
 - 放不进背包、掉在收件人脚边的交易物品，现在只有收件人能拿走，漏斗、漏斗矿车和会捡东西的生物也拿不走。启动时数据库连续出错后，已取消交易的物品不会再发两份。
@@ -307,7 +313,7 @@ The number of trades, the money, the experience and the last trade time count co
 
 ### v4.0.0 (2026-12-24)
 
-- 需要 UltiTools-API 7.15.0 或更高版本；完整内容见 [CHANGELOG.md](CHANGELOG.md)。Requires UltiTools-API 7.15.0 or later. See
+- 需要 UltiTools-API 7.8.0 或更高版本；完整内容见 [CHANGELOG.md](CHANGELOG.md)。Requires UltiTools-API 7.8.0 or later. See
   [CHANGELOG.md](CHANGELOG.md) for everything in this version.
 
 ### v3.0.0 (2026-12-07)
