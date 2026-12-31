@@ -6,12 +6,16 @@ import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.Choice;
 import com.ultikits.ultitools.ui.Layout;
+import com.ultikits.ultitools.ui.UiIcon;
 import com.ultikits.ultitools.ui.layout.*;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
+import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.BundleMeta;
+import org.bukkit.inventory.meta.BlockStateMeta;
 import org.bukkit.inventory.meta.Damageable;
 import org.bukkit.inventory.meta.EnchantmentStorageMeta;
 import org.bukkit.inventory.meta.PotionMeta;
@@ -21,66 +25,82 @@ import java.util.*;
 import static com.ultikits.plugins.trade.gui.TradeGUI.formatMoney;
 import static com.ultikits.plugins.trade.text.TradeText.arg;
 
-/** No container contents or player-supplied formatting enter either dialog. */
+/** Render the same read-only offer in both dialogs without embedding item NBT. */
 public record TradeConfirmPage(TradeService trades, TradeSession trade, Player viewer) {
-    public enum Action { BACK, PREVIOUS, NEXT, CONFIRM }
+    public enum Action { BACK, CONFIRM }
     private static final int WHITE = 0xfff9ee, GOLD = 0xffdb87, MINT = 0x8ce6c1, INK = 0x151929;
     private static final PlainTextComponentSerializer PLAIN = PlainTextComponentSerializer.plainText();
 
     private String text(String key, Arg... args) {
         var messages = trades.getText();
-        return messages.plain(viewer, messages.text(key, args)).strip();
+        return messages.plain(viewer, messages.text(key, args)).replaceAll("\\R", " ").strip();
     }
 
     private static Text white(String line) {
         return Text.literal(Component.text(line, NamedTextColor.WHITE));
     }
 
-    public List<String> details(UUID owner) {
-        List<String> lines = new ArrayList<>();
-        new TreeMap<>(trade.getPlayerItems(owner)).forEach((slot, stack) -> {
-            String prefix = "#" + (slot + 1) + " ";
-            for (String description : describe(stack)) {
-                String clean = description.replaceAll("\\R", " ");
-                for (int i = 0; i < clean.length();) {
-                    int end = i, width = 0;
-                    while (end < clean.length()) {
-                        int cp = clean.codePointAt(end);
-                        width += cp < 128 ? 6 : 10;
-                        if (width > 240) break;
-                        end += Character.charCount(cp);
-                    }
-                    lines.add(prefix + clean.substring(i, end));
-                    i = end;
-                }
-            }
-        });
-        return lines;
+    private static final Set<String> SPRITES = sprites();
+
+    private static Set<String> sprites() {
+        try (var stream = TradeConfirmPage.class.getResourceAsStream("/trade-icons.txt")) {
+            String names = new String(stream.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+            return Set.copyOf(Arrays.asList(names.substring(names.indexOf('\n') + 1).strip().split("\\s+")));
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
     }
 
-    private List<String> describe(ItemStack item) {
-        List<String> lines = new ArrayList<>();
-        lines.add(item.getAmount() + " × " + item.getType().getKey().getKey().replace('_', ' '));
+    private static Component safe(Component value) {
+        return Component.text(PLAIN.serialize(value).replaceAll("\\R", " "));
+    }
+
+    private static Component name(ItemStack item) {
         var meta = item.getItemMeta();
-        if (meta == null) return lines;
-        if (meta.hasDisplayName()) lines.add(PLAIN.serialize(meta.displayName()));
-        if (meta.hasItemName()) lines.add(PLAIN.serialize(meta.itemName()));
+        var line = Component.text("×" + item.getAmount() + " ").append(Component.translatable(item.getType().translationKey()));
+        if (meta.hasItemName()) line = line.appendSpace().append(safe(meta.itemName()));
+        if (meta.hasDisplayName()) line = line.appendSpace().append(safe(meta.displayName()));
+        return line;
+    }
+
+    public Component hint(ItemStack item) {
+        var meta = item.getItemMeta();
+        var hint = Component.text().append(name(item));
         if (meta instanceof Damageable damage) {
             int max = damage.hasMaxDamage() ? damage.getMaxDamage() : item.getType().getMaxDurability();
-            if (max > 0) lines.add(text("item_durability", arg("current", max - damage.getDamage()), arg("max", max)));
+            if (max > 0) hint.appendNewline().append(Component.text(text("item_durability",
+                    arg("current", max - damage.getDamage()), arg("max", max))));
         }
-        if (meta.isUnbreakable()) lines.add(text("item_unbreakable"));
-        meta.getEnchants().forEach((e, level) -> lines.add(e.getKey() + " " + level));
+        if (meta.isUnbreakable()) hint.appendNewline().append(Component.text(text("item_unbreakable")));
+        var enchants = new LinkedHashSet<Component>();
+        meta.getEnchants().forEach((e, level) -> enchants.add(e.displayName(level)));
         if (meta instanceof EnchantmentStorageMeta book) {
-            book.getStoredEnchants().forEach((e, level) -> lines.add(e.getKey() + " " + level));
+            book.getStoredEnchants().forEach((e, level) -> enchants.add(e.displayName(level)));
         }
+        enchants.forEach(line -> hint.appendNewline().append(line));
         if (meta instanceof PotionMeta potion) {
-            if (potion.getBasePotionType() != null) lines.add(potion.getBasePotionType().getKey().toString());
-            potion.getCustomEffects().forEach(effect -> lines.add(effect.getType().getKey() + " "
-                    + (effect.getAmplifier() + 1) + " · " + effect.getDuration() + "t"));
+            var effects = new ArrayList<>(potion.getCustomEffects());
+            if (potion.getBasePotionType() != null) effects.addAll(potion.getBasePotionType().getPotionEffects());
+            for (var effect : effects) {
+                int seconds = effect.getDuration() / 20;
+                String duration = effect.isInfinite() ? "∞" : String.format(Locale.ROOT, "%d:%02d", seconds / 60, seconds % 60);
+                hint.appendNewline().append(Component.translatable(effect.getType().translationKey()))
+                        .append(Component.text(" " + (effect.getAmplifier() + 1) + " · " + duration));
+            }
         }
-        if (meta.hasLore()) meta.lore().forEach(line -> lines.add(PLAIN.serialize(line)));
-        return lines;
+        if (meta.hasLore()) meta.lore().forEach(line -> hint.appendNewline().append(safe(line)));
+        // Group matching type, count and name within a container only. Never merge the offered stacks themselves.
+        var contents = new LinkedHashMap<Component, Integer>();
+        if (meta instanceof BundleMeta bundle) {
+            for (var inner : bundle.getItems()) contents.merge(name(inner), 1, Integer::sum);
+        } else if (meta instanceof BlockStateMeta block && block.hasBlockState()
+                && block.getBlockState() instanceof org.bukkit.block.ShulkerBox box) {
+            for (var inner : box.getSnapshotInventory().getContents()) {
+                if (inner != null && !inner.getType().isAir()) contents.merge(name(inner), 1, Integer::sum);
+            }
+        }
+        contents.forEach((line, stacks) -> hint.appendNewline().append(Component.text(stacks > 1 ? stacks + " × " : "  ")).append(line));
+        return hint.build();
     }
 
     public List<String> totals(UUID owner) {
@@ -93,28 +113,21 @@ public record TradeConfirmPage(TradeService trades, TradeSession trade, Player v
                 text("review_exp", arg("amount", xp), arg("rate", tax), arg("current", xp - tax)));
     }
 
-    public Layout<Action> page(int requested) {
+    public Layout<Action> page() {
         UUID me = viewer.getUniqueId(), other = trade.getOtherPlayer(me);
-        var give = details(me);
-        var receive = details(other);
-        int count = Math.max(1, (Math.max(give.size(), receive.size()) + 1) / 2);
-        int page = Math.clamp(requested, 0, count - 1);
         String title = text("confirm_title", arg("player", trade.getPlayerName(other)));
-        var plain = Choice.<Action>builder(trades.getText().text("confirm_title", arg("player", trade.getPlayerName(other)))).columns(2);
+        var plain = Choice.<Action>builder(white(title)).columns(2);
         var panel = Canvas.<Action>builder(288, 158);
         panel.at(0, 0, Shape.rectangle().width(288).height(25).fill(0x283454).build());
-        label(panel, 4, title + "   " + (page + 1) + "/" + count, WHITE);
-        plain.addBody(white((page + 1) + "/" + count));
+        label(panel, 4, title, WHITE);
         String threshold = text("confirm_threshold", arg("amount",
                 java.math.BigDecimal.valueOf(trades.getConfig().getConfirmThreshold()).stripTrailingZeros().toPlainString()));
         line(panel, plain, 15, threshold, GOLD);
-        side(panel, plain, 27, me, give, page, GOLD, "confirm_you_give");
-        side(panel, plain, 81, other, receive, page, MINT, "confirm_you_receive");
-        line(panel, plain, 135, text("confirm_check_carefully"), WHITE);
-        button(panel, plain, 0, 85, Action.BACK, text("confirm_back_button"));
-        button(panel, plain, 199, 89, Action.CONFIRM, text("confirm_button"));
-        if (page > 0) button(panel, plain, 88, 52, Action.PREVIOUS, text("review_previous"));
-        if (page + 1 < count) button(panel, plain, 144, 52, Action.NEXT, text("review_next"));
+        side(panel, plain, 27, me, GOLD, "confirm_you_give");
+        side(panel, plain, 81, other, MINT, "confirm_you_receive");
+        line(panel, plain, 134, text("confirm_check_carefully"), WHITE);
+        button(panel, plain, 0, 138, Action.BACK, text("confirm_back_button"));
+        button(panel, plain, 150, 138, Action.CONFIRM, text("confirm_button"));
         return Layout.<Action>builder(white(title)).theme(Theme.DARK).noTitle().root(panel.build())
                 .style(LayoutPart.PLATE, (s, state) -> s.fill(INK).border(0x57647d))
                 .style(LayoutPart.LEAVE, (s, state) -> s.fill(0x252c41).textColor(0xc0c9df).radius(0).bold(false))
@@ -122,17 +135,40 @@ public record TradeConfirmPage(TradeService trades, TradeSession trade, Player v
     }
 
     private void side(Canvas.Builder<Action> panel, Choice.Builder<Action> plain, int y, UUID owner,
-                      List<String> lines, int page, int color, String heading) {
+                      int color, String heading) {
+        var items = new TreeMap<>(trade.getPlayerItems(owner)).values();
         panel.at(0, y, Shape.rectangle().width(288).height(52).fill(0x252c41).build());
         line(panel, plain, y + 2, text(heading) + " " + trade.getPlayerName(owner) + " · "
-                + text("confirm_items_line", arg("count", trade.getPlayerItems(owner).size())), color);
-        if (lines.isEmpty()) line(panel, plain, y + 12, text("review_empty"), WHITE);
-        for (int i = 0; i < 2 && page * 2 + i < lines.size(); i++) {
-            line(panel, plain, y + 12 + i * 10, lines.get(page * 2 + i), WHITE);
+                + text("confirm_items_line", arg("count", items.size())), color);
+        if (items.isEmpty()) line(panel, plain, y + 14, text("review_empty"), WHITE);
+        int width = items.size() <= 3 ? 272 / Math.max(1, items.size()) : 17;
+        int x = 8;
+        for (var item : items) {
+            var hint = hint(item);
+            var name = name(item).color(NamedTextColor.WHITE);
+            plain.addBody(Text.literal(name.hoverEvent(hint)));
+            var cell = Canvas.<Action>builder(width, 16);
+            var material = item.getType();
+            if (!SPRITES.contains(material.name().toLowerCase(Locale.ROOT))) material = Material.PAPER;
+            cell.at(0, 0, Node.icon(UiIcon.item(material), 16));
+            if (width > 17) {
+                var caption = item.getItemMeta().hasDisplayName() ? safe(item.getItemMeta().displayName())
+                        : Component.translatable(item.getType().translationKey());
+                cell.at(18, 4, Node.box(Style.builder().width(width - 20).height(10).build(),
+                        Node.<Action>text(Text.literal(Component.text("×" + item.getAmount() + " ").append(caption)))
+                                .size(FontSize.BODY).color(WHITE).overflow(Node.Overflow.ELLIPSIS)));
+            } else if (item.getAmount() > 1) {
+                String count = String.valueOf(item.getAmount());
+                int left = Math.max(0, 16 - count.length() * 5);
+                cell.at(left, 8, Shape.rectangle().width(16 - left).height(8).fill(INK).build());
+                cell.at(left, 8, Node.<Action>text(Text.plain(count)).size(FontSize.SMALL).color(WHITE));
+            }
+            panel.at(x, y + 13, Node.hover(Text.literal(name), Text.literal(hint), cell.build()));
+            x += width;
         }
         var totals = totals(owner);
-        line(panel, plain, y + 32, totals.getFirst(), color);
-        line(panel, plain, y + 42, totals.getLast(), color);
+        line(panel, plain, y + 31, totals.getFirst(), color);
+        line(panel, plain, y + 41, totals.getLast(), color);
     }
 
     private static void line(Canvas.Builder<Action> panel, Choice.Builder<Action> plain, int y, String line, int color) {
@@ -156,6 +192,6 @@ public record TradeConfirmPage(TradeService trades, TradeSession trade, Player v
         plain.option(action, white(name));
         var box = Style.builder().width(width).height(14).padding(3).fill(confirm ? GOLD : 0x38435c).build();
         panel.at(x, 144, Node.target(white(name), action, Node.box(box,
-                Node.<Action>text(Text.plain(name)).size(FontSize.BODY).color(confirm ? INK : WHITE))).key(action.name()));
+                Node.<Action>text(Text.plain(name)).size(FontSize.BODY).color(confirm ? INK : WHITE).overflow(Node.Overflow.ELLIPSIS))).key(action.name()));
     }
 }

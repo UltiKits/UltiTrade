@@ -8,9 +8,9 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 - Trade controls now use a dark title, clocks and signed books for status, a central summary and a confirmation emerald on the right. Native amount prompts use white text.
-- Large trades open a paged dialog listing both offers and tax deductions. Back returns to the trade. An edited offer invalidates the review.
+- Large trades open a single review with item icons or a native list, hover details and tax deductions. Back returns to the trade. An edited offer invalidates the review.
 - 交易窗改用深色标题、时钟和签名书，底栏中央显示只读摘要，右下角绿宝石确认。原版输入提示改为白字。
-- 大额交易改用分页对话框，列出双方报价与税额。返回保留交易，报价变化会让旧确认失效。
+- 大额交易在同一页列出双方报价与税额，悬停图标或物品名称可看详情。返回保留交易，报价变化会让旧确认失效。
 
 ## [5.0.0] - 2026-12-31
 

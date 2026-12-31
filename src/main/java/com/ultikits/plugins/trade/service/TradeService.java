@@ -805,15 +805,15 @@ public class TradeService {
     private record Review(TradeSession trade, UiSession<Action> view) {}
 
     private void showReviewWindow(TradeSession session, Player player, int shownRevision) {
-        showReview(session, player, shownRevision, session.offerConfirmation(), 0);
+        showReview(session, player, shownRevision, session.offerConfirmation());
     }
 
     private void showReview(TradeSession trade, Player player, int revision,
-                            TradeSession.OfferConfirmation offer, int page) {
+                            TradeSession.OfferConfirmation offer) {
         UUID id = player.getUniqueId();
         var world = player.getWorld();
         try {
-            var layout = new TradeConfirmPage(this, trade, player).page(page);
+            var layout = new TradeConfirmPage(this, trade, player).page();
             var view = ui.show(player, layout, ShowOptions.builder().timeout(Duration.ofMinutes(10)).build());
             var review = new Review(trade, view);
             reviewWindows.put(id, review);
@@ -845,8 +845,6 @@ public class TradeService {
                 } else if (result instanceof UiResult.Completed<Action> done) {
                     switch (done.value()) {
                         case BACK -> reopenTradeWindow(trade, player);
-                        case PREVIOUS -> showReview(trade, player, revision, offer, page - 1);
-                        case NEXT -> showReview(trade, player, revision, offer, page + 1);
                         case CONFIRM -> confirmFromPage(trade, player, revision);
                     }
                 }

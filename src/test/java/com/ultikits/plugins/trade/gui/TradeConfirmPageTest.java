@@ -86,12 +86,11 @@ class TradeConfirmPageTest {
             session.setItem(uuid2, index, new ItemStack(Material.EMERALD, index + 1));
         }
         var review = new TradeConfirmPage(tradeService, session, player1);
-        for (int index = 0; index < 5; index++) {
-            assertThat(review.details(uuid1).get(index)).endsWith((index + 1) + " × diamond");
-            assertThat(review.details(uuid2).get(index)).endsWith((index + 1) + " × emerald");
-        }
-        assertThat(review.page(100).fallback()).isEqualTo(review.page(2).fallback());
-        assertThat(review.page(-10).fallback()).isEqualTo(review.page(0).fallback());
+        var layout = review.page();
+        var scope = com.ultikits.ultitools.testkit.ui.TestLayout.scope(layout, Locale.CHINA,
+                text -> tradeService.getText().render(player1, text));
+        var drawing = com.ultikits.ultitools.testkit.ui.TestLayout.record(layout, scope);
+        assertThat(drawing.lines()).containsSubsequence("2", "3", "4", "5", "2", "3", "4", "5");
     }
 
     @Test
@@ -104,8 +103,8 @@ class TradeConfirmPageTest {
         session.setItem(uuid1, 0, stake);
         session.setItem(uuid2, 0, stake.clone());
         var review = new TradeConfirmPage(tradeService, session, player1);
-        assertThat(review.details(uuid1)).containsExactly("#1 2 × diamond", "#1 <green>Named");
-        assertThat(review.details(uuid2)).isEqualTo(review.details(uuid1));
+        assertThat(review.hint(stake).toString()).contains("×2", "<green>Named", "diamond");
+        assertThat(review.hint(session.getPlayerItems(uuid2).get(0))).isEqualTo(review.hint(stake));
         assertThat(stake.getItemMeta().hasLore()).isFalse();
     }
 }

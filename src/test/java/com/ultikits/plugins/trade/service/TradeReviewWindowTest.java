@@ -89,7 +89,7 @@ class TradeReviewWindowTest {
     private static final ItemStack EMERALDS = new ItemStack(Material.EMERALD, 4);
 
     @Test
-    void pagedReviewListsStoredAndDirectEnchantmentsWithoutSerializingContainerData(ServerMock server) {
+    void singleScreenReviewShowsBothFullOffers(ServerMock server) {
         var first = server.addPlayer();
         var second = server.addPlayer();
         var trade = new TradeSession(first, second);
@@ -104,15 +104,16 @@ class TradeReviewWindowTest {
         damaged.setDamage(100);
         damaged.displayName(Component.text("W".repeat(80)));
         damaged.addEnchant(org.bukkit.enchantments.Enchantment.UNBREAKING, 3, true);
+        damaged.addEnchant(org.bukkit.enchantments.Enchantment.MENDING, 1, true);
+        damaged.addEnchant(org.bukkit.enchantments.Enchantment.SHARPNESS, 5, true);
+        damaged.addEnchant(org.bukkit.enchantments.Enchantment.LOOTING, 3, true);
+        damaged.addEnchant(org.bukkit.enchantments.Enchantment.FIRE_ASPECT, 2, true);
+        damaged.setUnbreakable(true);
         sword.setItemMeta(damaged);
         trade.setItem(first.getUniqueId(), 1, sword);
         var review = new TradeConfirmPage(trades, trade, first);
-        var lines = review.details(first.getUniqueId());
-        assertThat(lines).contains("#1 minecraft:mending 1", "#1 minecraft:sharpness 5", "#2 minecraft:unbreaking 3")
-                .anyMatch(line -> line.contains("1461/1561"));
-        assertThat(lines.stream().filter(line -> line.contains("WW")).map(line -> line.substring(3))
-                .collect(java.util.stream.Collectors.joining())).isEqualTo("W".repeat(80));
-
+        assertThat(review.hint(book).toString()).contains("mending", "sharpness");
+        assertThat(review.hint(sword).toString()).contains("unbreaking", "1461/1561", "W".repeat(80));
         var box = new ItemStack(Material.SHULKER_BOX);
         var meta = (org.bukkit.inventory.meta.BlockStateMeta) box.getItemMeta();
         var state = (org.bukkit.block.ShulkerBox) meta.getBlockState();
@@ -120,24 +121,93 @@ class TradeReviewWindowTest {
         meta.setBlockState(state);
         meta.addEnchant(org.bukkit.enchantments.Enchantment.UNBREAKING, 3, true);
         box.setItemMeta(meta);
-        for (int i = 0; i < 16; i++) {
-            trade.setItem(first.getUniqueId(), i, box.clone());
-            trade.setItem(second.getUniqueId(), i, box.clone());
-        }
+        assertThat(review.hint(box).toString()).contains("27 ×", "enchanted_book");
+        var potion = new ItemStack(Material.POTION);
+        var effects = (org.bukkit.inventory.meta.PotionMeta) potion.getItemMeta();
+        effects.addCustomEffect(new org.bukkit.potion.PotionEffect(org.bukkit.potion.PotionEffectType.SPEED, 2500, 1), true);
+        potion.setItemMeta(effects);
+        assertThat(review.hint(potion).toString()).contains("speed", "2:05");
+        var bundle = new ItemStack(Material.BUNDLE);
+        var contents = (org.bukkit.inventory.meta.BundleMeta) bundle.getItemMeta();
+        contents.addItem(DIAMONDS.clone());
+        bundle.setItemMeta(contents);
+        assertThat(review.hint(bundle).toString()).contains("diamond", "×3");
         var gson = new com.google.gson.GsonBuilder().registerTypeAdapter(com.ultikits.ultitools.ui.layout.Node.class,
                 (com.google.gson.JsonSerializer<com.ultikits.ultitools.ui.layout.Node<?>>)
-                        (node, type, context) -> context.serialize(node, node.getClass())).create();
+                        (node, type, context) -> context.serialize(node, node.getClass()))
+                .registerTypeHierarchyAdapter(Component.class, (com.google.gson.JsonSerializer<Component>)
+                        (component, type, context) -> net.kyori.adventure.text.serializer.gson.GsonComponentSerializer.gson()
+                                .serializeToTree(component)).create();
         int largest = 0;
-        for (int i = 0; i < 16; i++) {
-            var layout = review.page(i);
-            var scope = com.ultikits.ultitools.testkit.ui.TestLayout.scope(layout, Locale.US,
-                    text -> trades.getText().render(first, text));
-            var drawing = com.ultikits.ultitools.testkit.ui.TestLayout.record(layout, scope);
-            assertThat(drawing.lines()).contains("#" + (i + 1) + " 1 × shulker box");
-            largest = Math.max(largest, gson.toJson(layout.root()).getBytes(java.nio.charset.StandardCharsets.UTF_8).length);
+        for (boolean mixed : List.of(false, true)) {
+            for (int i = 0; i < 16; i++) {
+                var stack = (mixed ? List.of(book, sword, potion, bundle, box).get(i % 5) : box).clone();
+                var data = stack.getItemMeta();
+                data.displayName(Component.text("Stack " + i));
+                stack.setItemMeta(data);
+                trade.setItem(first.getUniqueId(), i, stack);
+                trade.setItem(second.getUniqueId(), i, stack.clone());
+            }
+            for (var locale : List.of(Locale.US, Locale.CHINA)) {
+                var service = mock(TradeService.class);
+                when(service.getConfig()).thenReturn(trades.getConfig());
+                com.ultikits.plugins.trade.i18n.TradeSeams.speak(service, locale.getLanguage());
+                var layout = new TradeConfirmPage(service, trade, first).page();
+                var scope = com.ultikits.ultitools.testkit.ui.TestLayout.scope(layout, locale,
+                        text -> service.getText().render(first, text));
+                var drawing = com.ultikits.ultitools.testkit.ui.TestLayout.record(layout, scope);
+                assertThat(com.ultikits.ultitools.ui.layout.Drawing.record(layout.root(), scope, 288).commands()
+                        .stream().filter(com.ultikits.ultitools.ui.layout.DrawCommand.Icon.class::isInstance).count()).isEqualTo(32);
+                assertThat(drawing.clickableActionIds()).hasSize(2);
+                var hints = drawing.targets().stream().filter(t -> t.hint() != null && t.hint().contains("Stack ")).toList();
+                assertThat(hints).hasSize(32);
+                var fallback = (com.ultikits.ultitools.ui.Choice<?>) layout.fallback();
+                var entries = fallback.body().stream().map(text -> service.getText().render(first, text))
+                        .filter(line -> line.hoverEvent() != null).toList();
+                assertThat(entries).hasSize(32);
+                String tree = gson.toJson(layout.root());
+                for (int i = 0; i < 32; i++) {
+                    String name = "Stack " + i % 16;
+                    assertThat(hints.get(i).hint()).contains(name);
+                    var detail = gson.toJson(entries.get(i).hoverEvent().value());
+                    assertThat(detail).contains(name).doesNotContain("minecraft:");
+                    // Each side's panel hover retains the same rich component as the native entry.
+                    assertThat(tree.indexOf(detail)).isGreaterThanOrEqualTo(0).isLessThan(tree.lastIndexOf(detail));
+                    if (!mixed || i % 16 % 5 == 4) assertThat(detail).contains("unbreaking", "enchanted_book");
+                    if (mixed && i % 16 % 5 == 1) assertThat(detail).contains("diamond_sword", "mending",
+                            "sharpness", "looting", "unbreaking", "fire_aspect", "1461/1561");
+                    if (mixed && i % 16 % 5 == 0) assertThat(detail).contains("mending", "sharpness");
+                }
+                assertThat(drawing.lines().toString()).doesNotContain("minecraft:").contains(locale == Locale.US ? "Tax" : "税");
+                int length = tree.getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+                System.out.println("Review layout tree JSON bytes " + locale + " mixed=" + mixed + " " + length);
+                largest = Math.max(largest, length);
+            }
         }
-        System.out.println("Largest review layout JSON bytes " + largest);
         assertThat(largest).isBetween(2000, 120 * 1024 - 1);
+    }
+
+    @Test
+    void longCustomReviewCopyKeepsBothPanelActions(ServerMock server) throws Exception {
+        var fixture = startTrade(server);
+        var viewer = fixture.first();
+        var original = trades.getText();
+        var messages = org.mockito.Mockito.spy(original);
+        var custom = Component.text("Long translation ".repeat(32));
+        org.mockito.Mockito.doAnswer(call -> call.getArgument(1) instanceof com.ultikits.ultitools.text.Text.Literal literal
+                ? literal.component() : custom).when(messages).render(any(), any(com.ultikits.ultitools.text.Text.class));
+        UltiTradeTestHelper.setField(trades, "tradeText", messages);
+        try {
+            trades.confirmTrade(viewer);
+            fixture.time().advanceTicks(5);
+            var panel = dialogs.layout(viewer).orElseThrow();
+            assertThat(panel.clickableActionIds()).hasSize(2);
+            assertThat(panel.targets()).anyMatch(t -> "CONFIRM".equals(t.key()) && t.clickable())
+                    .anyMatch(t -> "BACK".equals(t.key()) && t.clickable());
+            assertThat(panel.targets()).anyMatch(t -> t.hint() != null && t.hint().contains("Long translation ".repeat(30)));
+        } finally {
+            UltiTradeTestHelper.setField(trades, "tradeText", original);
+        }
     }
 
     @Test
@@ -151,7 +221,7 @@ class TradeReviewWindowTest {
         assertThat(dialogs.layout(player)).isEmpty();
         var plain = dialogs.current(player).orElseThrow();
         assertThat(plain.buttons()).containsSubsequence("Back to trade", "✔ Confirm trade");
-        assertThat(plain.body()).contains("#1 3 × diamond", "#1 4 × emerald");
+        assertThat(plain.body()).anyMatch(line -> line.contains("×3")).anyMatch(line -> line.contains("×4"));
         dialogs.close(player);
         f.time().advanceTicks(5);
         assertThat(f.trade().isConfirmed(player.getUniqueId())).isFalse();
@@ -159,7 +229,7 @@ class TradeReviewWindowTest {
     }
 
     @Test
-    void pagingDoesNotConfirmAndAnEditInvalidatesBothReviews(ServerMock server) throws Exception {
+    void anEditInvalidatesBothOpenReviews(ServerMock server) throws Exception {
         var f = startTrade(server);
         var p = f.first();
         var view = p.getOpenInventory();
@@ -174,9 +244,7 @@ class TradeReviewWindowTest {
         trades.confirmTrade(p);
         trades.confirmTrade(f.second());
         f.time().advanceTicks(5);
-        dialogs.clickKey(p, "NEXT");
-        f.time().advanceTicks(5);
-        assertThat(dialogs.layout(p).orElseThrow().lines()).contains("#16 Item description");
+        assertThat(dialogs.layout(p).orElseThrow().targets()).anyMatch(t -> t.hint() != null && t.hint().contains("Item description"));
         assertThat(f.trade().isConfirmed(p.getUniqueId())).isFalse();
         f.trade().setMoney(p.getUniqueId(), 4);
         dialogs.clickKey(p, "CONFIRM");
@@ -611,7 +679,7 @@ class TradeReviewWindowTest {
         fixture.time().advanceTicks(5);
         var review = new TradeConfirmPage(trades, fixture.trade(), fixture.second());
         assertThat(dialogs.current(fixture.second())).isPresent();
-        assertThat(review.details(fixture.first().getUniqueId())).contains("#2 Original name", "#2 Original lore");
+        assertThat(review.hint(offer).toString()).contains("Original name", "Original lore");
         assertThat(fixture.trade().snapshotStake(fixture.first().getUniqueId())).containsExactly(DIAMONDS, offer);
     }
 
