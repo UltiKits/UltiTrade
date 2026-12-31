@@ -1110,6 +1110,9 @@ public class TradeService {
         }
     }
 
+    // Keep the original field and prefill limit even on frameworks supporting longer text.
+    private static final int AMOUNT_INPUT_LIMIT = 256;
+
     public void openTradeAmount(GridClick click, TradeSession trade, TradeSession.OfferConfirmation offer, boolean money) {
         if (!currentMain(click, trade)) {
             return;
@@ -1128,14 +1131,18 @@ public class TradeService {
         var windows = managedWindows.get(trade.getSessionId());
         String current = money ? moneyInputValue(trade.getPlayerMoney(playerId)) : Integer.toString(trade.getPlayerExp(playerId));
         var prompt = tradeText.text(money ? "input_money_prompt" : "input_exp_prompt");
-        var input = TextInput.builder("amount", prompt).initial(current).maxLength(TextInput.MAX_LENGTH).build();
+        var input = TextInput.builder("amount", prompt).initial(current).maxLength(AMOUNT_INPUT_LIMIT).build();
         var form = Form.builder(prompt).input(input);
         if (!money) {
             form.addBody(tradeText.text("input_exp_current", arg("amount", getTotalExperience(player))));
         }
         retireMain(windows, playerId);
         try {
-            var view = ui.show(player, form.build(), ShowOptions.builder().timeout(Duration.ofSeconds(10)).build());
+            String partner = trade.getPlayerName(trade.getOtherPlayer(playerId));
+            String offered = money ? displayMoney(trade.getPlayerMoney(playerId)) : current;
+            Text available = money ? balanceSnapshot(player) : Text.plain(Integer.toString(getTotalExperience(player)));
+            var page = new TradeAmountPanel(tradeText, player).page(form.build(), input, money, partner, offered, available);
+            var view = ui.show(player, page, ShowOptions.builder().timeout(Duration.ofSeconds(10)).build());
             windows.forms.put(playerId, view);
             view.result().thenAccept(result -> {
                 if (result instanceof UiResult.Closed<?> closed && closed.reason() == CloseReason.OWNER_UNLOADED) {
@@ -1181,9 +1188,26 @@ public class TradeService {
         }
     }
 
+    private Text balanceSnapshot(Player player) {
+        try {
+            double balance = ((Economy) economy).getBalance(player);
+            if (Double.isFinite(balance)) {
+                return Text.plain(displayMoney(balance));
+            }
+        } catch (RuntimeException | LinkageError unavailable) {
+            // A failed preview must not prevent clearing an existing offer.
+        }
+        return tradeText.text("input_unknown");
+    }
+
+    private static String displayMoney(double amount) {
+        String plain = exactAmount(amount);
+        return plain.length() <= 24 ? plain : Double.toString(amount);
+    }
+
     private static String moneyInputValue(double amount) {
         String plain = exactAmount(amount);
-        return plain.length() <= TextInput.MAX_LENGTH ? plain : Double.toString(amount);
+        return plain.length() <= AMOUNT_INPUT_LIMIT ? plain : Double.toString(amount);
     }
 
     private void applyTradeAmount(TradeSession trade, Player player, boolean money, String input) {

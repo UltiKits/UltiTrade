@@ -9,6 +9,10 @@ import com.ultikits.ultitools.testkit.UltiToolsTest;
 import com.ultikits.ultitools.testkit.time.TestTime;
 import com.ultikits.ultitools.ui.CloseReason;
 import com.ultikits.ultitools.ui.Form;
+import com.ultikits.ultitools.ui.Layout;
+import com.ultikits.ultitools.ui.layout.*;
+import com.ultikits.ultitools.testkit.ui.TestLayout;
+import com.ultikits.ultitools.testkit.ui.TestDialogs;
 import com.ultikits.ultitools.ui.FormResponse;
 import com.ultikits.ultitools.ui.ShowOptions;
 import com.ultikits.ultitools.ui.TextInput;
@@ -69,7 +73,7 @@ class TradeAmountFormTest {
         this.server = server;
         time = new TestTime(server);
         first = server.addPlayer();
-        second = server.addPlayer();
+        second = server.addPlayer("WWWWWWWWWWWWWWWW");
         first.setLocale(Locale.US);
         first.setLevel(20);
         clock = new AtomicLong(System.nanoTime());
@@ -82,7 +86,7 @@ class TradeAmountFormTest {
             form = new FormSession(invocation.getArgument(0), invocation.getArgument(1), invocation.getArgument(2),
                     new CompletableFuture<>());
             return form;
-        }).when(frontend).show(any(Player.class), any(Form.class), any(ShowOptions.class));
+        }).when(frontend).show(any(Player.class), any(Layout.class), any(ShowOptions.class));
         field.set(trades, frontend);
         var economy = mock(Economy.class);
         when(economy.getBalance(any(OfflinePlayer.class))).thenReturn(20.0);
@@ -272,6 +276,121 @@ class TradeAmountFormTest {
         assertThat(first.getOpenInventory()).isSameAs(replacementView);
     }
 
+    @Test
+    void amountPagesFitBothLanguagesAndKeepNativeFallback() {
+        for (var locale : new Locale[] {Locale.US, Locale.SIMPLIFIED_CHINESE}) {
+            first.setLocale(locale);
+            for (boolean money : new boolean[] {true, false}) {
+                var session = open(money ? TradeGUI.YOUR_MONEY_SLOT : TradeGUI.YOUR_EXP_SLOT, money ? "0.0" : "0");
+                var layout = session.layout();
+                assertThat(layout.theme()).isEqualTo(Theme.DARK);
+                assertThat(layout.noTitle()).isTrue();
+                assertThat(session.plain().body()).hasSize(money ? 0 : 1);
+                var scope = TestLayout.scope(layout, locale, text -> trades.getText().render(first, text));
+                var drawing = TestLayout.record(layout, scope);
+                String lines = String.join(" ", drawing.lines());
+                assertThat(lines).contains(second.getName(), money ? "20.0" : Integer.toString(trades.getTotalExperience(first)))
+                        .doesNotContain("§", "item.minecraft.", "block.minecraft.");
+                assertThat(lines).contains(locale.equals(Locale.US) ? "Your offer" : "当前已放");
+                var page = (FormPage<?>) layout.root();
+                assertThat(page.form().inputs().getFirst()).isSameAs(session.plain().inputs().getFirst());
+                var header = (Node.Stack<?>) page.header();
+                assertThat(header.width()).isEqualTo(288);
+                assertThat(header.height()).isLessThanOrEqualTo(162);
+                int size = new com.google.gson.GsonBuilder()
+                        .registerTypeAdapter(Node.class, (com.google.gson.JsonSerializer<Node<?>>)
+                                (node, type, context) -> context.serialize(node, node.getClass()))
+                        .create().toJson(page.build(scope)).getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+                System.out.println(locale + " money=" + money + " layout JSON bytes " + size);
+                assertThat(size).isBetween(2000, 120 * 1024 - 1);
+                session.close();
+                time.advanceTicks(5);
+            }
+        }
+    }
+
+    @Test
+    void longCustomTranslationsKeepThePartnerAmountsAndSubmissionVisible() throws Exception {
+        var original = trades.getText();
+        var messages = org.mockito.Mockito.spy(original);
+        var custom = net.kyori.adventure.text.Component.text("A\r\nB\nC " + "Long translation ".repeat(32))
+                .decorate(net.kyori.adventure.text.format.TextDecoration.UNDERLINED)
+                .color(net.kyori.adventure.text.format.NamedTextColor.BLACK);
+        doAnswer(call -> call.getArgument(1) instanceof com.ultikits.ultitools.text.Text.Literal literal
+                ? literal.component() : custom).when(messages).render(any(), any(com.ultikits.ultitools.text.Text.class));
+        UltiTradeTestHelper.setField(trades, "tradeText", messages);
+        for (boolean money : new boolean[] {true, false}) {
+            var session = open(money ? TradeGUI.YOUR_MONEY_SLOT : TradeGUI.YOUR_EXP_SLOT, money ? "0.0" : "0");
+            var layout = session.layout();
+            var scope = TestLayout.scope(layout, Locale.US, text -> original.render(first, text));
+            var drawing = TestLayout.record(layout, scope);
+            assertThat(String.join(" ", drawing.lines())).contains("A B C", second.getName(),
+                    money ? "20.0" : Integer.toString(trades.getTotalExperience(first)));
+            var page = (FormPage<FormResponse>) layout.root();
+            var field = (TextInput) page.form().inputs().getFirst();
+            var response = FormResponse.of(page.form(), Map.of(field, "12"));
+            assertThat(page.submit(response).get(field)).isEqualTo("12");
+            session.close();
+            time.advanceTicks(5);
+        }
+    }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void unavailablePreviewStillAllowsClearingTheOffer(boolean incompatibleProvider) {
+        trade.setMoney(first.getUniqueId(), 12.25);
+        time.advanceTicks(5);
+        when(((Economy) trades.getEconomy()).getBalance(first))
+                .thenThrow(incompatibleProvider ? new AbstractMethodError() : new IllegalStateException());
+        var session = open(TradeGUI.YOUR_MONEY_SLOT, "12.25");
+        var scope = TestLayout.scope(session.layout(), Locale.US, text -> trades.getText().render(first, text));
+        assertThat(TestLayout.record(session.layout(), scope).lines()).contains("12.25", "Unavailable");
+        session.submit("0");
+        time.advanceTicks(5);
+        assertThat(trade.getPlayerMoney(first.getUniqueId())).isZero();
+    }
+
+    @Test
+    void nativeFallbackSubmitsAndCancelsWithoutChangingTheOffer(TestDialogs dialogs) throws Exception {
+        UltiTradeTestHelper.setField(trades, "ui", frameworkUi);
+        UltiTradeTestHelper.setField(trade, "player2Name", "علي");
+        click(TradeGUI.YOUR_MONEY_SLOT, InventoryAction.PICKUP_ALL);
+        time.advanceTicks(6);
+        assertThat(dialogs.layout(first)).isEmpty();
+        assertThat(dialogs.current(first).orElseThrow().buttons()).containsOnlyOnce("Cancel");
+        dialogs.submit(first, Map.of("amount", "12.25"));
+        time.advanceTicks(5);
+        assertThat(trade.getPlayerMoney(first.getUniqueId())).isEqualTo(12.25);
+        click(TradeGUI.YOUR_MONEY_SLOT, InventoryAction.PICKUP_ALL);
+        time.advanceTicks(6);
+        assertThat(dialogs.current(first).orElseThrow().values()).containsEntry("amount", "12.25");
+        while (first.nextMessage() != null) { // Drain earlier offer notifications.
+        }
+        dialogs.close(first); // Esc dispatches the same Cancel role.
+        time.advanceTicks(5);
+        assertThat(first.nextMessage()).contains("Input cancelled");
+        assertThat(trade.getPlayerMoney(first.getUniqueId())).isEqualTo(12.25);
+        assertThat(first.getOpenInventory().getTopInventory().getSize()).isEqualTo(TradeGUI.SIZE);
+    }
+
+    @Test
+    void panelSubmissionRechecksBalance(TestDialogs dialogs) throws Exception {
+        UltiTradeTestHelper.setField(trades, "ui", frameworkUi);
+        click(TradeGUI.YOUR_MONEY_SLOT, InventoryAction.PICKUP_ALL);
+        time.advanceTicks(6);
+        assertThat(dialogs.layout(first).orElseThrow().lines()).contains("20.0");
+        when(((Economy) trades.getEconomy()).getBalance(first)).thenReturn(3.0);
+        dialogs.submit(first, Map.of("amount", "12"));
+        time.advanceTicks(5);
+        assertThat(trade.getPlayerMoney(first.getUniqueId())).isZero();
+        assertThat(first.getOpenInventory().getTopInventory().getSize()).isEqualTo(TradeGUI.SIZE);
+        click(TradeGUI.YOUR_EXP_SLOT, InventoryAction.PICKUP_ALL);
+        time.advanceTicks(6);
+        dialogs.submit(first, Map.of("amount", "18"));
+        time.advanceTicks(5);
+        assertThat(trade.getPlayerExp(first.getUniqueId())).isEqualTo(18);
+    }
+
     private FormSession open(int slot, String initial) {
         form = null;
         click(slot, InventoryAction.PICKUP_ALL);
@@ -279,8 +398,9 @@ class TradeAmountFormTest {
         assertThat(form).isNotNull();
         assertThat(form.options().timeout()).contains(Duration.ofSeconds(10));
         assertThat(form.viewer()).isSameAs(first);
-        assertThat(form.intent().inputs()).singleElement().isInstanceOfSatisfying(TextInput.class,
+        assertThat(form.plain().inputs()).singleElement().isInstanceOfSatisfying(TextInput.class,
                 input -> assertThat(input.initial()).isEqualTo(initial));
+        assertThat(((TextInput) form.plain().inputs().getFirst()).maxLength()).isEqualTo(256);
         return form;
     }
 
@@ -289,10 +409,14 @@ class TradeAmountFormTest {
                 InventoryType.SlotType.CONTAINER, slot, ClickType.LEFT, action));
     }
 
-    private record FormSession(Player viewer, Form intent, ShowOptions options,
+    private record FormSession(Player viewer, Layout<FormResponse> layout, ShowOptions options,
                                CompletableFuture<UiResult<FormResponse>> future) implements UiSession<FormResponse> {
+        public Layout<FormResponse> intent() { return layout; }
+
+        Form plain() { return (Form) layout.fallback(); }
+
         boolean submit(String value) {
-            return future.complete(new UiResult.Completed<>(FormResponse.of(intent, Map.of(intent.inputs().getFirst(), value))));
+            return future.complete(new UiResult.Completed<>(FormResponse.of(plain(), Map.of(plain().inputs().getFirst(), value))));
         }
 
         @Override

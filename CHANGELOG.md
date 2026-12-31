@@ -5,6 +5,25 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 本文件记录本项目的所有重要更改，格式基于 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)。
 
+## [Unreleased]
+
+Requires UltiTools-API 7.15.0 or later. With the panel pack, the money and XP forms show your
+trading partner, current offer and available funds or XP. The server checks the amount again on submit.
+With or without the pack, Esc cancels amount entry and returns to the trade without changing the offer.
+Both inventory windows keep their existing behavior.
+Players may see an optional resource pack prompt when joining. To disable it, set `dialog-panel.mode`
+to `"off"` in the UltiTools configuration.
+The native dialogs keep `trade.input.money_prompt`, `trade.input.exp_prompt` and `trade.input.exp_current`.
+Panel translations under `trade.input` use `money_title`, `exp_title`, `money_label`, `exp_label`,
+`partner`, `limit`, `offered`, `available` and `unknown`.
+
+需要 UltiTools-API 7.15.0 或更高版本。加载面板材质包后，金币和经验输入框上方会显示交易对象、当前报价和可用余额或经验。
+提交时仍会重新校验。无论是否加载材质包，按 Esc 都会取消本次输入并返回交易窗口，报价不变。两个物品窗口的操作保持不变。
+玩家进服时可能看到可选材质包提示。服主可在 UltiTools 配置中将 `dialog-panel.mode` 设为 `"off"` 关闭提示。
+普通对话框沿用 `trade.input.money_prompt`、`trade.input.exp_prompt` 和 `trade.input.exp_current`。
+面板在 `trade.input` 下新增 `money_title`、`exp_title`、`money_label`、`exp_label`、
+`partner`、`limit`、`offered`、`available` 和 `unknown`。
+
 ## [4.1.1] - 2026-12-26
 
 Requires UltiTools-API 7.8.0 or later. When updating from 4.0.0, 4.0.1, 4.0.2, 4.0.3 or 4.1.0, finish all trades, stop the
