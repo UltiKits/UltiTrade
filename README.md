@@ -313,8 +313,8 @@ The number of trades, the money, the experience and the last trade time count co
 
 ### v4.0.0 (2026-12-24)
 
-- 需要 UltiTools-API 7.8.0 或更高版本；完整内容见 [CHANGELOG.md](CHANGELOG.md)。Requires UltiTools-API 7.8.0 or later. See
-  [CHANGELOG.md](CHANGELOG.md) for everything in this version.
+- 框架版本要求和完整内容见 [CHANGELOG.md 的 4.0.0 一节](CHANGELOG.md#400---2026-12-24)。
+  See the [4.0.0 changelog entry](CHANGELOG.md#400---2026-12-24) for the framework requirement and full release notes.
 
 ### v3.0.0 (2026-12-07)
 
