@@ -15,6 +15,7 @@ import com.ultikits.ultitools.ui.UiService;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.ItemStack;
 
 import java.util.Map;
 
@@ -94,13 +95,25 @@ public final class TradeMainWindow {
                         arg("seconds", displayedSeconds))).build();
                 builder.set(position, GridItem.of(locked));
             } else if (slot == IDENTITY_SLOT) {
-                builder.set(position, GridItem.of(identity.mark(TradeReviewWindow.icon(item)).build()));
+                builder.set(position, GridItem.of(identity.mark(icon(item)).build()));
             } else {
-                var icon = TradeReviewWindow.icon(item).build();
+                var icon = icon(item).build();
                 var action = actions.get(slot);
                 builder.set(position, action == null ? GridItem.of(icon) : GridItem.of(icon, action));
             }
         }
         return builder.build();
+    }
+
+    private static ItemSpec.Builder icon(ItemStack item) {
+        var icon = ItemSpec.builder(item.getType());
+        var meta = item.getItemMeta();
+        if (meta.displayName() != null) {
+            icon.name(Text.literal(meta.displayName()));
+        }
+        if (meta.lore() != null) {
+            icon.lore(meta.lore().stream().map(Text::literal).toList());
+        }
+        return icon;
     }
 }

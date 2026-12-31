@@ -6,6 +6,12 @@ import com.ultikits.plugins.trade.config.TradeConfig;
 import com.ultikits.plugins.trade.entity.TradeSession;
 import com.ultikits.plugins.trade.entity.PendingStakeReturn;
 import com.ultikits.ultitools.interfaces.DataOperator;
+import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.ultitools.interfaces.impl.logger.PluginLogger;
+import com.ultikits.ultitools.ui.CloseReason;
+import com.ultikits.ultitools.ui.UiResult;
+import com.ultikits.ultitools.ui.UiService;
+import com.ultikits.ultitools.ui.UiSession;
 import com.ultikits.plugins.trade.gui.TradeConfirmPage;
 import com.ultikits.plugins.trade.gui.TradeGUI;
 import com.ultikits.plugins.trade.testsupport.SettingsOf;
@@ -65,9 +71,234 @@ import static org.mockito.Mockito.when;
 @UltiToolsTest(value = UltiTrade.class, config = @ConfigOverride(module = UltiTrade.class,
         entity = TradeConfig.class, key = "confirm-threshold", value = "1"))
 class TradeReviewWindowTest {
-    private static final NamespacedKey REVIEW = new NamespacedKey("ultitrade", "review-view");
+    private com.ultikits.ultitools.testkit.ui.TestDialogs dialogs;
+
+    @org.junit.jupiter.api.BeforeEach
+    void captureDialogs(com.ultikits.ultitools.testkit.ui.TestDialogs current) { dialogs = current; }
+
+    @Test
+    void reviewIsADialogAndSummaryIsInert(ServerMock server) throws Exception {
+        var f = startTrade(server);
+        var p = f.first();
+        server.getPluginManager().callEvent(new InventoryClickEvent(p.getOpenInventory(), InventoryType.SlotType.CONTAINER,
+                49, ClickType.LEFT, InventoryAction.PICKUP_ALL));
+        f.time().advanceTicks(5);
+        assertThat(dialogs.current(p)).isEmpty();
+        assertThat(f.trade().isConfirmed(p.getUniqueId())).isFalse();
+        clickMainConfirm(server, p);
+        f.time().advanceTicks(5);
+        assertThat(dialogs.current(p)).isPresent();
+    }
+
+
     private static final ItemStack DIAMONDS = new ItemStack(Material.DIAMOND, 3);
     private static final ItemStack EMERALDS = new ItemStack(Material.EMERALD, 4);
+
+    @ParameterizedTest
+    @ValueSource(strings = {"DIAMOND", "OAK_SLAB"})
+    void singleItemKeepsTranslatedTypeInHoverOnly(String type, ServerMock server) {
+        var a = server.addPlayer();
+        var b = server.addPlayer();
+        var trade = new TradeSession(a, b);
+        var item = new ItemStack(Material.valueOf(type));
+        if (type.equals("OAK_SLAB")) {
+            var meta = item.getItemMeta();
+            meta.displayName(Component.text("Fake Diamond"));
+            item.setItemMeta(meta);
+        }
+        trade.setItem(b.getUniqueId(), 0, item);
+        var layout = new TradeConfirmPage(trades, trade, a).page();
+        var scope = com.ultikits.ultitools.testkit.ui.TestLayout.scope(layout, Locale.US, t -> trades.getText().render(a, t));
+        var drawing = com.ultikits.ultitools.ui.layout.Drawing.layout(layout, Locale.US, scope.measure(), scope.resolve());
+        var hints = drawing.commands().stream().filter(com.ultikits.ultitools.ui.layout.DrawCommand.Hit.class::isInstance)
+                .map(c -> ((com.ultikits.ultitools.ui.layout.DrawCommand.Hit) c).hint()).filter(Objects::nonNull)
+                .map(t -> net.kyori.adventure.text.serializer.gson.GsonComponentSerializer.gson()
+                        .serialize(trades.getText().render(a, t))).toList();
+        assertThat(com.ultikits.ultitools.testkit.ui.TestLayout.record(layout, scope).lines().toString())
+                .doesNotContain("item.minecraft.", "block.minecraft.", "Fake Diamond");
+        assertThat(hints).anySatisfy(h -> assertThat(h).contains("\"translate\":\"" + item.getType().translationKey()));
+        assertThat(hints).allSatisfy(h -> assertThat(h).doesNotContain("\"text\":\"item.minecraft.", "\"text\":\"block.minecraft."));
+    }
+
+    @Test
+    void singleScreenReviewShowsBothFullOffers(ServerMock server) {
+        var first = server.addPlayer();
+        var second = server.addPlayer();
+        var trade = new TradeSession(first, second);
+        var book = new ItemStack(Material.ENCHANTED_BOOK);
+        var stored = (org.bukkit.inventory.meta.EnchantmentStorageMeta) book.getItemMeta();
+        stored.addStoredEnchant(org.bukkit.enchantments.Enchantment.MENDING, 1, true);
+        stored.addStoredEnchant(org.bukkit.enchantments.Enchantment.SHARPNESS, 5, true);
+        book.setItemMeta(stored);
+        trade.setItem(first.getUniqueId(), 0, book);
+        var sword = new ItemStack(Material.DIAMOND_SWORD);
+        var damaged = (org.bukkit.inventory.meta.Damageable) sword.getItemMeta();
+        damaged.setDamage(100);
+        damaged.displayName(Component.text("W".repeat(80)));
+        damaged.addEnchant(org.bukkit.enchantments.Enchantment.UNBREAKING, 3, true);
+        damaged.addEnchant(org.bukkit.enchantments.Enchantment.MENDING, 1, true);
+        damaged.addEnchant(org.bukkit.enchantments.Enchantment.SHARPNESS, 5, true);
+        damaged.addEnchant(org.bukkit.enchantments.Enchantment.LOOTING, 3, true);
+        damaged.addEnchant(org.bukkit.enchantments.Enchantment.FIRE_ASPECT, 2, true);
+        damaged.setUnbreakable(true);
+        sword.setItemMeta(damaged);
+        trade.setItem(first.getUniqueId(), 1, sword);
+        var review = new TradeConfirmPage(trades, trade, first);
+        assertThat(review.hint(book).toString()).contains("mending", "sharpness");
+        assertThat(review.hint(sword).toString()).contains("unbreaking", "1461/1561", "W".repeat(80));
+        var box = new ItemStack(Material.SHULKER_BOX);
+        var meta = (org.bukkit.inventory.meta.BlockStateMeta) box.getItemMeta();
+        var state = (org.bukkit.block.ShulkerBox) meta.getBlockState();
+        for (int i = 0; i < 27; i++) state.getInventory().setItem(i, book.clone());
+        meta.setBlockState(state);
+        meta.addEnchant(org.bukkit.enchantments.Enchantment.UNBREAKING, 3, true);
+        box.setItemMeta(meta);
+        assertThat(review.hint(box).toString()).contains("27 ×", "enchanted_book");
+        var potion = new ItemStack(Material.POTION);
+        var effects = (org.bukkit.inventory.meta.PotionMeta) potion.getItemMeta();
+        effects.addCustomEffect(new org.bukkit.potion.PotionEffect(org.bukkit.potion.PotionEffectType.SPEED, 2500, 1), true);
+        potion.setItemMeta(effects);
+        assertThat(review.hint(potion).toString()).contains("speed", "2:05");
+        var bundle = new ItemStack(Material.BUNDLE);
+        var contents = (org.bukkit.inventory.meta.BundleMeta) bundle.getItemMeta();
+        contents.addItem(DIAMONDS.clone());
+        bundle.setItemMeta(contents);
+        assertThat(review.hint(bundle).toString()).contains("diamond", "×3");
+        var gson = new com.google.gson.GsonBuilder().registerTypeAdapter(com.ultikits.ultitools.ui.layout.Node.class,
+                (com.google.gson.JsonSerializer<com.ultikits.ultitools.ui.layout.Node<?>>)
+                        (node, type, context) -> context.serialize(node, node.getClass()))
+                .registerTypeHierarchyAdapter(Component.class, (com.google.gson.JsonSerializer<Component>)
+                        (component, type, context) -> net.kyori.adventure.text.serializer.gson.GsonComponentSerializer.gson()
+                                .serializeToTree(component)).create();
+        int largest = 0;
+        for (boolean mixed : List.of(false, true)) {
+            for (int i = 0; i < 16; i++) {
+                var stack = (mixed ? List.of(book, sword, potion, bundle, box).get(i % 5) : box).clone();
+                var data = stack.getItemMeta();
+                data.displayName(Component.text("Stack " + i));
+                stack.setItemMeta(data);
+                trade.setItem(first.getUniqueId(), i, stack);
+                trade.setItem(second.getUniqueId(), i, stack.clone());
+            }
+            for (var locale : List.of(Locale.US, Locale.CHINA)) {
+                var service = mock(TradeService.class);
+                when(service.getConfig()).thenReturn(trades.getConfig());
+                com.ultikits.plugins.trade.i18n.TradeSeams.speak(service, locale.getLanguage());
+                var layout = new TradeConfirmPage(service, trade, first).page();
+                var scope = com.ultikits.ultitools.testkit.ui.TestLayout.scope(layout, locale,
+                        text -> service.getText().render(first, text));
+                var drawing = com.ultikits.ultitools.testkit.ui.TestLayout.record(layout, scope);
+                assertThat(com.ultikits.ultitools.ui.layout.Drawing.record(layout.root(), scope, 288).commands()
+                        .stream().filter(com.ultikits.ultitools.ui.layout.DrawCommand.Icon.class::isInstance).count()).isEqualTo(32);
+                assertThat(drawing.clickableActionIds()).hasSize(2);
+                var hints = drawing.targets().stream().filter(t -> t.hint() != null && t.hint().contains("Stack ")).toList();
+                assertThat(hints).hasSize(32);
+                var fallback = (com.ultikits.ultitools.ui.Choice<?>) layout.fallback();
+                var entries = fallback.body().stream().map(text -> service.getText().render(first, text))
+                        .filter(line -> line.hoverEvent() != null).toList();
+                assertThat(entries).hasSize(32);
+                String tree = gson.toJson(layout.root());
+                for (int i = 0; i < 32; i++) {
+                    String name = "Stack " + i % 16;
+                    assertThat(hints.get(i).hint()).contains(name);
+                    var detail = gson.toJson(entries.get(i).hoverEvent().value());
+                    assertThat(detail).contains(name).doesNotContain("minecraft:");
+                    // Each side's panel hover retains the same rich component as the native entry.
+                    assertThat(tree.indexOf(detail)).isGreaterThanOrEqualTo(0).isLessThan(tree.lastIndexOf(detail));
+                    if (!mixed || i % 16 % 5 == 4) assertThat(detail).contains("unbreaking", "enchanted_book");
+                    if (mixed && i % 16 % 5 == 1) assertThat(detail).contains("diamond_sword", "mending",
+                            "sharpness", "looting", "unbreaking", "fire_aspect", "1461/1561");
+                    if (mixed && i % 16 % 5 == 0) assertThat(detail).contains("mending", "sharpness");
+                }
+                assertThat(drawing.lines().toString()).doesNotContain("minecraft:").contains(locale == Locale.US ? "Tax" : "税");
+                int length = tree.getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+                System.out.println("Review layout tree JSON bytes " + locale + " mixed=" + mixed + " " + length);
+                largest = Math.max(largest, length);
+            }
+        }
+        assertThat(largest).isBetween(2000, 120 * 1024 - 1);
+    }
+
+    @Test
+    void longCustomReviewCopyKeepsBothPanelActions(ServerMock server) throws Exception {
+        var fixture = startTrade(server);
+        var viewer = fixture.first();
+        var original = trades.getText();
+        var messages = org.mockito.Mockito.spy(original);
+        var custom = Component.text("Long translation ".repeat(32));
+        org.mockito.Mockito.doAnswer(call -> call.getArgument(1) instanceof com.ultikits.ultitools.text.Text.Literal literal
+                ? literal.component() : custom).when(messages).render(any(), any(com.ultikits.ultitools.text.Text.class));
+        UltiTradeTestHelper.setField(trades, "tradeText", messages);
+        try {
+            trades.confirmTrade(viewer);
+            fixture.time().advanceTicks(5);
+            var panel = dialogs.layout(viewer).orElseThrow();
+            assertThat(panel.clickableActionIds()).hasSize(2);
+            assertThat(panel.targets()).anyMatch(t -> "CONFIRM".equals(t.key()) && t.clickable())
+                    .anyMatch(t -> "BACK".equals(t.key()) && t.clickable());
+            assertThat(panel.targets()).anyMatch(t -> t.hint() != null && t.hint().contains("Long translation ".repeat(30)));
+        } finally {
+            UltiTradeTestHelper.setField(trades, "tradeText", original);
+        }
+    }
+
+    @Test
+    void nativeReviewAlsoOffersBackBeforeConfirmation(ServerMock server) throws Exception {
+        var f = startTrade(server);
+        var player = f.first();
+        player.setLocale(Locale.US);
+        UltiTradeTestHelper.setField(f.trade(), "player2Name", "علي");
+        trades.confirmTrade(player);
+        f.time().advanceTicks(5);
+        assertThat(dialogs.layout(player)).isEmpty();
+        var plain = dialogs.current(player).orElseThrow();
+        assertThat(plain.buttons()).containsSubsequence("Back to trade", "✔ Confirm trade");
+        assertThat(plain.body()).anyMatch(line -> line.contains("×3")).anyMatch(line -> line.contains("×4"));
+        dialogs.close(player);
+        f.time().advanceTicks(5);
+        assertThat(f.trade().isConfirmed(player.getUniqueId())).isFalse();
+        assertThat(player.getOpenInventory().getItem(TradeGUI.YOUR_SLOTS[0])).isEqualTo(DIAMONDS);
+    }
+
+    @Test
+    void anEditInvalidatesBothOpenReviews(ServerMock server) throws Exception {
+        var f = startTrade(server);
+        var p = f.first();
+        var view = p.getOpenInventory();
+        var named = new ItemStack(Material.IRON_INGOT);
+        named.lore(List.of(Component.text("Item description")));
+        view.setCursor(named);
+        server.getPluginManager().callEvent(new InventoryClickEvent(view, InventoryType.SlotType.CONTAINER,
+                TradeGUI.YOUR_SLOTS[15], ClickType.LEFT, InventoryAction.PLACE_ALL));
+        f.time().advanceTicks(4);
+        PendingReturnJoins.awaitStakes(f.trade());
+        f.clock().addAndGet(Duration.ofSeconds(4).toNanos());
+        trades.confirmTrade(p);
+        trades.confirmTrade(f.second());
+        f.time().advanceTicks(5);
+        assertThat(dialogs.layout(p).orElseThrow().targets()).anyMatch(t -> t.hint() != null && t.hint().contains("Item description"));
+        assertThat(f.trade().isConfirmed(p.getUniqueId())).isFalse();
+        f.trade().setMoney(p.getUniqueId(), 4);
+        dialogs.clickKey(p, "CONFIRM");
+        dialogs.clickKey(f.second(), "CONFIRM");
+        f.time().advanceTicks(6);
+        for (var player : List.of(p, f.second())) {
+            assertThat(f.trade().isConfirmed(player.getUniqueId())).isFalse();
+            assertThat(player.getOpenInventory().getTopInventory().getSize()).isEqualTo(54);
+        }
+    }
+
+    @Test
+    void deathAfterSelectionCannotConfirm(ServerMock server) throws Exception {
+        var f = startTrade(server);
+        trades.confirmTrade(f.first());
+        f.time().advanceTicks(5);
+        dialogs.clickKey(f.first(), "CONFIRM");
+        f.first().setHealth(0);
+        f.time().advanceTicks(6);
+        assertThat(f.trade().getState()).isEqualTo(TradeSession.TradeState.CANCELLED);
+        assertThat(f.trade().isConfirmed(f.first().getUniqueId())).isFalse();
+    }
 
     @Autowired
     private TradeService trades;
@@ -224,7 +455,7 @@ class TradeReviewWindowTest {
         if (reviewing) {
             trades.confirmTrade(owner);
             fixture.time().advanceTicks(5);
-            assertThat(reviewMarker(owner.getOpenInventory().getTopInventory())).isNotBlank();
+            assertThat(dialogs.current(owner)).isPresent();
         } else {
             assertThat(owner.getOpenInventory().getTopInventory().getSize()).isEqualTo(TradeGUI.SIZE);
         }
@@ -288,46 +519,197 @@ class TradeReviewWindowTest {
     }
 
     @Test
-    void refusedMarkedReviewReopensTradeWithBothOffers(ServerMock server) throws Exception {
-        Fixture fixture = startTrade(server);
-        var refused = new AtomicInteger();
-        Listener guard = new Listener() {
-            @EventHandler(priority = EventPriority.HIGHEST)
-            public void refuseReview(InventoryOpenEvent event) {
-                if (event.getPlayer() == fixture.first() && reviewMarker(event.getInventory()) != null) {
-                    refused.incrementAndGet();
-                    event.setCancelled(true);
-                }
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    void disconnectedReviewReturnsBothStakes(ServerMock server) throws Exception {
+        var f = startTrade(server);
+        var owner = f.first();
+        UltiToolsPlugin plugin = UltiTradeTestHelper.getField(trades, "plugin");
+        TradeLogService log = UltiTradeTestHelper.getField(trades, "logService");
+        UiService ui = UltiTradeTestHelper.getField(trades, "ui");
+        var logger = mock(PluginLogger.class);
+        var module = mock(UltiToolsPlugin.class);
+        when(module.getLogger()).thenReturn(logger);
+        var records = mock(TradeLogService.class);
+        var frontend = mock(UiService.class, org.mockito.AdditionalAnswers.delegatesTo(ui));
+        var result = new java.util.concurrent.CompletableFuture<UiResult<?>>();
+        var view = mock(UiSession.class);
+        when(view.result()).thenReturn(result);
+        org.mockito.Mockito.doReturn(view).when(frontend).show(org.mockito.ArgumentMatchers.eq(owner),
+                any(com.ultikits.ultitools.ui.Layout.class), any(com.ultikits.ultitools.ui.ShowOptions.class));
+        Map<UUID, ?> reviews = UltiTradeTestHelper.getField(trades, "reviewWindows");
+        try {
+            UltiTradeTestHelper.setField(trades, "plugin", module);
+            UltiTradeTestHelper.setField(trades, "logService", records);
+            UltiTradeTestHelper.setField(trades, "ui", frontend);
+            trades.confirmTrade(owner);
+            f.time().advanceTicks(5);
+            assertThat(reviews).containsKey(owner.getUniqueId());
+            server.getPluginManager().callEvent(new PlayerQuitEvent(owner, Component.empty(),
+                    PlayerQuitEvent.QuitReason.DISCONNECTED));
+            server.getPlayerList().disconnectPlayer(owner);
+            assertThat(owner.isOnline()).isFalse();
+            result.complete(new UiResult.Closed<>(CloseReason.DISCONNECTED));
+            f.time().advanceTicks(5);
+            org.mockito.Mockito.verifyNoInteractions(logger);
+            assertReason(f.second(), "player offline");
+            assertThat(reviews).isEmpty();
+            assertThat(f.trade().getState()).isEqualTo(TradeSession.TradeState.CANCELLED);
+            verify(records).logCancelledTrade(org.mockito.ArgumentMatchers.eq(f.trade()), any());
+            assertThat(inventory(owner)).containsExactly(DIAMONDS);
+            assertThat(inventory(f.second())).containsExactly(EMERALDS);
+        } finally {
+            UltiTradeTestHelper.setField(trades, "plugin", plugin);
+            UltiTradeTestHelper.setField(trades, "logService", log);
+            UltiTradeTestHelper.setField(trades, "ui", ui);
+        }
+    }
+
+    private void openReview(Fixture f, PlayerMock... players) {
+        for (var player : players) trades.confirmTrade(player);
+        f.time().advanceTicks(6);
+        for (var player : players) assertThat(dialogs.current(player)).isPresent();
+    }
+
+    private static List<ItemStack> inventory(PlayerMock player) {
+        return Arrays.stream(player.getInventory().getContents()).filter(Objects::nonNull)
+                .filter(item -> !item.getType().isAir()).toList();
+    }
+
+    @Test
+    void reloadWhileAnswerIsPendingInvalidatesBothReviews(ServerMock server) throws Exception {
+        var f = startTrade(server);
+        openReview(f, f.first(), f.second());
+        for (var player : List.of(f.first(), f.second())) {
+            acceptReview(player);
+        }
+        trades.resetConfirmationsAfterReload();
+        trades.refreshOpenTradeWindowsAfterReload();
+        f.time().advanceTicks(10);
+        assertThat(f.trade().getState()).isEqualTo(TradeSession.TradeState.TRADING);
+        for (var player : List.of(f.first(), f.second())) {
+            assertThat(f.trade().isConfirmed(player.getUniqueId())).isFalse();
+            assertThat(player.getOpenInventory().getTopInventory().getSize()).isEqualTo(54);
+            assertThat(inventory(player)).isEmpty();
+        }
+        assertThat(f.trade().snapshotStake(f.first().getUniqueId())).containsExactly(DIAMONDS);
+        assertThat(f.trade().snapshotStake(f.second().getUniqueId())).containsExactly(EMERALDS);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"world", "replace", "cancel", "idle", "death", "quit"})
+    void interruptedReviewReturnsEachStakeOnce(String scenario, ServerMock server) throws Exception {
+        var f = startTrade(server);
+        var p = f.first();
+        openReview(f, p);
+        switch (scenario) {
+            case "world" -> {
+                var old = p.getWorld();
+                p.teleport(server.addSimpleWorld("other").getSpawnLocation());
+                server.getPluginManager().callEvent(new org.bukkit.event.player.PlayerChangedWorldEvent(p, old));
             }
-        };
-        server.getPluginManager().registerEvents(guard, server.getPluginManager().getPlugin("UltiTools"));
+            case "replace" -> p.openInventory(server.createInventory(null, 27));
+            case "death" -> {
+                var death = new PlayerDeathEvent(p, mock(DamageSource.class), new ArrayList<>(), 0, Component.empty(), false);
+                death.setKeepInventory(true);
+                server.getPluginManager().callEvent(death);
+            }
+            case "quit" -> server.getPluginManager().callEvent(new PlayerQuitEvent(p, Component.empty(),
+                    PlayerQuitEvent.QuitReason.DISCONNECTED));
+            case "idle" -> f.time().advanceTicks(20 * 601);
+            case "cancel" -> {
+                acceptReview(p);
+                trades.cancelTrade(f.second());
+            }
+        }
+        f.time().advanceTicks(10);
+        assertThat(f.trade().getState()).isEqualTo(TradeSession.TradeState.CANCELLED);
+        assertThat(f.trade().isConfirmed(p.getUniqueId())).isFalse();
+        assertThat(inventory(p)).containsExactly(DIAMONDS);
+        assertThat(inventory(f.second())).containsExactly(EMERALDS);
+    }
+
+    @Test
+    void repeatedConfirmationChargesOnlyOnce(ServerMock server) throws Exception {
+        var f = startTrade(server, 0);
+        var eco = mock(Economy.class);
+        when(eco.getBalance(any(OfflinePlayer.class))).thenReturn(100.0);
+        var ok = new EconomyResponse(12, 100, EconomyResponse.ResponseType.SUCCESS, "");
+        when(eco.withdrawPlayer(any(OfflinePlayer.class), anyDouble())).thenReturn(ok);
+        when(eco.depositPlayer(any(OfflinePlayer.class), anyDouble())).thenReturn(ok);
+        var original = UltiTradeTestHelper.getField(trades, "economy");
+        UltiTradeTestHelper.setField(trades, "economy", eco);
+        try {
+            f.trade().setMoney(f.first().getUniqueId(), 12);
+            f.clock().addAndGet(Duration.ofSeconds(4).toNanos());
+            openReview(f, f.first(), f.second());
+            for (var player : List.of(f.first(), f.second())) {
+                acceptReview(player);
+                acceptReview(player);
+            }
+            for (int i = 0; i < 4; i++) {
+                f.time().advanceTicks(5);
+                UltiTradeTestHelper.<StakeJournal>getField(trades, "journal").pending().join();
+                trades.refreshConfirmationCountdowns();
+            }
+            assertThat(f.trade().getState()).isEqualTo(TradeSession.TradeState.COMPLETED);
+            verify(eco).withdrawPlayer(any(OfflinePlayer.class), anyDouble());
+            verify(eco).depositPlayer(any(OfflinePlayer.class), anyDouble());
+            assertThat(inventory(f.first())).containsExactly(EMERALDS);
+            assertThat(inventory(f.second())).containsExactly(DIAMONDS);
+        } finally {
+            UltiTradeTestHelper.setField(trades, "economy", original);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    void refusedDialogReopensTradeWithBothOffers(boolean unsupported, ServerMock server) throws Exception {
+        Fixture fixture = startTrade(server);
+        var original = UltiTradeTestHelper.<com.ultikits.ultitools.ui.UiService>getField(trades, "ui");
+        var frontend = mock(com.ultikits.ultitools.ui.UiService.class, org.mockito.AdditionalAnswers.delegatesTo(original));
+        var rejected = mock(com.ultikits.ultitools.ui.UiSession.class);
+        when(rejected.result()).thenReturn(java.util.concurrent.CompletableFuture.completedFuture(
+                new com.ultikits.ultitools.ui.UiResult.Closed<>(com.ultikits.ultitools.ui.CloseReason.UNSUPPORTED)));
+        var failure = unsupported ? org.mockito.Mockito.doReturn(rejected)
+                : org.mockito.Mockito.doThrow(new IllegalStateException("refused"));
+        failure.when(frontend).show(org.mockito.ArgumentMatchers.eq(fixture.first()),
+                any(com.ultikits.ultitools.ui.Layout.class), any(com.ultikits.ultitools.ui.ShowOptions.class));
+        var offer = fixture.trade().offerConfirmation();
+        UltiTradeTestHelper.setField(trades, "ui", frontend);
         try {
             trades.confirmTrade(fixture.first());
             fixture.time().advanceTicks(10);
-
-            assertThat(refused.get()).isEqualTo(1);
+            assertThat(dialogs.current(fixture.first())).isEmpty();
             assertThat(trades.getSession(fixture.first().getUniqueId())).isSameAs(fixture.trade());
             assertThat(trades.getSession(fixture.second().getUniqueId())).isSameAs(fixture.trade());
+            assertReason(fixture.first(), "Could not open the review page. Trade not confirmed.");
+            assertThat(fixture.trade().matchesOffer(offer)).isTrue();
+            assertThat(fixture.trade().isConfirmed(fixture.first().getUniqueId())).isFalse();
+            assertThat(fixture.trade().isConfirmed(fixture.second().getUniqueId())).isFalse();
+            assertThat(fixture.trade().getPlayerExp(fixture.first().getUniqueId())).isEqualTo(1);
+            assertThat(fixture.trade().snapshotStake(fixture.first().getUniqueId())).containsExactly(DIAMONDS);
+            assertThat(fixture.trade().snapshotStake(fixture.second().getUniqueId())).containsExactly(EMERALDS);
             var view = fixture.first().getOpenInventory();
             assertThat(view.getItem(TradeGUI.YOUR_SLOTS[0])).isEqualTo(DIAMONDS);
             assertThat(view.getItem(TradeGUI.THEIR_SLOTS[0])).isEqualTo(EMERALDS);
             assertThat(fixture.first().getInventory().contains(Material.DIAMOND)).isFalse();
             assertThat(fixture.second().getInventory().contains(Material.EMERALD)).isFalse();
         } finally {
-            HandlerList.unregisterAll(guard);
+            UltiTradeTestHelper.setField(trades, "ui", original);
         }
     }
 
     @Test
-    void externallyClosingOpenedMarkedReviewCancelsAndReturnsBothOffers(ServerMock server) throws Exception {
+    void externallyClosingOpenedDialogCancelsAndReturnsBothOffers(ServerMock server) throws Exception {
         Fixture fixture = startTrade(server);
         trades.confirmTrade(fixture.first());
         fixture.time().advanceTicks(5);
-        assertThat(reviewMarker(fixture.first().getOpenInventory().getTopInventory())).isNotBlank();
+        assertThat(dialogs.current(fixture.first())).isPresent();
         assertThat(fixture.trade().snapshotStake(fixture.first().getUniqueId())).containsExactly(DIAMONDS);
         assertThat(fixture.trade().snapshotStake(fixture.second().getUniqueId())).containsExactly(EMERALDS);
 
-        fixture.first().closeInventory(InventoryCloseEvent.Reason.PLUGIN);
+        review(fixture.first()).close();
         fixture.time().advanceTicks(10);
 
         assertThat(fixture.trade().getState()).isEqualTo(TradeSession.TradeState.CANCELLED);
@@ -342,13 +724,13 @@ class TradeReviewWindowTest {
     }
 
     @Test
-    void escapingOpenedMarkedReviewReopensTradeWithBothOffers(ServerMock server) throws Exception {
+    void escapingOpenedDialogReopensTradeWithBothOffers(ServerMock server) throws Exception {
         Fixture fixture = startTrade(server);
         trades.confirmTrade(fixture.first());
         fixture.time().advanceTicks(5);
-        assertThat(reviewMarker(fixture.first().getOpenInventory().getTopInventory())).isNotBlank();
+        assertThat(dialogs.current(fixture.first())).isPresent();
 
-        fixture.first().closeInventory(InventoryCloseEvent.Reason.PLAYER);
+        dialogs.close(fixture.first());
         fixture.time().advanceTicks(10);
 
         assertThat(trades.getSession(fixture.first().getUniqueId())).isSameAs(fixture.trade());
@@ -358,23 +740,21 @@ class TradeReviewWindowTest {
     }
 
     @Test
-    void oldReviewCloseDoesNotAffectTheNextMarkedReview(ServerMock server) throws Exception {
+    void oldReviewCloseDoesNotAffectTheNextDialog(ServerMock server) throws Exception {
         Fixture fixture = startTrade(server);
         trades.confirmTrade(fixture.first());
         fixture.time().advanceTicks(5);
-        var oldReview = fixture.first().getOpenInventory();
-        String oldMarker = reviewMarker(oldReview.getTopInventory());
-        fixture.first().closeInventory(InventoryCloseEvent.Reason.PLAYER);
+        var old = review(fixture.first());
+        dialogs.close(fixture.first());
         fixture.time().advanceTicks(10);
         trades.confirmTrade(fixture.first());
         fixture.time().advanceTicks(5);
-        var nextReview = fixture.first().getOpenInventory();
-        assertThat(reviewMarker(nextReview.getTopInventory())).isNotBlank().isNotEqualTo(oldMarker);
-
-        server.getPluginManager().callEvent(new InventoryCloseEvent(oldReview, InventoryCloseEvent.Reason.PLUGIN));
+        var next = review(fixture.first());
+        assertThat(next).isNotSameAs(old);
+        old.close();
         fixture.time().advanceTicks(5);
-        assertThat(fixture.first().getOpenInventory()).isSameAs(nextReview);
-        fixture.first().closeInventory(InventoryCloseEvent.Reason.PLAYER);
+        assertThat(review(fixture.first())).isSameAs(next);
+        dialogs.close(fixture.first());
         fixture.time().advanceTicks(10);
         assertThat(trades.getSession(fixture.first().getUniqueId())).isSameAs(fixture.trade());
         assertThat(fixture.first().getOpenInventory().getItem(TradeGUI.YOUR_SLOTS[0])).isEqualTo(DIAMONDS);
@@ -400,7 +780,7 @@ class TradeReviewWindowTest {
         server.getPluginManager().callEvent(new InventoryClickEvent(firstView, InventoryType.SlotType.CONTAINER,
                 TradeGUI.CONFIRM_SLOT, ClickType.RIGHT, InventoryAction.PICKUP_HALF));
         fixture.time().advanceTicks(5);
-        assertThat(reviewMarker(fixture.first().getOpenInventory().getTopInventory())).isNotBlank();
+        assertThat(dialogs.current(fixture.first())).isPresent();
     }
 
     @Test
@@ -486,9 +866,10 @@ class TradeReviewWindowTest {
         fixture.clock().addAndGet(Duration.ofSeconds(3).toNanos());
         trades.confirmTrade(fixture.second());
         fixture.time().advanceTicks(5);
-        var review = fixture.second().getOpenInventory();
-        assertThat(reviewMarker(review.getTopInventory())).isNotBlank();
-        assertThat(review.getItem(TradeConfirmPage.THEIR_ITEMS_START + 1)).isEqualTo(offer);
+        var review = new TradeConfirmPage(trades, fixture.trade(), fixture.second());
+        assertThat(dialogs.current(fixture.second())).isPresent();
+        assertThat(review.hint(offer).toString()).contains("Original name", "Original lore");
+        assertThat(fixture.trade().snapshotStake(fixture.first().getUniqueId())).containsExactly(DIAMONDS, offer);
     }
 
     @Test
@@ -525,7 +906,10 @@ class TradeReviewWindowTest {
         if (reviewing) {
             trades.confirmTrade(player);
             fixture.time().advanceTicks(5);
-            assertThat(reviewMarker(player.getOpenInventory().getTopInventory())).isNotBlank();
+            assertThat(dialogs.current(player)).isPresent();
+            assertThat(player.getOpenInventory().getTopInventory()).isNull();
+            assertThat(fixture.trade().snapshotStake(player.getUniqueId())).containsExactly(DIAMONDS);
+            return;
         }
         var view = player.getOpenInventory();
         view.setCursor(new ItemStack(Material.IRON_INGOT, 2));
@@ -545,10 +929,10 @@ class TradeReviewWindowTest {
         trades.confirmTrade(first);
         fixture.time().advanceTicks(5);
         var review = first.getOpenInventory();
-        assertThat(reviewMarker(review.getTopInventory())).isNotBlank();
+        assertThat(dialogs.current(first)).isPresent();
 
         fixture.trade().setExp(fixture.second().getUniqueId(), 2);
-        acceptReview(server, first);
+        acceptReview(first);
         fixture.time().advanceTicks(5);
 
         assertThat(fixture.trade().isConfirmed(first.getUniqueId())).isFalse();
@@ -563,7 +947,7 @@ class TradeReviewWindowTest {
         var first = fixture.first();
         trades.confirmTrade(first);
         fixture.time().advanceTicks(5);
-        assertThat(reviewMarker(first.getOpenInventory().getTopInventory())).isNotBlank();
+        assertThat(dialogs.current(first)).isPresent();
 
         trades.resetConfirmationsAfterReload();
         assertThat(trades.refreshOpenTradeWindowsAfterReload()).isEmpty();
@@ -593,15 +977,15 @@ class TradeReviewWindowTest {
             }
             trades.confirmTrade(fixture.first());
             fixture.time().advanceTicks(5);
-            var review = fixture.first().getOpenInventory();
-            assertThat(reviewMarker(review.getTopInventory())).isNotBlank();
+            var review = review(fixture.first());
+            assertThat(dialogs.current(fixture.first())).isPresent();
 
             fixture.clock().addAndGet(Duration.ofSeconds(60).toNanos());
             trades.cleanupExpiredTradeWindows(fixture.clock().get());
             fixture.time().advanceTicks(8);
 
             assertThat(fixture.trade().getState()).isEqualTo(TradeSession.TradeState.CANCELLED);
-            assertThat(fixture.first().getOpenInventory()).isNotSameAs(review);
+            assertThat(review.isOpen()).isFalse();
             assertThat(fixture.first().getOpenInventory().getTopInventory()).isNull();
             assertThat(fixture.first().getInventory().contains(DIAMONDS)).isTrue();
             assertThat(fixture.second().getInventory().contains(EMERALDS)).isTrue();
@@ -635,8 +1019,8 @@ class TradeReviewWindowTest {
             fixture.clock().addAndGet(Duration.ofSeconds(3).toNanos());
             trades.confirmTrade(fixture.first());
             fixture.time().advanceTicks(5);
-            assertThat(reviewMarker(fixture.first().getOpenInventory().getTopInventory())).isNotBlank();
-            fixture.first().closeInventory(InventoryCloseEvent.Reason.PLAYER);
+            assertThat(dialogs.current(fixture.first())).isPresent();
+            dialogs.close(fixture.first());
             fixture.time().advanceTicks(5);
             assertThat(fixture.first().getOpenInventory().title()).isEqualTo(firstTitle);
             assertThat(fixture.first().getOpenInventory().getItem(TradeGUI.YOUR_SLOTS[0])).isEqualTo(DIAMONDS);
@@ -682,9 +1066,8 @@ class TradeReviewWindowTest {
             trades.confirmTrade(fixture.second());
             fixture.time().advanceTicks(5);
             for (var player : List.of(fixture.first(), fixture.second())) {
-                var review = player.getOpenInventory();
-                assertThat(reviewMarker(review.getTopInventory())).isNotBlank();
-                acceptReview(server, player);
+                assertThat(dialogs.current(player)).isPresent();
+                acceptReview(player);
                 fixture.time().advanceTicks(5);
             }
             UltiTradeTestHelper.<StakeJournal>getField(trades, "journal").pending().join();
@@ -705,7 +1088,12 @@ class TradeReviewWindowTest {
     void deathCloseReportsTheOwner(boolean reviewing, ServerMock server) throws Exception {
         Fixture fixture = deathFixture(server, reviewing);
         assertCancellation(fixture, false, () -> {
-            fixture.first().closeInventory(InventoryCloseEvent.Reason.DEATH);
+            if (reviewing) {
+                server.getPluginManager().callEvent(new PlayerDeathEvent(fixture.first(), mock(DamageSource.class),
+                        new ArrayList<>(), 0, Component.empty(), false));
+            } else {
+                fixture.first().closeInventory(InventoryCloseEvent.Reason.DEATH);
+            }
             fixture.time().advanceTicks(5);
         });
     }
@@ -715,7 +1103,7 @@ class TradeReviewWindowTest {
         if (reviewing) {
             trades.confirmTrade(fixture.first());
             fixture.time().advanceTicks(5);
-            assertThat(reviewMarker(fixture.first().getOpenInventory().getTopInventory())).isNotBlank();
+            assertThat(dialogs.current(fixture.first())).isPresent();
         }
         return fixture;
     }
@@ -825,23 +1213,18 @@ class TradeReviewWindowTest {
                 TradeGUI.YOUR_SLOTS[0], ClickType.LEFT, InventoryAction.PLACE_ALL));
     }
 
-    private static void acceptReview(ServerMock server, PlayerMock player) {
-        server.getPluginManager().callEvent(new InventoryClickEvent(player.getOpenInventory(),
-                InventoryType.SlotType.CONTAINER, TradeConfirmPage.CONFIRM_SLOT, ClickType.LEFT, InventoryAction.PICKUP_ALL));
+    private com.ultikits.ultitools.ui.UiSession<?> review(PlayerMock player) throws Exception {
+        java.util.Map<java.util.UUID, ?> views = UltiTradeTestHelper.getField(trades, "reviewWindows");
+        return UltiTradeTestHelper.getField(views.get(player.getUniqueId()), "view");
+    }
+
+    private void acceptReview(PlayerMock player) {
+        dialogs.clickKey(player, "CONFIRM");
     }
 
     private static void clickMainConfirm(ServerMock server, PlayerMock player) {
         server.getPluginManager().callEvent(new InventoryClickEvent(player.getOpenInventory(),
                 InventoryType.SlotType.CONTAINER, TradeGUI.CONFIRM_SLOT, ClickType.LEFT, InventoryAction.PICKUP_ALL));
-    }
-
-    private static String reviewMarker(Inventory inventory) {
-        if (inventory.getSize() != TradeConfirmPage.SIZE) {
-            return null;
-        }
-        var icon = inventory.getItem(TradeConfirmPage.INFO_SLOT);
-        return icon == null || !icon.hasItemMeta() ? null
-                : icon.getItemMeta().getPersistentDataContainer().get(REVIEW, PersistentDataType.STRING);
     }
 
     private record Fixture(PlayerMock first, PlayerMock second, TradeSession trade, TestTime time, AtomicLong clock) {

@@ -86,7 +86,9 @@ class TradeMessagesTest {
             boolean playerArgument = CatalogueText.text("en", key).contains("{PLAYER}");
             Arg[] args = playerArgument ? new Arg[] {Arg.string("player", "Alex")} : new Arg[0];
             MessageAssertions assertions = new MessageAssertions(messages);
-            for (String previous : new String[] {null, CatalogueText.text("en", key), CatalogueText.text("zh", key)}) {
+            for (String previous : new String[] {null,
+                    key.equals("gui_title") ? "&6Trade with {PLAYER}" : CatalogueText.text("en", key),
+                    key.equals("gui_title") ? "&6与 {PLAYER} 交易" : CatalogueText.text("zh", key)}) {
                 Text text = playerArgument ? tradeText.configured(key, previous, "Alex") : tradeText.configured(key, previous);
                 assertThat(text).as(key).isInstanceOf(Text.Translated.class);
                 tradeText.send(en, text);
@@ -109,6 +111,13 @@ class TradeMessagesTest {
         PlayerMock zh = player(server, Locale.SIMPLIFIED_CHINESE);
         tradeText.send(zh, tradeText.configured("message_request_sent", original, "Alex"));
         assertThat(zh.nextComponentMessage()).isEqualTo(Component.text("Custom message for Alex <red>", NamedTextColor.AQUA));
+    }
+
+    @Test
+    void customTradeTitleKeepsItsColorAndPartner() {
+        Text title = tradeText.configured("gui_title", "&bDeal with {PLAYER}", "Alex");
+        assertThat(tradeText.render(net.kyori.adventure.audience.Audience.empty(), title))
+                .isEqualTo(Component.text("Deal with Alex", NamedTextColor.AQUA));
     }
 
     @ParameterizedTest

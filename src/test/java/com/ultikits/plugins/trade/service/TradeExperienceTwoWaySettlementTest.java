@@ -6,7 +6,10 @@ import com.ultikits.plugins.trade.config.TradeConfig;
 import com.ultikits.plugins.trade.entity.TradeSession;
 import com.ultikits.plugins.trade.i18n.CatalogueText;
 import com.ultikits.ultitools.interfaces.impl.logger.PluginLogger;
-import com.ultikits.ultitools.ui.Grid;
+import com.ultikits.ultitools.scheduling.TaskContext;
+import com.ultikits.ultitools.ui.Layout;
+import com.ultikits.ultitools.ui.ShowOptions;
+import com.ultikits.ultitools.ui.UiSession;
 
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
@@ -22,7 +25,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyFloat;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
@@ -162,6 +165,12 @@ class TradeExperienceTwoWaySettlementTest {
         Player a = experiencePlayer("A", 21_000);
         Player b = experiencePlayer("B", 21_000);
         var ui = UltiTradeTestHelper.mockGridUi();
+        var scheduler = UltiTradeTestHelper.mockTaskScheduler();
+        doReturn(mock(TaskContext.class)).when(scheduler).entity(a);
+        UltiTradeTestHelper.setField(service, "scheduler", scheduler);
+        var review = mock(UiSession.class);
+        doReturn(new java.util.concurrent.CompletableFuture<>()).when(review).result();
+        doReturn(review).when(ui).show(eq(a), any(Layout.class), any(ShowOptions.class));
         UltiTradeTestHelper.setField(service, "ui", ui);
         UUID firstId = a.getUniqueId();
         UUID secondId = b.getUniqueId();
@@ -175,7 +184,9 @@ class TradeExperienceTwoWaySettlementTest {
 
         service.confirmTrade(a);
 
-        verify(ui).show(eq(a), argThat((Grid grid) -> grid.rows() == 5));
+        verify(ui).show(eq(a), any(Layout.class), any(ShowOptions.class));
+        Map<UUID, ?> reviews = UltiTradeTestHelper.getField(service, "reviewWindows");
+        assertThat(reviews).containsKey(firstId);
         assertThat(session.isConfirmed(firstId)).isFalse();
     }
 

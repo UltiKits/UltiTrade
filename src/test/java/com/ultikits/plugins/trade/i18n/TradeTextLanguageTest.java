@@ -360,7 +360,7 @@ class TradeTextLanguageTest {
         }
 
         @Test
-        @DisplayName("every item name and lore line of the confirmation page is English")
+        @DisplayName("both subtotals of the confirmation page are English")
         void confirmationPage() {
             TradeService service = serviceSpeakingEnglish();
             Player alice = UltiTradeTestHelper.createMockPlayer("Alice", UUID.randomUUID());
@@ -374,7 +374,7 @@ class TradeTextLanguageTest {
             keepItemMeta();
             TradeConfirmPage page = new TradeConfirmPage(service, session, alice);
 
-            assertThat(englishItemText(TradeConfirmPage.SIZE, page::item)).contains(words("en", "confirm_info_title"));
+            assertThat(page.totals(aliceId)).allMatch(line -> line.contains("Tax"));
         }
     }
 

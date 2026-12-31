@@ -7,12 +7,18 @@ import com.ultikits.plugins.trade.entity.PendingStakeReturn;
 import com.ultikits.plugins.trade.entity.SerializedItemStack;
 import com.ultikits.plugins.trade.entity.TradeLogData;
 import com.ultikits.plugins.trade.entity.TradeSession;
-import com.ultikits.plugins.trade.gui.TradeConfirmPage;
+
 import com.ultikits.plugins.trade.gui.TradeGUI;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.interfaces.DataOperator;
 import com.ultikits.ultitools.manager.PluginManager;
+import com.ultikits.ultitools.interfaces.impl.logger.PluginLogger;
+import com.ultikits.ultitools.scheduling.Scheduler;
+import com.ultikits.ultitools.scheduling.TaskContext;
+import com.ultikits.ultitools.ui.CloseReason;
+import com.ultikits.ultitools.ui.UiResult;
+import com.ultikits.ultitools.ui.UiSession;
 import com.ultikits.ultitools.testkit.UltiToolsTest;
 import com.ultikits.ultitools.testkit.time.TestTime;
 import net.kyori.adventure.text.Component;
@@ -50,6 +56,60 @@ import static org.mockito.Mockito.verify;
 
 @UltiToolsTest(UltiTrade.class)
 class TradeManagedUnloadTest {
+    @Test
+    void unloadingOpenReviewsNeedsNoScheduler(ServerMock server) throws Exception {
+        var manager = ((UltiTools) server.getPluginManager().getPlugin("UltiTools")).getPluginManager();
+        var module = loadModule(manager);
+        module.getConfig(TradeConfig.class).setConfirmThreshold(1);
+        var trades = module.getBeanRegistry().getBean(TradeService.class);
+        var clock = new AtomicLong(System.nanoTime());
+        UltiTradeTestHelper.setField(trades, "nanoTime", (LongSupplier) clock::get);
+        var owner = server.addPlayer("StakeOwner");
+        var partner = server.addPlayer("StakePartner");
+        var time = new TestTime(server);
+        trades.startTrade(owner, partner);
+        time.advanceTicks(5);
+        var trade = trades.getSession(owner.getUniqueId());
+        var stack = new ItemStack(Material.PURPLE_SHULKER_BOX, 1);
+        var partnerStack = new ItemStack(Material.DIAMOND, 4);
+        partnerStack.lore(List.of(Component.text("Partner's escrow")));
+        offer(server, owner, stack);
+        offer(server, partner, partnerStack);
+        trade.setExp(owner.getUniqueId(), 1);
+        PendingReturnJoins.awaitStakes(trade);
+        clock.addAndGet(Duration.ofSeconds(3).toNanos());
+        time.advanceTicks(5);
+        var tasks = mock(Scheduler.class);
+        var disabled = mock(TaskContext.class, invocation -> {
+            throw new org.bukkit.plugin.IllegalPluginAccessException("Plugin disabled");
+        });
+        when(tasks.entity(any())).thenReturn(disabled);
+        when(tasks.global()).thenReturn(disabled);
+        UltiTradeTestHelper.setField(trades, "scheduler", tasks);
+        trades.confirmTrade(owner);
+        trades.confirmTrade(partner);
+        time.advanceTicks(5);
+        java.util.Map<java.util.UUID, ?> reviews = UltiTradeTestHelper.getField(trades, "reviewWindows");
+        UiSession<?> view = UltiTradeTestHelper.getField(reviews.get(owner.getUniqueId()), "view");
+        assertThat(view.isOpen()).isTrue();
+        var logger = mock(PluginLogger.class);
+        var logging = mock(UltiToolsPlugin.class, delegatesTo(module));
+        org.mockito.Mockito.doReturn(logger).when(logging).getLogger();
+        UltiTradeTestHelper.setField(trades, "plugin", logging);
+        var records = mock(TradeLogService.class);
+        UltiTradeTestHelper.setField(trades, "logService", records);
+
+        manager.unregister(module);
+
+        assertThat(view.result().toCompletableFuture().join()).isEqualTo(new UiResult.Closed<>(CloseReason.OWNER_UNLOADED));
+        org.mockito.Mockito.verifyNoInteractions(logger, disabled);
+        assertThat(reviews).isEmpty();
+        assertThat(trade.getState()).isEqualTo(TradeSession.TradeState.CANCELLED);
+        verify(records).logCancelledTrade(org.mockito.ArgumentMatchers.eq(trade), any());
+        assertThat(inventoryItems(owner)).containsExactly(stack);
+        assertThat(inventoryItems(partner)).containsExactly(partnerStack);
+    }
+
     @Test
     void paidEscrowGoesToBuyerOnceAcrossExperienceFailureAndUnload(ServerMock server) throws Exception {
         var manager = ((UltiTools) server.getPluginManager().getPlugin("UltiTools")).getPluginManager();
@@ -230,10 +290,11 @@ class TradeManagedUnloadTest {
         trades.confirmTrade(owner);
         trades.confirmTrade(partner);
         time.advanceTicks(5);
-        var ownerReview = owner.getOpenInventory();
-        var partnerReview = partner.getOpenInventory();
-        assertThat(ownerReview.getTopInventory().getSize()).isEqualTo(TradeConfirmPage.SIZE);
-        assertThat(partnerReview.getTopInventory().getSize()).isEqualTo(TradeConfirmPage.SIZE);
+        java.util.Map<java.util.UUID, ?> reviews = UltiTradeTestHelper.getField(trades, "reviewWindows");
+        com.ultikits.ultitools.ui.UiSession<?> ownerReview = UltiTradeTestHelper.getField(reviews.get(owner.getUniqueId()), "view");
+        com.ultikits.ultitools.ui.UiSession<?> partnerReview = UltiTradeTestHelper.getField(reviews.get(partner.getUniqueId()), "view");
+        assertThat(ownerReview.isOpen()).isTrue();
+        assertThat(partnerReview.isOpen()).isTrue();
         assertThat(trade.snapshotStake(owner.getUniqueId())).containsExactly(stack);
         assertThat(trade.snapshotStake(partner.getUniqueId())).containsExactly(partnerStack);
         assertThat(inventoryItems(owner)).isEmpty();
@@ -293,8 +354,8 @@ class TradeManagedUnloadTest {
         assertThat(inventoryItems(owner)).containsExactly(stack);
         assertThat(inventoryItems(partner)).containsExactly(partnerStack);
         assertThat(inventoriesAtAudit).containsExactly(List.of(stack), List.of(partnerStack));
-        assertThat(owner.getOpenInventory()).isNotSameAs(ownerReview);
-        assertThat(partner.getOpenInventory()).isNotSameAs(partnerReview);
+        assertThat(ownerReview.isOpen()).isFalse();
+        assertThat(partnerReview.isOpen()).isFalse();
         assertThat(owner.getOpenInventory().getTopInventory()).isNull();
         assertThat(partner.getOpenInventory().getTopInventory()).isNull();
         assertThat(audit.getAll()).filteredOn(row -> row.getTradeId().equals(trade.getSessionId().toString()))

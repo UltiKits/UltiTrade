@@ -57,6 +57,36 @@ class TradeGUITest {
         gui = new TradeGUI(tradeService, session, player1);
     }
 
+    @Test
+    void summaryAndControlsLeaveNoOpenFooterSlots() {
+        assertThat(gui.item(49).getType()).isEqualTo(Material.PAPER);
+        assertThat(gui.item(53).getType()).isEqualTo(Material.EMERALD);
+        assertThat(gui.item(39).getType()).isEqualTo(Material.CLOCK);
+        assertThat(gui.item(41).getType()).isEqualTo(Material.CLOCK);
+        for (int i = 36; i < 54; i++) assertThat(gui.item(i)).isNotNull();
+        session.setConfirmed(uuid2, true);
+        gui.updateControls();
+        assertThat(gui.item(41).getType()).isEqualTo(Material.WRITTEN_BOOK);
+    }
+
+    @Test
+    void defaultScreenColorsAndTitleWidths() {
+        for (var locale : java.util.List.of("en", "zh")) {
+            var messages = com.ultikits.plugins.trade.i18n.CatalogueText.catalogue(locale);
+            for (String key : java.util.List.of("trade.gui.title")) {
+                String title = messages.get(key);
+                assertThat(title).startsWith("<#243651>").contains("<player>");
+                String fixed = title.replace("<#243651>", "").replace("<player>", "");
+                // Conservative advances for Latin and CJK, plus 16 widest legal username characters.
+                assertThat(fixed.chars().map(c -> c > 127 ? 9 : c == 32 ? 4 : 6).sum() + 16 * 6).isLessThanOrEqualTo(160);
+            }
+            for (String key : java.util.List.of("money_prompt", "exp_prompt", "exp_current")) {
+                assertThat(messages.get("trade.input." + key)).startsWith("<white>");
+            }
+            assertThat(messages.get("trade.confirm.title")).startsWith("<white>");
+        }
+    }
+
     @AfterEach
     void tearDown() throws Exception {
         UltiTradeTestHelper.tearDown();
@@ -158,8 +188,7 @@ class TradeGUITest {
                 assertThat(ChatColor.stripColor(incoming.getDisplayName())).endsWith("10.00");
                 assertThat(gui.item(TradeGUI.YOUR_MONEY_SLOT).getItemMeta().getLore())
                         .extracting(ChatColor::stripColor).contains("Tax: 1.25", "They receive: 3.75");
-                assertThat(review.item(TradeConfirmPage.THEIR_MONEY_SLOT).getItemMeta().getLore())
-                        .extracting(ChatColor::stripColor).contains("Amount: 10.00", "You receive: 7.50");
+                assertThat(review.totals(uuid2).getFirst()).contains("10.00", "2.50", "7.50");
             } finally {
                 Locale.setDefault(Locale.Category.FORMAT, previous);
             }
@@ -231,14 +260,14 @@ class TradeGUITest {
         @Test
         @DisplayName("Slot constants should have expected values")
         void slotConstants() {
-            assertThat(TradeGUI.CONFIRM_SLOT).isEqualTo(49);
+            assertThat(TradeGUI.CONFIRM_SLOT).isEqualTo(53);
             assertThat(TradeGUI.CANCEL_SLOT).isEqualTo(45);
             assertThat(TradeGUI.YOUR_MONEY_SLOT).isEqualTo(36);
             assertThat(TradeGUI.THEIR_MONEY_SLOT).isEqualTo(44);
-            assertThat(TradeGUI.YOUR_EXP_SLOT).isEqualTo(38);
-            assertThat(TradeGUI.THEIR_EXP_SLOT).isEqualTo(42);
-            assertThat(TradeGUI.YOUR_STATUS_SLOT).isEqualTo(37);
-            assertThat(TradeGUI.THEIR_STATUS_SLOT).isEqualTo(43);
+            assertThat(TradeGUI.YOUR_EXP_SLOT).isEqualTo(37);
+            assertThat(TradeGUI.THEIR_EXP_SLOT).isEqualTo(43);
+            assertThat(TradeGUI.YOUR_STATUS_SLOT).isEqualTo(39);
+            assertThat(TradeGUI.THEIR_STATUS_SLOT).isEqualTo(41);
         }
     }
 

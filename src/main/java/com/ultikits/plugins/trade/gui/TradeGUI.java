@@ -41,14 +41,15 @@ public final class TradeGUI {
     public static final int[] YOUR_SLOTS = {0, 1, 2, 3, 9, 10, 11, 12, 18, 19, 20, 21, 27, 28, 29, 30};
     public static final int[] THEIR_SLOTS = {5, 6, 7, 8, 14, 15, 16, 17, 23, 24, 25, 26, 32, 33, 34, 35};
     public static final int[] SEPARATOR_SLOTS = {4, 13, 22, 31, 40};
-    public static final int CONFIRM_SLOT = 49;
+    public static final int SUMMARY_SLOT = 49;
+    public static final int CONFIRM_SLOT = 53;
     public static final int CANCEL_SLOT = 45;
     public static final int YOUR_MONEY_SLOT = 36;
     public static final int THEIR_MONEY_SLOT = 44;
-    public static final int YOUR_EXP_SLOT = 38;
-    public static final int THEIR_EXP_SLOT = 42;
-    public static final int YOUR_STATUS_SLOT = 37;
-    public static final int THEIR_STATUS_SLOT = 43;
+    public static final int YOUR_EXP_SLOT = 37;
+    public static final int THEIR_EXP_SLOT = 43;
+    public static final int YOUR_STATUS_SLOT = 39;
+    public static final int THEIR_STATUS_SLOT = 41;
     
     public TradeGUI(TradeService tradeService, TradeSession session, Player viewer) {
         this.tradeService = tradeService;
@@ -65,6 +66,7 @@ public final class TradeGUI {
         }
 
         ItemStack bottomFiller = createItem(Material.GRAY_STAINED_GLASS_PANE, " ");
+        slots[38] = slots[42] = bottomFiller;
         for (int i = 45; i < 54; i++) {
             slots[i] = bottomFiller;
         }
@@ -76,6 +78,26 @@ public final class TradeGUI {
         updateStatusDisplay();
         updateConfirmButton();
         updateCancelButton();
+        List<String> summary = new ArrayList<>();
+        UUID me = viewer.getUniqueId();
+        summarize(summary, me, YOUR_STATUS_SLOT);
+        summarize(summary, session.getOtherPlayer(me), THEIR_STATUS_SLOT);
+        slots[SUMMARY_SLOT] = createItem(Material.PAPER, legacy("confirm_info_title"), summary.toArray(String[]::new));
+    }
+
+    private void summarize(List<String> lines, UUID owner, int status) {
+        lines.add(white(session.getPlayerName(owner)) + " · " + slots[status].getItemMeta().getDisplayName());
+        lines.add(legacy("confirm_items_line", arg("count", session.getPlayerItems(owner).size())));
+        if (tradeService.hasEconomy()) {
+            double amount = session.getPlayerMoney(owner);
+            lines.add(legacy("confirm_money_line", arg("amount", formatMoney(amount))));
+            lines.add(legacy("confirm_tax_line", arg("amount", formatMoney(amount * tradeService.getConfig().getTradeTax()))));
+        }
+        if (tradeService.getConfig().isEnableExpTrade()) {
+            int exp = session.getPlayerExp(owner);
+            lines.add(legacy("confirm_exp_line", arg("amount", exp)));
+            lines.add(legacy("confirm_tax_line", arg("amount", TradeService.experienceTax(exp, tradeService.getConfig().getExpTaxRate()))));
+        }
     }
 
     private void updateMoneyDisplay() {
@@ -174,7 +196,7 @@ public final class TradeGUI {
         boolean theirConfirmed = session.isConfirmed(session.getOtherPlayer(viewerUuid));
         
         ItemStack yourStatus = createItem(
-            yourConfirmed ? Material.LIME_WOOL : Material.RED_WOOL,
+            yourConfirmed ? Material.WRITTEN_BOOK : Material.CLOCK,
             yourConfirmed
                 ? legacy("gui_status_self_confirmed")
                 : legacy("gui_status_self_pending")
@@ -182,7 +204,7 @@ public final class TradeGUI {
         slots[YOUR_STATUS_SLOT] = yourStatus;
         
         ItemStack theirStatus = createItem(
-            theirConfirmed ? Material.LIME_WOOL : Material.RED_WOOL,
+            theirConfirmed ? Material.WRITTEN_BOOK : Material.CLOCK,
             theirConfirmed
                 ? legacy("gui_status_other_confirmed")
                 : legacy("gui_status_other_pending")
@@ -197,7 +219,7 @@ public final class TradeGUI {
         boolean confirmed = session.isConfirmed(viewer.getUniqueId());
         
         ItemStack confirmBtn = createItem(
-            confirmed ? Material.LIME_CONCRETE : Material.GREEN_CONCRETE,
+            confirmed ? Material.ARROW : Material.EMERALD,
             confirmed ? legacy("gui_unconfirm") : legacy("gui_confirm"),
             confirmed ? legacy("gui_confirm_locked") : legacy("gui_confirm_hint")
         );

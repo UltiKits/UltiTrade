@@ -1,253 +1,191 @@
 package com.ultikits.plugins.trade.gui;
 
-import static com.ultikits.plugins.trade.gui.TradeGUI.formatMoney;
-import static com.ultikits.plugins.trade.text.TradeText.arg;
-
 import com.ultikits.plugins.trade.entity.TradeSession;
 import com.ultikits.plugins.trade.service.TradeService;
-
 import com.ultikits.ultitools.text.Arg;
-
+import com.ultikits.ultitools.text.Text;
+import com.ultikits.ultitools.ui.Choice;
+import com.ultikits.ultitools.ui.Layout;
+import com.ultikits.ultitools.ui.UiIcon;
+import com.ultikits.ultitools.ui.layout.*;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Material;
-import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.Player;
-import org.bukkit.inventory.ItemFlag;
 import org.bukkit.inventory.ItemStack;
-import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.inventory.meta.BundleMeta;
+import org.bukkit.inventory.meta.BlockStateMeta;
+import org.bukkit.inventory.meta.Damageable;
+import org.bukkit.inventory.meta.EnchantmentStorageMeta;
+import org.bukkit.inventory.meta.PotionMeta;
 
 import java.util.*;
 
-/**
- * Trade confirmation page for large trades.
- * Shows summary of the trade and requires explicit confirmation.
- *
- * @author wisdomme
- * @version 1.0.0
- */
-public final class TradeConfirmPage {
-    
-    private final TradeService tradeService;
-    private final TradeSession session;
-    private final Player viewer;
-    private final ItemStack[] slots = new ItemStack[SIZE];
+import static com.ultikits.plugins.trade.gui.TradeGUI.formatMoney;
+import static com.ultikits.plugins.trade.text.TradeText.arg;
 
-    public static final int ROWS = 5;
-    public static final int SIZE = ROWS * 9;
-    
-    // Button positions
-    public static final int CONFIRM_SLOT = 38;
-    public static final int CANCEL_SLOT = 42;
-    public static final int INFO_SLOT = 13;
-    
-    // Display positions
-    public static final int YOUR_ITEMS_START = 10;
-    public static final int THEIR_ITEMS_START = 14;
-    /**
-     * Where the "N more items" indicator goes for the viewer's side: the slot left of their three
-     * previews (the slot to their right is {@link #INFO_SLOT}). It used to overwrite the third
-     * preview, so a 4-item offer showed only two items (UltiKits/UltiTrade#22).
-     */
-    public static final int YOUR_MORE_ITEMS_SLOT = YOUR_ITEMS_START - 1;
-    /** Where the "N more items" indicator goes for the other side: the slot right of its three previews. */
-    public static final int THEIR_MORE_ITEMS_SLOT = THEIR_ITEMS_START + 3;
-    public static final int YOUR_MONEY_SLOT = 28;
-    public static final int YOUR_EXP_SLOT = 29;
-    public static final int THEIR_MONEY_SLOT = 32;
-    public static final int THEIR_EXP_SLOT = 33;
-    
-    public TradeConfirmPage(TradeService tradeService, TradeSession session, Player viewer) {
-        this.tradeService = tradeService;
-        this.session = session;
-        this.viewer = viewer;
-        initializeGUI();
+/** Render the same read-only offer in both dialogs without embedding item NBT. */
+public record TradeConfirmPage(TradeService trades, TradeSession trade, Player viewer) {
+    public enum Action { BACK, CONFIRM }
+    private static final int WHITE = 0xfff9ee, GOLD = 0xffdb87, MINT = 0x8ce6c1, INK = 0x151929;
+    private static final PlainTextComponentSerializer PLAIN = PlainTextComponentSerializer.plainText();
+
+    private String text(String key, Arg... args) {
+        var messages = trades.getText();
+        return messages.plain(viewer, messages.text(key, args)).replaceAll("\\R", " ").strip();
     }
 
-    private void initializeGUI() {
-        UUID viewerUuid = viewer.getUniqueId();
-        
-        // Fill background
-        ItemStack background = createItem(Material.GRAY_STAINED_GLASS_PANE, " ");
-        for (int i = 0; i < SIZE; i++) {
-            slots[i] = background;
-        }
-        
-        // Info item
-        double yourMoney = session.getPlayerMoney(viewerUuid);
-        double theirMoney = session.getOtherPlayerMoney(viewerUuid);
-        int yourExp = session.getPlayerExp(viewerUuid);
-        int theirExp = session.getOtherPlayerExp(viewerUuid);
-        double taxRate = tradeService.getConfig().getTradeTax();
-        double youReceive = TradeService.netMoney(theirMoney, taxRate);
-        double theyReceive = TradeService.netMoney(yourMoney, taxRate);
-        double expTaxRate = tradeService.getConfig().getExpTaxRate();
-        
-        double threshold = tradeService.getConfig().getConfirmThreshold();
-        
-        List<String> infoLore = new ArrayList<>();
-        infoLore.add("");
-        infoLore.add(legacy("confirm_needed"));
-        infoLore.add(legacy("confirm_threshold", arg("amount", String.valueOf((int) threshold))));
-        infoLore.add("");
-        infoLore.add(legacy("confirm_you_give"));
-        infoLore.add(legacy("confirm_money_line", arg("amount", formatMoney(yourMoney))));
-        if (taxRate > 0 && yourMoney > 0) {
-            infoLore.add(legacy("confirm_tax_line", arg("amount", formatMoney(yourMoney * taxRate))));
-        }
-        infoLore.add(legacy("confirm_exp_line", arg("amount", String.valueOf(yourExp))));
-        if (expTaxRate > 0 && yourExp > 0) {
-            infoLore.add(legacy("confirm_tax_line", arg("amount", String.valueOf(TradeService.experienceTax(yourExp, expTaxRate)))));
-        }
-        infoLore.add(legacy("confirm_items_line", arg("count", String.valueOf(session.getPlayerItems(viewerUuid).size()))));
-        infoLore.add("");
-        infoLore.add(legacy("confirm_you_receive"));
-        infoLore.add(legacy("confirm_money_line", arg("amount", formatMoney(youReceive))));
-        infoLore.add(legacy("confirm_exp_line", arg("amount", String.valueOf(theirExp - TradeService.experienceTax(theirExp, expTaxRate)))));
-        infoLore.add(legacy("confirm_items_line", arg("count", String.valueOf(session.getOtherPlayerItems(viewerUuid).size()))));
-        infoLore.add("");
-        infoLore.add(legacy("confirm_check_carefully"));
-        
-        ItemStack infoItem = createItem(Material.PAPER, legacy("confirm_info_title"), infoLore);
-        slots[INFO_SLOT] = infoItem;
-        
-        // Display your items (3 slots)
-        displayItems(session.getPlayerItems(viewerUuid), YOUR_ITEMS_START, YOUR_MORE_ITEMS_SLOT, legacy("gui_your_items"), true);
-        
-        // Display their items (3 slots)
-        displayItems(session.getOtherPlayerItems(viewerUuid), THEIR_ITEMS_START, THEIR_MORE_ITEMS_SLOT,
-                legacy("gui_their_items"), false);
-        
-        // Money display
-        ItemStack yourMoneyItem = createItem(Material.GOLD_INGOT, 
-            legacy("confirm_your_money"),
-            Arrays.asList(
-                legacy("confirm_amount", arg("amount", formatMoney(yourMoney))),
-                taxRate > 0 ? legacy("confirm_other_receives_after_tax", arg("amount", formatMoney(theyReceive))) : ""
-            ));
-        slots[YOUR_MONEY_SLOT] = yourMoneyItem;
-        
-        ItemStack theirMoneyItem = createItem(Material.GOLD_INGOT,
-            legacy("confirm_their_money"),
-            Arrays.asList(
-                legacy("confirm_amount", arg("amount", formatMoney(theirMoney))),
-                taxRate > 0 ? legacy("confirm_you_receive_amount", arg("amount", formatMoney(youReceive))) : ""
-            ));
-        slots[THEIR_MONEY_SLOT] = theirMoneyItem;
-        
-        // Exp display
-        ItemStack yourExpItem = createItem(Material.EXPERIENCE_BOTTLE,
-            legacy("confirm_your_exp"),
-            Arrays.asList(
-                legacy("confirm_exp_amount", arg("amount", String.valueOf(yourExp))),
-                expTaxRate > 0 ? legacy("confirm_other_receives_after_tax", arg("amount", String.valueOf(yourExp - TradeService.experienceTax(yourExp, expTaxRate)))) : ""
-            ));
-        slots[YOUR_EXP_SLOT] = yourExpItem;
-        
-        ItemStack theirExpItem = createItem(Material.EXPERIENCE_BOTTLE,
-            legacy("confirm_their_exp"),
-            Arrays.asList(
-                legacy("confirm_exp_amount", arg("amount", String.valueOf(theirExp))),
-                expTaxRate > 0 ? legacy("confirm_you_receive_amount", arg("amount", String.valueOf(theirExp - TradeService.experienceTax(theirExp, expTaxRate)))) : ""
-            ));
-        slots[THEIR_EXP_SLOT] = theirExpItem;
-        
-        // Confirm button
-        ItemStack confirmBtn = createItem(Material.LIME_CONCRETE,
-            legacy("confirm_button"),
-            Arrays.asList(
-                legacy("confirm_button_lore"),
-                "",
-                legacy("confirm_button_warning")
-            ));
-        slots[CONFIRM_SLOT] = confirmBtn;
-        
-        // Cancel button
-        ItemStack cancelBtn = createItem(Material.RED_CONCRETE,
-            legacy("confirm_back_button"),
-            Arrays.asList(
-                legacy("confirm_back_lore"),
-                "",
-                legacy("confirm_back_note")
-            ));
-        slots[CANCEL_SLOT] = cancelBtn;
+    private static Text white(String line) {
+        return Text.literal(Component.text(line, NamedTextColor.WHITE));
     }
-    
-    /**
-     * Shows up to three of a side's items from {@code startSlot}, and, when the side offers more,
-     * the "N more items" indicator in {@code moreSlot} -- a slot of its own, so all three previews
-     * stay visible (UltiKits/UltiTrade#22).
-     */
-    private void displayItems(Map<Integer, ItemStack> items, int startSlot, int moreSlot, String emptyName,
-                              boolean markItems) {
-        int displaySlots = 3;
-        List<ItemStack> itemList = new ArrayList<>(items.values());
-        
-        for (int i = 0; i < displaySlots; i++) {
-            if (i < itemList.size()) {
-                ItemStack item = itemList.get(i).clone();
-                // Add info to lore
-                ItemMeta meta = item.getItemMeta();
-                if (markItems && meta != null) {
-                    List<String> lore = meta.hasLore() ? new ArrayList<>(meta.getLore()) : new ArrayList<>();
-                    lore.add("");
-                    lore.add(legacy("confirm_item_marker"));
-                    // The marker lives on this copy's lore only once it is set back on the meta
-                    // (UltiKits/UltiTrade#43).
-                    meta.setLore(lore);
-                    item.setItemMeta(meta);
-                }
-                slots[startSlot + i] = item;
-            } else {
-                ItemStack empty = createItem(Material.LIGHT_GRAY_STAINED_GLASS_PANE, emptyName);
-                slots[startSlot + i] = empty;
+
+    private static final Set<String> SPRITES = sprites();
+
+    private static Set<String> sprites() {
+        try (var stream = TradeConfirmPage.class.getResourceAsStream("/trade-icons.txt")) {
+            String names = new String(stream.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+            return Set.copyOf(Arrays.asList(names.substring(names.indexOf('\n') + 1).strip().split("\\s+")));
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+    }
+
+    private static Component safe(Component value) {
+        return Component.text(PLAIN.serialize(value).replaceAll("\\R", " "));
+    }
+
+    private static Component name(ItemStack item) {
+        var meta = item.getItemMeta();
+        var line = Component.text("×" + item.getAmount() + " ").append(Component.translatable(item.getType().translationKey()));
+        if (meta.hasItemName()) line = line.appendSpace().append(safe(meta.itemName()));
+        if (meta.hasDisplayName()) line = line.appendSpace().append(safe(meta.displayName()));
+        return line;
+    }
+
+    public Component hint(ItemStack item) {
+        var meta = item.getItemMeta();
+        var hint = Component.text().append(name(item));
+        if (meta instanceof Damageable damage) {
+            int max = damage.hasMaxDamage() ? damage.getMaxDamage() : item.getType().getMaxDurability();
+            if (max > 0) hint.appendNewline().append(Component.text(text("item_durability",
+                    arg("current", max - damage.getDamage()), arg("max", max))));
+        }
+        if (meta.isUnbreakable()) hint.appendNewline().append(Component.text(text("item_unbreakable")));
+        var enchants = new LinkedHashSet<Component>();
+        meta.getEnchants().forEach((e, level) -> enchants.add(e.displayName(level)));
+        if (meta instanceof EnchantmentStorageMeta book) {
+            book.getStoredEnchants().forEach((e, level) -> enchants.add(e.displayName(level)));
+        }
+        enchants.forEach(line -> hint.appendNewline().append(line));
+        if (meta instanceof PotionMeta potion) {
+            var effects = new ArrayList<>(potion.getCustomEffects());
+            if (potion.getBasePotionType() != null) effects.addAll(potion.getBasePotionType().getPotionEffects());
+            for (var effect : effects) {
+                int seconds = effect.getDuration() / 20;
+                String duration = effect.isInfinite() ? "∞" : String.format(Locale.ROOT, "%d:%02d", seconds / 60, seconds % 60);
+                hint.appendNewline().append(Component.translatable(effect.getType().translationKey()))
+                        .append(Component.text(" " + (effect.getAmplifier() + 1) + " · " + duration));
             }
         }
-        
-        // If more than 3 items, show count
-        if (itemList.size() > displaySlots) {
-            ItemStack moreItem = createItem(Material.CHEST,
-                legacy("confirm_more_items", arg("count", String.valueOf(itemList.size() - displaySlots))),
-                Arrays.asList(legacy("confirm_more_items_lore")));
-            slots[moreSlot] = moreItem;
-        }
-    }
-    
-    private ItemStack createItem(Material material, String name, List<String> lore) {
-        ItemStack item = new ItemStack(material);
-        ItemMeta meta = item.getItemMeta();
-        if (meta != null) {
-            meta.setDisplayName(name);
-            if (lore != null && !lore.isEmpty()) {
-                // Filter out empty strings
-                List<String> filteredLore = new ArrayList<>();
-                for (String line : lore) {
-                    if (line != null && !line.isEmpty()) {
-                        filteredLore.add(line);
-                    }
-                }
-                meta.setLore(filteredLore);
+        if (meta.hasLore()) meta.lore().forEach(line -> hint.appendNewline().append(safe(line)));
+        // Group matching type, count and name within a container only. Never merge the offered stacks themselves.
+        var contents = new LinkedHashMap<Component, Integer>();
+        if (meta instanceof BundleMeta bundle) {
+            for (var inner : bundle.getItems()) contents.merge(name(inner), 1, Integer::sum);
+        } else if (meta instanceof BlockStateMeta block && block.hasBlockState()
+                && block.getBlockState() instanceof org.bukkit.block.ShulkerBox box) {
+            for (var inner : box.getSnapshotInventory().getContents()) {
+                if (inner != null && !inner.getType().isAir()) contents.merge(name(inner), 1, Integer::sum);
             }
-            meta.addItemFlags(ItemFlag.HIDE_ATTRIBUTES);
-            item.setItemMeta(meta);
         }
-        return item;
-    }
-    
-    /**
-     * Create an item with name only.
-     */
-    private ItemStack createItem(Material material, String name) {
-        return createItem(material, name, null);
-    }
-    
-    public ItemStack item(int slot) {
-        return slots[slot];
+        contents.forEach((line, stacks) -> hint.appendNewline().append(Component.text(stacks > 1 ? stacks + " × " : "  ")).append(line));
+        return hint.build();
     }
 
-    ItemStack[] contents() {
-        return slots.clone();
+    public List<String> totals(UUID owner) {
+        double money = trade.getPlayerMoney(owner);
+        int xp = trade.getPlayerExp(owner);
+        double rate = trades.getConfig().getTradeTax();
+        int tax = TradeService.experienceTax(xp, trades.getConfig().getExpTaxRate());
+        return List.of(text("review_money", arg("amount", formatMoney(money)), arg("rate", formatMoney(money * rate)),
+                        arg("current", formatMoney(TradeService.netMoney(money, rate)))),
+                text("review_exp", arg("amount", xp), arg("rate", tax), arg("current", xp - tax)));
     }
 
-    private String legacy(String key, Arg... args) {
-        return tradeService.getText().legacy(viewer, key, args);
+    public Layout<Action> page() {
+        UUID me = viewer.getUniqueId(), other = trade.getOtherPlayer(me);
+        String title = text("confirm_title", arg("player", trade.getPlayerName(other)));
+        var plain = Choice.<Action>builder(white(title)).columns(2);
+        var panel = Canvas.<Action>builder(288, 158);
+        panel.at(0, 0, Shape.rectangle().width(288).height(25).fill(0x283454).build());
+        label(panel, 4, title, WHITE);
+        String threshold = text("confirm_threshold", arg("amount",
+                java.math.BigDecimal.valueOf(trades.getConfig().getConfirmThreshold()).stripTrailingZeros().toPlainString()));
+        line(panel, plain, 15, threshold, GOLD);
+        side(panel, plain, 27, me, GOLD, "confirm_you_give");
+        side(panel, plain, 81, other, MINT, "confirm_you_receive");
+        line(panel, plain, 134, text("confirm_check_carefully"), WHITE);
+        button(panel, plain, 0, 138, Action.BACK, text("confirm_back_button"));
+        button(panel, plain, 150, 138, Action.CONFIRM, text("confirm_button"));
+        return Layout.<Action>builder(white(title)).theme(Theme.DARK).noTitle().root(panel.build())
+                .style(LayoutPart.PLATE, (s, state) -> s.fill(INK).border(0x57647d))
+                .style(LayoutPart.LEAVE, (s, state) -> s.fill(0x252c41).textColor(0xc0c9df).radius(0).bold(false))
+                .fallback(plain.build()).build();
+    }
+
+    private void side(Canvas.Builder<Action> panel, Choice.Builder<Action> plain, int y, UUID owner,
+                      int color, String heading) {
+        var items = new TreeMap<>(trade.getPlayerItems(owner)).values();
+        panel.at(0, y, Shape.rectangle().width(288).height(52).fill(0x252c41).build());
+        line(panel, plain, y + 2, text(heading) + " " + trade.getPlayerName(owner) + " · "
+                + text("confirm_items_line", arg("count", items.size())), color);
+        if (items.isEmpty()) line(panel, plain, y + 14, text("review_empty"), WHITE);
+        int width = 17;
+        int x = 8;
+        for (var item : items) {
+            var hint = hint(item);
+            var name = name(item).color(NamedTextColor.WHITE);
+            plain.addBody(Text.literal(name.hoverEvent(hint)));
+            var cell = Canvas.<Action>builder(width, 16);
+            var material = item.getType();
+            if (!SPRITES.contains(material.name().toLowerCase(Locale.ROOT))) material = Material.PAPER;
+            cell.at(0, 0, Node.icon(UiIcon.item(material), 16));
+            if (item.getAmount() > 1) {
+                String count = String.valueOf(item.getAmount());
+                int left = Math.max(0, 16 - count.length() * 5);
+                cell.at(left, 8, Shape.rectangle().width(16 - left).height(8).fill(INK).build());
+                cell.at(left, 8, Node.<Action>text(Text.plain(count)).size(FontSize.SMALL).color(WHITE));
+            }
+            panel.at(x, y + 13, Node.hover(Text.literal(name), Text.literal(hint), cell.build()));
+            x += width;
+        }
+        var totals = totals(owner);
+        line(panel, plain, y + 31, totals.getFirst(), color);
+        line(panel, plain, y + 41, totals.getLast(), color);
+    }
+
+    private static void line(Canvas.Builder<Action> panel, Choice.Builder<Action> plain, int y, String line, int color) {
+        plain.addBody(white(line));
+        label(panel, y, line, color);
+    }
+
+    private static void label(Canvas.Builder<Action> panel, int y, String line, int color) {
+        var label = Node.<Action>text(Text.plain(line)).size(FontSize.BODY).color(color);
+        if (line.codePoints().map(cp -> cp < 128 ? 6 : 10).sum() <= 278) {
+            panel.at(5, y, label);
+        } else {
+            var clipped = Node.box(Style.builder().width(278).height(10).build(), label.overflow(Node.Overflow.ELLIPSIS));
+            panel.at(5, y, Node.hover(white(line), white(line), clipped));
+        }
+    }
+
+    private static void button(Canvas.Builder<Action> panel, Choice.Builder<Action> plain, int x,
+                               int width, Action action, String name) {
+        boolean confirm = action == Action.CONFIRM;
+        plain.option(action, white(name));
+        var box = Style.builder().width(width).height(14).padding(3).fill(confirm ? GOLD : 0x38435c).build();
+        panel.at(x, 144, Node.target(white(name), action, Node.box(box,
+                Node.<Action>text(Text.plain(name)).size(FontSize.BODY).color(confirm ? INK : WHITE).overflow(Node.Overflow.ELLIPSIS))).key(action.name()));
     }
 }
