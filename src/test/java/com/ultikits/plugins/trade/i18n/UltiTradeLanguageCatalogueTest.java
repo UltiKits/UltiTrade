@@ -41,6 +41,12 @@ class UltiTradeLanguageCatalogueTest {
             "trade.log.pending_return_returned", "trade.command.help.pending");
 
     @Test
+    void outgoingNetNamesTheRecipientInBothLanguages() {
+        assertThat(CatalogueText.catalogue("en").get("trade.confirm.you_give")).contains("You give", "net to partner");
+        assertThat(CatalogueText.catalogue("zh").get("trade.confirm.you_give")).contains("你将给出", "对方税后实收");
+    }
+
+    @Test
     void deathNamesThePlayerInBothLanguages() {
         assertThat(CatalogueText.entries("en")).containsEntry("cancel_reason_player_died", "{PLAYER} died");
         assertThat(CatalogueText.entries("zh")).containsEntry("cancel_reason_player_died", "{PLAYER} 死亡了");
@@ -102,7 +108,7 @@ class UltiTradeLanguageCatalogueTest {
 
     /** Reworded after the migration (UltiKits/UltiTrade#156, #158, #159, #160). The table keeps the old text. */
     private static final Set<String> REWORDED = Set.of("trade.input.money_prompt", "trade.input.exp_prompt",
-            "trade.gui.title", "trade.confirm.title", "trade.confirm.back_button",
+            "trade.gui.title", "trade.confirm.title", "trade.confirm.back_button", "trade.confirm.you_give",
             "trade.input.exp_current", "trade.confirm.threshold", "trade.config.comment.confirm_threshold",
             "trade.config.comment.enable_trade_log", "trade.log.pending_return_saved",
             "trade.log.pending_return_delivered", "trade.message.pending_return_partial",
