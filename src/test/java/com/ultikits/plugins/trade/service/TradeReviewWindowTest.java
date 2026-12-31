@@ -6,6 +6,14 @@ import com.ultikits.plugins.trade.config.TradeConfig;
 import com.ultikits.plugins.trade.entity.TradeSession;
 import com.ultikits.plugins.trade.entity.PendingStakeReturn;
 import com.ultikits.ultitools.interfaces.DataOperator;
+import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.ultitools.interfaces.impl.logger.PluginLogger;
+import com.ultikits.ultitools.scheduling.Scheduler;
+import com.ultikits.ultitools.scheduling.TaskContext;
+import com.ultikits.ultitools.ui.CloseReason;
+import com.ultikits.ultitools.ui.UiResult;
+import com.ultikits.ultitools.ui.UiService;
+import com.ultikits.ultitools.ui.UiSession;
 import com.ultikits.plugins.trade.gui.TradeConfirmPage;
 import com.ultikits.plugins.trade.gui.TradeGUI;
 import com.ultikits.plugins.trade.testsupport.SettingsOf;
@@ -509,6 +517,68 @@ class TradeReviewWindowTest {
             assertThat(replies).anySatisfy(reply -> assertThat(reply).contains(reason));
         } finally {
             HandlerList.unregisterAll(guard);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    void rejectedReviewSubmission(boolean offline, ServerMock server) throws Exception {
+        var f = startTrade(server);
+        var owner = f.first();
+        Scheduler scheduler = UltiTradeTestHelper.getField(trades, "scheduler");
+        UltiToolsPlugin plugin = UltiTradeTestHelper.getField(trades, "plugin");
+        TradeLogService log = UltiTradeTestHelper.getField(trades, "logService");
+        UiService ui = UltiTradeTestHelper.getField(trades, "ui");
+        var logger = mock(PluginLogger.class);
+        var module = mock(UltiToolsPlugin.class);
+        when(module.getLogger()).thenReturn(logger);
+        var records = mock(TradeLogService.class);
+        var tasks = mock(Scheduler.class, org.mockito.AdditionalAnswers.delegatesTo(scheduler));
+        var entity = mock(TaskContext.class);
+        org.mockito.Mockito.doReturn(entity).when(tasks).entity(owner);
+        org.mockito.Mockito.doThrow(new java.util.concurrent.RejectedExecutionException("Entity removed"))
+                .when(entity).execute(any(Runnable.class));
+        var frontend = mock(UiService.class, org.mockito.AdditionalAnswers.delegatesTo(ui));
+        var result = new java.util.concurrent.CompletableFuture<UiResult<?>>();
+        var view = mock(UiSession.class);
+        when(view.result()).thenReturn(result);
+        org.mockito.Mockito.doReturn(view).when(frontend).show(org.mockito.ArgumentMatchers.eq(owner),
+                any(com.ultikits.ultitools.ui.Layout.class), any(com.ultikits.ultitools.ui.ShowOptions.class));
+        Map<UUID, ?> reviews = UltiTradeTestHelper.getField(trades, "reviewWindows");
+        try {
+            UltiTradeTestHelper.setField(trades, "scheduler", tasks);
+            UltiTradeTestHelper.setField(trades, "plugin", module);
+            UltiTradeTestHelper.setField(trades, "logService", records);
+            UltiTradeTestHelper.setField(trades, "ui", frontend);
+            trades.confirmTrade(owner);
+            f.time().advanceTicks(5);
+            assertThat(reviews).containsKey(owner.getUniqueId());
+            if (offline) {
+                server.getPluginManager().callEvent(new PlayerQuitEvent(owner, Component.empty(),
+                        PlayerQuitEvent.QuitReason.DISCONNECTED));
+                server.getPlayerList().disconnectPlayer(owner);
+                assertThat(owner.isOnline()).isFalse();
+            }
+            result.complete(new UiResult.Closed<>(offline ? CloseReason.DISCONNECTED : CloseReason.PLAYER));
+            f.time().advanceTicks(5);
+            verify(entity).execute(any(Runnable.class));
+            if (offline) {
+                org.mockito.Mockito.verifyNoInteractions(logger);
+                assertReason(f.second(), "player offline");
+            } else {
+                verify(logger).error(any(Throwable.class), org.mockito.ArgumentMatchers.eq("Could not process trade review"));
+            }
+            assertThat(reviews).isEmpty();
+            assertThat(f.trade().getState()).isEqualTo(TradeSession.TradeState.CANCELLED);
+            verify(records).logCancelledTrade(org.mockito.ArgumentMatchers.eq(f.trade()), any());
+            assertThat(inventory(owner)).containsExactly(DIAMONDS);
+            assertThat(inventory(f.second())).containsExactly(EMERALDS);
+        } finally {
+            UltiTradeTestHelper.setField(trades, "scheduler", scheduler);
+            UltiTradeTestHelper.setField(trades, "plugin", plugin);
+            UltiTradeTestHelper.setField(trades, "logService", log);
+            UltiTradeTestHelper.setField(trades, "ui", ui);
         }
     }
 
