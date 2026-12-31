@@ -4,9 +4,8 @@ import com.ultikits.plugins.trade.entity.TradeSession;
 import com.ultikits.plugins.trade.service.TradeService;
 import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.Text;
-import com.ultikits.ultitools.ui.Choice;
-import com.ultikits.ultitools.ui.Layout;
-import com.ultikits.ultitools.ui.UiIcon;
+import com.ultikits.ultitools.item.ItemSpec;
+import com.ultikits.ultitools.ui.*;
 import com.ultikits.ultitools.ui.layout.*;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
@@ -113,6 +112,48 @@ public record TradeConfirmPage(TradeService trades, TradeSession trade, Player v
                 text("review_exp", arg("amount", xp), arg("rate", tax), arg("current", xp - tax)));
     }
 
+    /** Clients without dialogs get copies only. Neither side is bound to the live escrow. */
+    public GridSession showGrid(UiService ui, GridAction back, GridAction confirm) {
+        UUID me = viewer.getUniqueId(), other = trade.getOtherPlayer(me);
+        var title = text("confirm_title", arg("player", trade.getPlayerName(other)));
+        var grid = Grid.builder(Text.literal(Component.text(title,
+                net.kyori.adventure.text.format.TextColor.color(0x243651))), 6);
+        var snapshot = new ItemStack[TradeGUI.SIZE];
+        Arrays.setAll(snapshot, i -> new ItemStack(Material.GRAY_STAINED_GLASS_PANE));
+        var lore = new ArrayList<Text>();
+        for (var owner : List.of(me, other)) {
+            var slots = owner.equals(me) ? TradeGUI.YOUR_SLOTS : TradeGUI.THEIR_SLOTS;
+            var items = trade.getPlayerItems(owner);
+            for (int i = 0; i < slots.length; i++) {
+                var item = items.get(i);
+                snapshot[slots[i]] = item == null ? ItemStack.empty() : item.clone();
+            }
+            lore.add(white(text(owner.equals(me) ? "confirm_you_give" : "confirm_you_receive")
+                    + " " + trade.getPlayerName(owner)));
+            totals(owner).forEach(line -> lore.add(white(line)));
+        }
+        var display = ui.container(ContainerSpec.template(snapshot.length)
+                .baseline(Arrays.asList(snapshot)).endWhenUnviewed(true).build());
+        try {
+            for (int slot = 0; slot < snapshot.length; slot++) {
+                var pos = GridSlot.ofIndex(slot);
+                switch (slot) {
+                    case 45 -> grid.set(pos, GridItem.of(ItemSpec.builder(Material.ARROW)
+                            .name(white(text("confirm_back_button"))).build(), back));
+                    case 49 -> grid.set(pos, GridItem.of(ItemSpec.builder(Material.PAPER)
+                            .name(white(text("confirm_check_carefully"))).lore(lore).build()));
+                    case 53 -> grid.set(pos, GridItem.of(ItemSpec.builder(Material.LIME_CONCRETE)
+                            .name(white(text("confirm_button"))).build(), confirm));
+                    default -> grid.bind(pos, display, slot, BindingMode.VIEW);
+                }
+            }
+            return ui.show(viewer, grid.build());
+        } catch (RuntimeException failure) {
+            display.end();
+            throw failure;
+        }
+    }
+
     public Layout<Action> page() {
         UUID me = viewer.getUniqueId(), other = trade.getOtherPlayer(me);
         String title = text("confirm_title", arg("player", trade.getPlayerName(other)));
@@ -141,7 +182,7 @@ public record TradeConfirmPage(TradeService trades, TradeSession trade, Player v
         line(panel, plain, y + 2, text(heading) + " " + trade.getPlayerName(owner) + " · "
                 + text("confirm_items_line", arg("count", items.size())), color);
         if (items.isEmpty()) line(panel, plain, y + 14, text("review_empty"), WHITE);
-        int width = items.size() <= 3 ? 272 / Math.max(1, items.size()) : 17;
+        int width = 17;
         int x = 8;
         for (var item : items) {
             var hint = hint(item);
@@ -151,13 +192,7 @@ public record TradeConfirmPage(TradeService trades, TradeSession trade, Player v
             var material = item.getType();
             if (!SPRITES.contains(material.name().toLowerCase(Locale.ROOT))) material = Material.PAPER;
             cell.at(0, 0, Node.icon(UiIcon.item(material), 16));
-            if (width > 17) {
-                var caption = item.getItemMeta().hasDisplayName() ? safe(item.getItemMeta().displayName())
-                        : Component.translatable(item.getType().translationKey());
-                cell.at(18, 4, Node.box(Style.builder().width(width - 20).height(10).build(),
-                        Node.<Action>text(Text.literal(Component.text("×" + item.getAmount() + " ").append(caption)))
-                                .size(FontSize.BODY).color(WHITE).overflow(Node.Overflow.ELLIPSIS)));
-            } else if (item.getAmount() > 1) {
+            if (item.getAmount() > 1) {
                 String count = String.valueOf(item.getAmount());
                 int left = Math.max(0, 16 - count.length() * 5);
                 cell.at(left, 8, Shape.rectangle().width(16 - left).height(8).fill(INK).build());

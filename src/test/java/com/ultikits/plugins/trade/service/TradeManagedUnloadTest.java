@@ -203,9 +203,10 @@ class TradeManagedUnloadTest {
                 .filteredOn(row -> row.getOwnerUuid().equals(owner.getUniqueId().toString())).isEmpty();
     }
 
-    @Test
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
     @SuppressWarnings("unchecked")
-    void unregisterReturnsUnviewedStakeExactlyOnceThroughTheFramework(ServerMock server) throws Exception {
+    void unregisterReturnsUnviewedStakeExactlyOnceThroughTheFramework(boolean legacy, ServerMock server) throws Exception {
         var manager = ((UltiTools) server.getPluginManager().getPlugin("UltiTools")).getPluginManager();
         var module = loadModule(manager);
         module.getConfig(TradeConfig.class).setConfirmThreshold(1);
@@ -227,12 +228,14 @@ class TradeManagedUnloadTest {
         PendingReturnJoins.awaitStakes(trade);
         clock.addAndGet(Duration.ofSeconds(3).toNanos());
         time.advanceTicks(5);
+        if (legacy) TradeReviewWindowTest.unsupportedDialogs(trades);
         trades.confirmTrade(owner);
         trades.confirmTrade(partner);
         time.advanceTicks(5);
         java.util.Map<java.util.UUID, ?> reviews = UltiTradeTestHelper.getField(trades, "reviewWindows");
         com.ultikits.ultitools.ui.UiSession<?> ownerReview = UltiTradeTestHelper.getField(reviews.get(owner.getUniqueId()), "view");
         com.ultikits.ultitools.ui.UiSession<?> partnerReview = UltiTradeTestHelper.getField(reviews.get(partner.getUniqueId()), "view");
+        if (legacy) assertThat(ownerReview).isInstanceOf(com.ultikits.ultitools.ui.GridSession.class);
         assertThat(ownerReview.isOpen()).isTrue();
         assertThat(partnerReview.isOpen()).isTrue();
         assertThat(trade.snapshotStake(owner.getUniqueId())).containsExactly(stack);
@@ -255,6 +258,7 @@ class TradeManagedUnloadTest {
         }).when(auditWrite).insert(any(TradeLogData.class));
         UltiTradeTestHelper.setField(module.getBeanRegistry().getBean(TradeLogService.class), "logOperator", auditWrite);
         var operator = module.getDataOperator(PendingStakeReturn.class);
+        var existing = operator.getAll().stream().map(PendingStakeReturn::getId).toList();
         var buyer = server.addPlayer("StillHere");
         var offline = server.addPlayer("WentOffline");
         var held = new ItemStack(Material.EMERALD, 5);
@@ -314,7 +318,7 @@ class TradeManagedUnloadTest {
         }
         assertThat(reads.get()).isEqualTo(3);
         verify(unreliable, times(1)).insert(any(PendingStakeReturn.class));
-        assertThat(operator.getAll()).singleElement().satisfies(entry -> {
+        assertThat(operator.getAll()).filteredOn(row -> !existing.contains(row.getId())).singleElement().satisfies(entry -> {
             assertThat(entry.getId()).isEqualTo(expectedId);
             assertThat(entry.getOwnerUuid()).isEqualTo(offline.getUniqueId().toString());
             assertThat(TradeService.deserializeStacks(entry.getItems())).containsExactly(held);

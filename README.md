@@ -171,6 +171,11 @@ world/distance enforcement after a trade has already started.
 
 ### Optional open-window time limit / 可选交易窗口时限
 
+The large-trade review dialog has its own ten-minute deadline even when `window-timeout` is zero.
+If neither button is pressed before it expires, the trade is cancelled and both players get their items back.
+Clients without dialog support use a read-only chest. Hover over the paper for both sides’ money, XP, tax and net amounts.
+For tipped arrows and lingering potions, the review dialog shows the base potion duration, which can exceed the actual effect duration.
+
 Set `window-timeout: 120` to close an open trade after two minutes. The shipped value is `0`
 (unlimited), and valid values are `0` through `600` seconds. This is separate from `request-timeout`:
 the window clock starts when the trade opens, not when its request is sent. Changing an offer,
@@ -264,6 +269,8 @@ The number of trades, the money, the experience and the last trade time count co
 
 金币和经验通过输入框提交，取消输入返回交易窗。报价实际变化后，双方的确认按钮置灰并倒数三秒。
 大额交易会在同一页显示双方报价、税额和实收。物品按原格顺序排列，有材质包时显示图标，无材质包时显示可滚动的清单。悬停可查看物品类型、自定义名、附魔、耐久和容器内容。点击“返回交易”可回主窗查看原物品提示。报价变更后须重新核对；进行中的交易始终保留开单时的标题。
+对话框打开后 10 分钟未作答会取消整笔交易并退还物品，即使 `window-timeout` 为 0 也一样。不支持对话框的客户端会打开只读箱子，左边是自己给出的物品，右边是对方给出的物品，悬停底栏纸张查看金额、经验和税后实收。
+药箭和滞留药水在核对对话框中显示基础药水时长，可能长于实际效果，请返回交易窗查看原版提示。
 
 ## 📝 更新日志
 
