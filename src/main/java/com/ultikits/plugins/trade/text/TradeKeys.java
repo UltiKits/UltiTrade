@@ -133,6 +133,7 @@ public final class TradeKeys {
             Map.entry("review_money", "trade.review.money"),
             Map.entry("review_exp", "trade.review.exp"),
             Map.entry("review_empty", "trade.review.empty"),
+            Map.entry("review_open_failed", "trade.review.open_failed"),
             Map.entry("confirm_title", "trade.confirm.title"),
             Map.entry("confirm_info_title", "trade.confirm.info_title"),
             Map.entry("confirm_threshold", "trade.confirm.threshold"),

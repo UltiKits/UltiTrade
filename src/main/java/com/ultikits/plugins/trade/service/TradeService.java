@@ -8,7 +8,6 @@ import com.ultikits.plugins.trade.entity.PlayerTradeSettings;
 import com.ultikits.plugins.trade.entity.TradeRequest;
 import com.ultikits.plugins.trade.entity.TradeSession;
 import com.ultikits.plugins.trade.gui.TradeEscrow;
-import com.ultikits.plugins.trade.gui.TradeGUI;
 import com.ultikits.plugins.trade.gui.TradeMainWindow;
 import com.ultikits.plugins.trade.gui.TradeConfirmPage;
 import com.ultikits.plugins.trade.gui.TradeConfirmPage.Action;
@@ -28,8 +27,6 @@ import com.ultikits.ultitools.ui.CloseReason;
 import com.ultikits.ultitools.ui.Form;
 import com.ultikits.ultitools.ui.FormResponse;
 import com.ultikits.ultitools.ui.GridClick;
-import com.ultikits.ultitools.ui.GridAction;
-import com.ultikits.ultitools.ui.GridSession;
 import com.ultikits.ultitools.ui.ShowOptions;
 import com.ultikits.ultitools.ui.TextInput;
 import com.ultikits.ultitools.ui.UiResult;
@@ -805,21 +802,7 @@ public class TradeService {
         }
     }
 
-    private static final class Review {
-        final TradeSession trade;
-        UiSession<?> view;
-        Inventory inventory;
-        InventoryCloseEvent.Reason closed;
-
-        Review(TradeSession trade, UiSession<Action> view) {
-            this.trade = trade;
-            this.view = view;
-        }
-
-        boolean owns(Inventory top) {
-            return inventory != null && inventory.equals(top);
-        }
-    }
+    private record Review(TradeSession trade, UiSession<Action> view) {}
 
     private void showReviewWindow(TradeSession session, Player player, int shownRevision) {
         showReview(session, player, shownRevision, session.offerConfirmation());
@@ -830,12 +813,11 @@ public class TradeService {
         UUID id = player.getUniqueId();
         var world = player.getWorld();
         try {
-            var page = new TradeConfirmPage(this, trade, player);
-            var layout = page.page();
+            var layout = new TradeConfirmPage(this, trade, player).page();
             var view = ui.show(player, layout, ShowOptions.builder().timeout(Duration.ofMinutes(10)).build());
             var review = new Review(trade, view);
             reviewWindows.put(id, review);
-            java.util.function.Consumer<UiResult<Action>> finish = result -> {
+            view.result().thenAcceptAsync(result -> {
                 if (!reviewWindows.remove(id, review) || !isCurrentSession(id, trade)
                         || cancelIfWindowExpired(trade, nanoTime.getAsLong())) return;
                 if (player.getWorld() != world) {
@@ -848,8 +830,10 @@ public class TradeService {
                 }
                 if (result instanceof UiResult.Closed<?> closed) {
                     if (closed.reason() == CloseReason.OWNER_UNLOADED) frameworkUnloading = true;
-                    if (closed.reason() == CloseReason.PLAYER
-                            || review.view.closeCause().orElse(null) == CloseCause.OPEN_REFUSED) {
+                    if (closed.reason() == CloseReason.UNSUPPORTED
+                            || view.closeCause().orElse(null) == CloseCause.OPEN_REFUSED) {
+                        reviewOpenFailed(trade, player);
+                    } else if (closed.reason() == CloseReason.PLAYER) {
                         reopenTradeWindow(trade, player);
                     } else {
                         cancelTrade(player);
@@ -857,7 +841,7 @@ public class TradeService {
                     return;
                 }
                 trade.observeStakes();
-                if (!review.view.wasShown() || !trade.acceptsConfirmation(offer) || revision != trade.getRevision()) {
+                if (!view.wasShown() || !trade.acceptsConfirmation(offer) || revision != trade.getRevision()) {
                     tradeText.send(player, "confirm_page_offer_changed");
                     reopenTradeWindow(trade, player);
                 } else if (result instanceof UiResult.Completed<Action> done) {
@@ -866,21 +850,6 @@ public class TradeService {
                         case CONFIRM -> confirmFromPage(trade, player, revision);
                     }
                 }
-            };
-            view.result().thenAcceptAsync(result -> {
-                if (result instanceof UiResult.Closed<?> closed && closed.reason() == CloseReason.UNSUPPORTED
-                        && reviewWindows.get(id) == review && isCurrentSession(id, trade)
-                        && player.isOnline() && !player.isDead() && player.getWorld() == world
-                        && !cancelIfWindowExpired(trade, nanoTime.getAsLong())) {
-                    trade.observeStakes();
-                    if (!trade.acceptsConfirmation(offer) || revision != trade.getRevision()) {
-                        finish.accept(new UiResult.Completed<>(Action.BACK));
-                        return;
-                    }
-                    showReviewGrid(page, review, finish);
-                } else {
-                    finish.accept(result);
-                }
             }, scheduler.entity(player)).exceptionally(error -> {
                 logQuietly(() -> plugin.getLogger().error(error, "Could not process trade review"));
                 return null;
@@ -888,44 +857,13 @@ public class TradeService {
         } catch (RuntimeException failure) {
             closeReviewWindow(trade, id);
             logQuietly(() -> plugin.getLogger().error(failure, "Could not open trade review"));
-            reopenTradeWindow(trade, player);
+            reviewOpenFailed(trade, player);
         }
     }
 
-    private void showReviewGrid(TradeConfirmPage page, Review review,
-                                java.util.function.Consumer<UiResult<Action>> finish) {
-        var player = page.viewer();
-        var id = player.getUniqueId();
-        var executor = scheduler.entity(player);
-        java.util.function.Function<Action, GridAction> button = action -> click ->
-                executor.execute(() -> {
-                    if (reviewWindows.get(id) != review || click.session() != review.view
-                            || !review.view.isOpen() || review.closed != null
-                            || !review.owns(player.getOpenInventory().getTopInventory())) return;
-                    review.view.close();
-                    finish.accept(new UiResult.Completed<>(action));
-                });
-        try {
-            var grid = page.showGrid(ui, button.apply(Action.BACK), button.apply(Action.CONFIRM));
-            review.view = grid;
-            if (reviewWindows.get(id) != review) {
-                grid.close();
-                return;
-            }
-            if (grid.wasShown() && grid.isOpen()) {
-                review.inventory = player.getOpenInventory().getTopInventory();
-            }
-            grid.result().thenAcceptAsync(result -> {
-                var reason = result instanceof UiResult.Closed<?> closed ? closed.reason() : CloseReason.INTERRUPTED;
-                if (reason == CloseReason.PLAYER && review.closed != InventoryCloseEvent.Reason.PLAYER) {
-                    reason = CloseReason.INTERRUPTED;
-                }
-                finish.accept(new UiResult.Closed<>(reason));
-            }, executor);
-        } catch (RuntimeException failure) {
-            logQuietly(() -> plugin.getLogger().error(failure, "Could not open trade review grid"));
-            finish.accept(new UiResult.Closed<>(CloseReason.INTERRUPTED));
-        }
+    private void reviewOpenFailed(TradeSession trade, Player player) {
+        tradeText.send(player, "review_open_failed");
+        reopenTradeWindow(trade, player);
     }
 
     public void observeWindowOpen(Player player, Inventory inventory) {
@@ -933,12 +871,6 @@ public class TradeService {
         var trade = getSession(viewer);
         if (trade == null || !isCurrentSession(viewer, trade)) {
             return;
-        }
-        // Grid presentation may be deferred until the next tick. Capture the actual open event.
-        var review = reviewWindows.get(viewer);
-        if (review != null && review.trade == trade && review.view instanceof GridSession
-                && review.inventory == null && inventory.getSize() == TradeGUI.SIZE) {
-            review.inventory = inventory;
         }
         var windows = managedWindows.get(trade.getSessionId());
         var main = windows == null ? null : windows.main.get(viewer);
@@ -966,8 +898,6 @@ public class TradeService {
     }
 
     public void observeReviewClose(InventoryCloseEvent event) {
-        var review = reviewWindows.get(event.getPlayer().getUniqueId());
-        if (review != null && review.owns(event.getInventory())) review.closed = event.getReason();
         // Keep the cause until the deferred main or review result cancels this trade.
         if (event.getReason() == InventoryCloseEvent.Reason.DEATH && event.getPlayer() instanceof Player player
                 && isManagedTradeWindow(player, event.getInventory())) {
@@ -983,19 +913,17 @@ public class TradeService {
         }
         var windows = managedWindows.get(trade.getSessionId());
         var main = windows == null ? null : windows.main.get(viewer);
-        var review = reviewWindows.get(viewer);
-        return (main != null && main.isOpenedInventory(inventory))
-                || (review != null && review.trade == trade && review.owns(inventory));
+        return main != null && main.isOpenedInventory(inventory);
     }
 
     private boolean closeReviewWindow(TradeSession session, UUID playerId) {
         var review = reviewWindows.get(playerId);
-        if (review == null || review.trade != session) {
+        if (review == null || review.trade() != session) {
             return false;
         }
         reviewWindows.remove(playerId);
-        if (review.view != null) {
-            review.view.close();
+        if (review.view() != null) {
+            review.view().close();
         }
         return true;
     }

@@ -27,7 +27,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class UltiTradeLanguageCatalogueTest {
     private static final List<String> NEW_KEYS = List.of(
-            "trade.review.money", "trade.review.exp", "trade.review.empty",
+            "trade.review.money", "trade.review.exp", "trade.review.empty", "trade.review.open_failed",
             "trade.gui.confirm_countdown", "trade.input.offer_changed",
             "trade.input.money_title", "trade.input.exp_title", "trade.input.partner", "trade.input.limit",
             "trade.input.offered", "trade.input.available", "trade.input.unknown",
