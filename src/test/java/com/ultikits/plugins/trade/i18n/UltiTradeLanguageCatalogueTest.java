@@ -26,7 +26,9 @@ import java.util.stream.Collectors;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class UltiTradeLanguageCatalogueTest {
-    private static final List<String> NEW_KEYS = List.of("trade.gui.confirm_countdown", "trade.input.offer_changed",
+    private static final List<String> NEW_KEYS = List.of(
+            "trade.review.money", "trade.review.exp", "trade.review.empty", "trade.review.previous", "trade.review.next",
+            "trade.gui.confirm_countdown", "trade.input.offer_changed",
             "trade.input.money_title", "trade.input.exp_title", "trade.input.partner", "trade.input.limit",
             "trade.input.offered", "trade.input.available", "trade.input.unknown",
             "trade.input.money_label", "trade.input.exp_label",
@@ -47,7 +49,7 @@ class UltiTradeLanguageCatalogueTest {
     @Test
     void bothCataloguesContainExactlyTheRegisteredKeys() {
         var keys = TradeKeys.all().values();
-        assertThat(keys).hasSize(251 + NEW_KEYS.size()).containsAll(NEW_KEYS).doesNotHaveDuplicates()
+        assertThat(keys).hasSize(251 - REMOVED_REVIEW_KEYS.size() + NEW_KEYS.size()).containsAll(NEW_KEYS).doesNotHaveDuplicates()
                 .allMatch(key -> key.matches("trade\\.[a-z0-9_.]+"));
         for (String locale : List.of("en", "zh")) {
             assertThat(CatalogueText.catalogue(locale).keySet()).containsExactlyInAnyOrderElementsOf(keys);
@@ -71,7 +73,7 @@ class UltiTradeLanguageCatalogueTest {
         assertThat(unreferenced).containsExactlyInAnyOrder(
                 "log_config_default_save_failed", "input_cancel", "trade_ended", "cancel_reason_reload_window_failed",
                 "log_success_particle_missing", "log_fail_particle_missing", "log_cleanup_not_scheduled",
-                "item_flags", "item_unbreakable", "item_enchantments", "item_durability", "item_details", "item_custom_model");
+                "item_flags", "item_enchantments", "item_details", "item_custom_model");
     }
 
     @Test
@@ -87,12 +89,21 @@ class UltiTradeLanguageCatalogueTest {
         }
     }
 
+    private static final Set<String> REMOVED_REVIEW_KEYS = Set.of(
+            "trade.confirm.exp_amount", "trade.confirm.their_money", "trade.gui.your_items",
+            "trade.confirm.button_lore", "trade.confirm.item_marker", "trade.confirm.their_exp",
+            "trade.confirm.amount", "trade.confirm.back_lore", "trade.confirm.your_exp",
+            "trade.confirm.needed", "trade.confirm.more_items", "trade.confirm.your_money",
+            "trade.confirm.more_items_lore", "trade.confirm.back_note", "trade.gui.their_items",
+            "trade.confirm.other_receives_after_tax", "trade.confirm.button_warning");
+
     private static final Set<String> STORAGE_RESULT_UNKNOWN = Set.of("trade.settings.not_saved",
             "trade.pending.resolve_failed", "trade.log.pending_return_resolve_failed");
 
     /** Reworded after the migration (UltiKits/UltiTrade#156, #158, #159, #160). The table keeps the old text. */
     private static final Set<String> REWORDED = Set.of("trade.input.money_prompt", "trade.input.exp_prompt",
-            "trade.confirm.threshold", "trade.config.comment.confirm_threshold",
+            "trade.gui.title", "trade.confirm.title", "trade.confirm.back_button",
+            "trade.input.exp_current", "trade.confirm.threshold", "trade.config.comment.confirm_threshold",
             "trade.config.comment.enable_trade_log", "trade.log.pending_return_saved",
             "trade.log.pending_return_delivered", "trade.message.pending_return_partial",
             "trade.message.pending_return_retry", "trade.message.pending_return_held",
@@ -137,6 +148,7 @@ class UltiTradeLanguageCatalogueTest {
     void eachMigrationRowKeepsTheOriginalTextAndNamedPlaceholders() throws Exception {
         var keys = new HashSet<>(TradeKeys.all().values());
         keys.removeAll(NEW_KEYS);
+        keys.addAll(REMOVED_REVIEW_KEYS);
         assertThat(keys).hasSize(251);
         var en = CatalogueText.catalogue("en");
         var zh = CatalogueText.catalogue("zh");
@@ -145,6 +157,7 @@ class UltiTradeLanguageCatalogueTest {
             var row = rows.matcher(line);
             if (row.matches()) {
                 assertThat(keys.remove(row.group(1))).as(row.group(1)).isTrue();
+                if (REMOVED_REVIEW_KEYS.contains(row.group(1))) continue;
                 // The historical warning directs operators to retired files. RemovedConfigKeysTest
                 // checks the new guidance in both locales against the current catalogues.
                 if (row.group(1).equals("trade.removed.key_reason_moved")) {

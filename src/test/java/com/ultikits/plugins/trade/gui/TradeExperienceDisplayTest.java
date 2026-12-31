@@ -104,18 +104,16 @@ class TradeExperienceDisplayTest {
     @DisplayName("The confirm page shows what the other side receives of this player's offer (71) and what this player receives of theirs (50 - 14 = 36)")
     void confirmPageShowsOffersLessTax() {
         var review = new TradeConfirmPage(tradeService, session, player1);
-        assertThat(lore(review.item(TradeConfirmPage.YOUR_EXP_SLOT)))
-                .contains(line("confirm_other_receives_after_tax", "71"));
-        assertThat(lore(review.item(TradeConfirmPage.THEIR_EXP_SLOT)))
-                .contains(line("confirm_you_receive_amount", "36"));
+        assertThat(review.totals(player1.getUniqueId()).getLast()).contains("100", "29", "71");
+        assertThat(review.totals(session.getOtherPlayer(player1.getUniqueId())).getLast()).contains("50", "14", "36");
     }
 
     @Test
     @DisplayName("The confirm page's summary lists this player's experience tax (29) and the experience they receive (36)")
     void confirmPageSummaryShowsTaxAndReceived() {
         var review = new TradeConfirmPage(tradeService, session, player1);
-        List<String> lore = review.item(TradeConfirmPage.INFO_SLOT).getItemMeta().getLore();
-        assertThat(lore).contains(line("confirm_tax_line", "29"), line("confirm_exp_line", "36"));
+        assertThat(review.totals(player1.getUniqueId()).getLast()).contains("29");
+        assertThat(review.totals(session.getOtherPlayer(player1.getUniqueId())).getLast()).contains("36");
     }
 
     @Test

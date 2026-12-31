@@ -7,7 +7,7 @@ import com.ultikits.plugins.trade.entity.PendingStakeReturn;
 import com.ultikits.plugins.trade.entity.SerializedItemStack;
 import com.ultikits.plugins.trade.entity.TradeLogData;
 import com.ultikits.plugins.trade.entity.TradeSession;
-import com.ultikits.plugins.trade.gui.TradeConfirmPage;
+
 import com.ultikits.plugins.trade.gui.TradeGUI;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
@@ -230,10 +230,11 @@ class TradeManagedUnloadTest {
         trades.confirmTrade(owner);
         trades.confirmTrade(partner);
         time.advanceTicks(5);
-        var ownerReview = owner.getOpenInventory();
-        var partnerReview = partner.getOpenInventory();
-        assertThat(ownerReview.getTopInventory().getSize()).isEqualTo(TradeConfirmPage.SIZE);
-        assertThat(partnerReview.getTopInventory().getSize()).isEqualTo(TradeConfirmPage.SIZE);
+        java.util.Map<java.util.UUID, ?> reviews = UltiTradeTestHelper.getField(trades, "reviewWindows");
+        com.ultikits.ultitools.ui.UiSession<?> ownerReview = UltiTradeTestHelper.getField(reviews.get(owner.getUniqueId()), "view");
+        com.ultikits.ultitools.ui.UiSession<?> partnerReview = UltiTradeTestHelper.getField(reviews.get(partner.getUniqueId()), "view");
+        assertThat(ownerReview.isOpen()).isTrue();
+        assertThat(partnerReview.isOpen()).isTrue();
         assertThat(trade.snapshotStake(owner.getUniqueId())).containsExactly(stack);
         assertThat(trade.snapshotStake(partner.getUniqueId())).containsExactly(partnerStack);
         assertThat(inventoryItems(owner)).isEmpty();
@@ -293,8 +294,8 @@ class TradeManagedUnloadTest {
         assertThat(inventoryItems(owner)).containsExactly(stack);
         assertThat(inventoryItems(partner)).containsExactly(partnerStack);
         assertThat(inventoriesAtAudit).containsExactly(List.of(stack), List.of(partnerStack));
-        assertThat(owner.getOpenInventory()).isNotSameAs(ownerReview);
-        assertThat(partner.getOpenInventory()).isNotSameAs(partnerReview);
+        assertThat(ownerReview.isOpen()).isFalse();
+        assertThat(partnerReview.isOpen()).isFalse();
         assertThat(owner.getOpenInventory().getTopInventory()).isNull();
         assertThat(partner.getOpenInventory().getTopInventory()).isNull();
         assertThat(audit.getAll()).filteredOn(row -> row.getTradeId().equals(trade.getSessionId().toString()))

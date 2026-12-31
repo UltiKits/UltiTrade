@@ -72,12 +72,8 @@ class TradeConfirmPageTest {
             var sender = new TradeConfirmPage(tradeService, session, player1);
             var receiver = new TradeConfirmPage(tradeService, session, player2);
 
-            assertThat(receiver.item(TradeConfirmPage.THEIR_MONEY_SLOT).getItemMeta().getLore())
-                    .extracting(ChatColor::stripColor).contains("You receive: 9001.39");
-            assertThat(receiver.item(TradeConfirmPage.INFO_SLOT).getItemMeta().getLore())
-                    .extracting(ChatColor::stripColor).contains("  Money: 9001.39");
-            assertThat(sender.item(TradeConfirmPage.YOUR_MONEY_SLOT).getItemMeta().getLore())
-                    .extracting(ChatColor::stripColor).contains("They receive after tax: 9001.39");
+            assertThat(receiver.totals(uuid1).getFirst()).contains("10001.55", "9001.39");
+            assertThat(sender.totals(uuid1)).isEqualTo(receiver.totals(uuid1));
         } finally {
             Locale.setDefault(Locale.Category.FORMAT, previous);
         }
@@ -90,38 +86,26 @@ class TradeConfirmPageTest {
             session.setItem(uuid2, index, new ItemStack(Material.EMERALD, index + 1));
         }
         var review = new TradeConfirmPage(tradeService, session, player1);
-        for (int index = 0; index < 3; index++) {
-            assertThat(review.item(TradeConfirmPage.YOUR_ITEMS_START + index).getType()).isEqualTo(Material.DIAMOND);
-            assertThat(review.item(TradeConfirmPage.YOUR_ITEMS_START + index).getAmount()).isEqualTo(index + 1);
-            assertThat(review.item(TradeConfirmPage.THEIR_ITEMS_START + index).getType()).isEqualTo(Material.EMERALD);
-            assertThat(review.item(TradeConfirmPage.THEIR_ITEMS_START + index).getAmount()).isEqualTo(index + 1);
+        for (int index = 0; index < 5; index++) {
+            assertThat(review.details(uuid1).get(index)).endsWith((index + 1) + " × diamond");
+            assertThat(review.details(uuid2).get(index)).endsWith((index + 1) + " × emerald");
         }
-        assertThat(review.item(TradeConfirmPage.YOUR_MORE_ITEMS_SLOT).getType()).isEqualTo(Material.CHEST);
-        assertThat(review.item(TradeConfirmPage.THEIR_MORE_ITEMS_SLOT).getType()).isEqualTo(Material.CHEST);
+        assertThat(review.page(100).fallback()).isEqualTo(review.page(2).fallback());
+        assertThat(review.page(-10).fallback()).isEqualTo(review.page(0).fallback());
     }
 
     @Test
-    void upToThreeItemsHaveNoCountIndicator() {
-        for (int index = 0; index < 3; index++) {
-            session.setItem(uuid1, index, new ItemStack(Material.DIAMOND, index + 1));
-        }
-        var review = new TradeConfirmPage(tradeService, session, player1);
-        assertThat(review.contents()).noneMatch(item -> item.getType() == Material.CHEST);
-    }
-
-    @Test
-    void onlyTheLocalPreviewIsMarkedAndTheStakeIsNotMutated() {
-        String marker = org.bukkit.ChatColor.translateAlternateColorCodes('&',
-                com.ultikits.plugins.trade.i18n.CatalogueText.text("zh", "confirm_item_marker"));
+    void bothSidesKeepTheirOriginalNamesLoreAndAmounts() {
         doCallRealMethod().when(Bukkit.getServer()).getItemFactory();
         var stake = new ItemStack(Material.DIAMOND, 2);
+        var meta = stake.getItemMeta();
+        meta.displayName(net.kyori.adventure.text.Component.text("<green>Named"));
+        stake.setItemMeta(meta);
         session.setItem(uuid1, 0, stake);
         session.setItem(uuid2, 0, stake.clone());
-
         var review = new TradeConfirmPage(tradeService, session, player1);
-
-        assertThat(review.item(TradeConfirmPage.YOUR_ITEMS_START).getItemMeta().getLore()).contains(marker);
-        assertThat(review.item(TradeConfirmPage.THEIR_ITEMS_START)).isEqualTo(stake);
+        assertThat(review.details(uuid1)).containsExactly("#1 2 × diamond", "#1 <green>Named");
+        assertThat(review.details(uuid2)).isEqualTo(review.details(uuid1));
         assertThat(stake.getItemMeta().hasLore()).isFalse();
     }
 }

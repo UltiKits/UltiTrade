@@ -5,6 +5,13 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 本文件记录本项目的所有重要更改，格式基于 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)。
 
+## [Unreleased]
+
+- Trade controls now use a dark title, clocks and signed books for status, a central summary and a confirmation emerald on the right. Native amount prompts use white text.
+- Large trades open a paged dialog listing both offers and tax deductions. Back returns to the trade. An edited offer invalidates the review.
+- 交易窗改用深色标题、时钟和签名书，底栏中央显示只读摘要，右下角绿宝石确认。原版输入提示改为白字。
+- 大额交易改用分页对话框，列出双方报价与税额。返回保留交易，报价变化会让旧确认失效。
+
 ## [5.0.0] - 2026-12-31
 
 Requires UltiTools-API 7.15.0 or later. Finish all trades before stopping the server.
