@@ -274,6 +274,12 @@ The number of trades, the money, the experience and the last trade time count co
 
 ## 📝 更新日志
 
+### v5.1.0 (2027-01-01)
+
+- 大额交易现在可在同一页核对双方报价和税额。核对页打开后 10 分钟未作答会取消交易并退还物品。详见 [CHANGELOG.md](CHANGELOG.md#510---2027-01-01)。
+  Review both offers and taxes on one page for large trades. If you leave the review unanswered for 10 minutes,
+  the trade is cancelled and the items are returned. See the [changelog](CHANGELOG.md#510---2027-01-01) for details.
+
 ### v5.0.0 (2026-12-31)
 
 - 需要 UltiTools-API 7.15.0 或更高版本。金币和经验输入框新增可选面板。升级步骤见 [CHANGELOG.md](CHANGELOG.md#500---2026-12-31)。
