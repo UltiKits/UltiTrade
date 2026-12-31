@@ -5,6 +5,15 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 本文件记录本项目的所有重要更改，格式基于 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)。
 
+## [Unreleased]
+
+Requires UltiTools-API 7.15.0 or later. With the panel pack, the money and XP forms show your
+trading partner, current offer and available funds or XP. The server checks the amount again on submit.
+The native dialogs and both inventory windows keep their existing behavior.
+
+需要 UltiTools-API 7.15.0 或更高版本。加载面板材质包后，金币和经验输入框上方会显示交易对象、当前报价和可用余额或经验。
+提交时仍会重新校验。普通对话框和两个物品窗口的操作保持不变。
+
 ## [4.1.1] - 2026-12-26
 
 Requires UltiTools-API 7.8.0 or later. When updating from 4.0.0, 4.0.1, 4.0.2, 4.0.3 or 4.1.0, finish all trades, stop the

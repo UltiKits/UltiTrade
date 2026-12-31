@@ -1,6 +1,6 @@
 # UltiTrade
 
-[![UltiTools-API](https://img.shields.io/badge/UltiTools--API-7.8.0%2B-blue)](https://github.com/UltiKits/UltiTools-Reborn)
+[![UltiTools-API](https://img.shields.io/badge/UltiTools--API-7.15.0%2B-blue)](https://github.com/UltiKits/UltiTools-Reborn)
 
 UltiTrade 是一个功能完整的 Minecraft 玩家间交易系统插件，基于 UltiTools-API 框架开发。支持物品、金币、经验交易，具有完善的安全机制和丰富的用户体验功能。
 
@@ -31,7 +31,7 @@ UltiTrade 是一个功能完整的 Minecraft 玩家间交易系统插件，基�
 ## 📦 安装
 
 1. 安装前置插件：
-   - [UltiTools-API](https://github.com/UltiKits/UltiTools-Reborn) 7.8.0 或更高版本（必需）。本模块声明 `api-version: 780`
+   - [UltiTools-API](https://github.com/UltiKits/UltiTools-Reborn) 7.15.0 或更高版本（必需）。本模块声明 `api-version: 71500`
    - [Vault](https://www.spigotmc.org/resources/vault.34315/) (金币交易)
    - [PlaceholderAPI](https://www.spigotmc.org/resources/placeholderapi.6245/) 2.12.3 或更高版本（可选）
 
@@ -51,8 +51,8 @@ UltiTrade 是一个功能完整的 Minecraft 玩家间交易系统插件，基�
    SQLite and JSON need nothing.
    已在使用 MySQL 的，执行一次 [docs/mysql-trade-log.sql](docs/mysql-trade-log.sql)，重复执行无害。不执行时，单个玩家的物品摘要
    超过 65,535 字节的交易仍会完成，但不会写入交易日志（4.0.1 及以前也不计入统计）；MySQL 未启用严格模式时，存下的是被截断的摘要。SQLite 和 JSON 无需处理。
-4. Update UltiTools-API to 7.8.0 and UltiTrade on every server, then start them.
-   在每台服务器上更新 UltiTools-API 到 7.8.0 和 UltiTrade，再启动。
+4. Update UltiTools-API to 7.15.0 and UltiTrade on every server, then start them.
+   在每台服务器上更新 UltiTools-API 到 7.15.0 和 UltiTrade，再启动。
 
 To go back to 3.0.0, finish all trades and stop normally first. After a crash, start the newer version once more so it
 can recover the items. 如需换回 3.0.0，请先结束所有交易并正常停服；发生过崩溃的，先再启动一次新版本，让它找回物品。
@@ -307,7 +307,7 @@ The number of trades, the money, the experience and the last trade time count co
 
 ### v4.0.0 (2026-12-24)
 
-- 需要 UltiTools-API 7.8.0 或更高版本；完整内容见 [CHANGELOG.md](CHANGELOG.md)。Requires UltiTools-API 7.8.0 or later. See
+- 需要 UltiTools-API 7.15.0 或更高版本；完整内容见 [CHANGELOG.md](CHANGELOG.md)。Requires UltiTools-API 7.15.0 or later. See
   [CHANGELOG.md](CHANGELOG.md) for everything in this version.
 
 ### v3.0.0 (2026-12-07)
@@ -335,7 +335,7 @@ The number of trades, the money, the experience and the last trade time count co
 
 ## 🔧 技术架构
 
-- **框架**: UltiTools-API 7.8.0+
+- **框架**: UltiTools-API 7.15.0+
 - **注解驱动**: `@Service`, `@Autowired`, `@CmdMapping`, `@Table`, `@Scheduled`
 - **数据持久化**: Query DSL + DataOperator ORM
 - **依赖注入**: UltiTools IoC 容器
@@ -343,7 +343,7 @@ The number of trades, the money, the experience and the last trade time count co
 
 ### UltiTools-API 6.2.0 起的新特性应用
 
-本插件使用 UltiTools-API 6.2.0 起引入的模式（当前要求 7.8.0 或更高版本）：
+本插件使用 UltiTools-API 6.2.0 起引入的模式（当前要求 7.15.0 或更高版本）：
 
 #### 1. Query DSL (查询构建器)
 
@@ -604,12 +604,12 @@ See [the 6.x to 7.x upgrade guide](docs/migration-6x-to-7x.md) before upgrading.
 - **JSON storage has a crash window.** Pending-return changes reach disk at the framework's next flush
   (`datasource.flushRate` seconds, and at shutdown). A crash before that flush can lose a saved return or
   hand the items over twice, even if the player data was saved. SQLite and MySQL write the row at once.
-- **On SQLite, a power loss or operating-system crash can undo the last writes.** UltiTools-API 7.8.0 opens SQLite
+- **On SQLite, a power loss or operating-system crash can undo the last writes.** UltiTools-API 7.15.0 opens SQLite
   with `sqlite.synchronous: NORMAL` by default: a crash of the server process loses nothing, but if the whole machine
   goes down, the last few changes can be rolled back although the player data was already saved. A saved return can
   then be lost, or its items handed over twice. To sync every change to disk as before, set
   `sqlite.synchronous: FULL` in `plugins/UltiTools/config.yml` and restart the server.
-- **On MySQL, a write that times out may still be stored.** UltiTools-API 7.8.0 stops waiting after 30 seconds without
+- **On MySQL, a write that times out may still be stored.** UltiTools-API 7.15.0 stops waiting after 30 seconds without
   data (`mysql.socketTimeout` in `plugins/UltiTools/config.yml`), but MySQL can finish the write afterwards. If
   `/trade pending redeliver` or `/trade pending void` reports an unknown result, check `/trade pending list` before
   trying again or replacing items by hand.
@@ -647,10 +647,6 @@ See [the 6.x to 7.x upgrade guide](docs/migration-6x-to-7x.md) before upgrading.
   If the server is killed earlier, the saved copies are still in the database: an offline player receives the items
   once at the next join, but a player who already got them back can receive them a second time
   (UltiKits/UltiTrade#143).
-- **On UltiTools-API 7.8.0, stopping the server during a trade logs errors that you can ignore.** If the server stops while
-  a trade window with offered items is open, the console prints `UI viewer submission failed` with the stack trace
-  `IllegalPluginAccessException: Plugin attempted to register task while disabled`, up to four times for each trade. The items are
-  returned as usual. UltiTools-API 7.9.0 fixes this (UltiKits/UltiTools-Reborn#1811).
 - **A database lock can still pause the server for a moment when a saved return is handed over.** Before the hand-over
   the module checks in the background whether the database takes writes. A lock that starts between that check and the
   hand-over, at most about a second later, is not seen: SQLite then holds the server thread for up to 3 seconds. The
@@ -712,10 +708,10 @@ See [the 6.x to 7.x upgrade guide](docs/migration-6x-to-7x.md) before upgrading.
   无法解析目录时仅显示地址。这只是诊断标签，不保证全局唯一；请使用不同的服务器目录名，或维护同名后端的外部对照。已有记录保留创建时的标签。
 - **JSON 存储存在崩溃窗口。** 待返还记录在框架下次写盘时才落盘（间隔 `datasource.flushRate` 秒，及正常关服时）。此前崩溃可能丢失待返还记录，
   或在玩家数据已保存后再次发还同样的物品；SQLite 与 MySQL 会立即写入行。
-- **使用 SQLite 时，断电或操作系统崩溃可能撤销最后几次写入。** UltiTools-API 7.8.0 默认以 `sqlite.synchronous: NORMAL` 打开 SQLite：
+- **使用 SQLite 时，断电或操作系统崩溃可能撤销最后几次写入。** UltiTools-API 7.15.0 默认以 `sqlite.synchronous: NORMAL` 打开 SQLite：
   仅服务端进程崩溃不会丢数据；但若整台机器宕机，即使玩家数据已经保存，最后几次改动仍可能被回滚，待返还记录可能丢失，或同样的物品被再次发还。
   如需像以前一样每次改动都同步到磁盘，请在 `plugins/UltiTools/config.yml` 中设置 `sqlite.synchronous: FULL` 并重启服务器。
-- **使用 MySQL 时，超时的写入仍可能已保存。** UltiTools-API 7.8.0 连续 30 秒未读到数据就停止等待（`plugins/UltiTools/config.yml` 中的 `mysql.socketTimeout`），
+- **使用 MySQL 时，超时的写入仍可能已保存。** UltiTools-API 7.15.0 连续 30 秒未读到数据就停止等待（`plugins/UltiTools/config.yml` 中的 `mysql.socketTimeout`），
   但 MySQL 之后仍可能完成这次写入。若 `/trade pending redeliver` 或 `/trade pending void` 提示结果未知，请先用 `/trade pending list` 核对，再重试或手动补发物品。
 - **停服时数据库断线可能使押入的物品退还两次。** 带着进行中的交易停服时，物品会退回玩家背包，数据库里保存的副本随后删除。
   若此时连不上数据库，本模块会在最多 30 秒内反复重试。若到时仍连不上，控制台会打印 `Stake cleanup incomplete at shutdown.` 和 `trade_pending_returns` 表中剩余行的 ID。请先确认玩家已持有这些物品
@@ -733,9 +729,6 @@ See [the 6.x to 7.x upgrade guide](docs/migration-6x-to-7x.md) before upgrading.
 - **数据库无响应时停服会变慢，请不要强制结束进程。** 本模块最多等待 30 秒，让正在保存的离线玩家退还物品写完，随后最多再用 30 秒完成上述清理；
   数据库若一直等到超时才报错，还会更久：每笔已完成但尚未写入交易日志和统计的交易，最多要等三次失败的写入尝试。请把面板、容器或系统服务的停止超时设为至少两分钟。若提前被强制结束，数据库里仍有保存的副本：
   离线玩家下次进服时会收到一次物品，但已经拿回物品的玩家可能再收到一次（UltiKits/UltiTrade#143）。
-- **使用 UltiTools-API 7.8.0 时，交易途中停服会打印可以忽略的错误。** 停服时若有放了物品的交易窗口开着，控制台会打印 `UI viewer submission failed`
-  和 `IllegalPluginAccessException: Plugin attempted to register task while disabled` 的异常栈，每笔交易最多四段。物品照常退还。
-  UltiTools-API 7.9.0 起已修复（UltiKits/UltiTools-Reborn#1811）。
 - **发还待退物品的瞬间若数据库被锁，服务器仍可能短暂卡顿。** 发还前，本模块会先在后台确认数据库能写入。若锁恰好出现在确认之后、发还之前
   （最多约 1 秒的间隙），就无法提前发现，SQLite 最多会让服务器主线程等待 3 秒；本模块随即停止发还，其余物品在玩家下次进服时发还。
   若锁出现在占用与确认之间，该条目会暂扣，需用 `/trade pending` 处理。在 MySQL 上，后台确认能发现服务器无响应和整表锁，但发现不了单行锁。
