@@ -10,9 +10,12 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Requires UltiTools-API 7.15.0 or later. With the panel pack, the money and XP forms show your
 trading partner, current offer and available funds or XP. The server checks the amount again on submit.
 The native dialogs and both inventory windows keep their existing behavior.
+Players may see an optional resource pack prompt when joining. To disable it, set `dialog-panel.mode`
+to `"off"` in the UltiTools configuration.
 
 需要 UltiTools-API 7.15.0 或更高版本。加载面板材质包后，金币和经验输入框上方会显示交易对象、当前报价和可用余额或经验。
 提交时仍会重新校验。普通对话框和两个物品窗口的操作保持不变。
+玩家进服时可能看到可选材质包提示。服主可在 UltiTools 配置中将 `dialog-panel.mode` 设为 `"off"` 关闭提示。
 
 ## [4.1.1] - 2026-12-26
 
