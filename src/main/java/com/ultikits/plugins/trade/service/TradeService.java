@@ -57,7 +57,6 @@ import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.RejectedExecutionException;
 
 /**
  * Service for managing player trades.
@@ -818,8 +817,10 @@ public class TradeService {
             var view = ui.show(player, layout, ShowOptions.builder().timeout(Duration.ofMinutes(10)).build());
             var review = new Review(trade, view);
             reviewWindows.put(id, review);
-            var entity = scheduler.entity(player);
-            view.result().thenAcceptAsync(result -> {
+            view.result().thenAccept(result -> {
+                if (result instanceof UiResult.Closed<?> closed && closed.reason() == CloseReason.OWNER_UNLOADED) {
+                    frameworkUnloading = true;
+                }
                 if (!reviewWindows.remove(id, review) || !isCurrentSession(id, trade)
                         || cancelIfWindowExpired(trade, nanoTime.getAsLong())) return;
                 if (player.getWorld() != world) {
@@ -831,7 +832,6 @@ public class TradeService {
                     return;
                 }
                 if (result instanceof UiResult.Closed<?> closed) {
-                    if (closed.reason() == CloseReason.OWNER_UNLOADED) frameworkUnloading = true;
                     if (closed.reason() == CloseReason.UNSUPPORTED
                             || view.closeCause().orElse(null) == CloseCause.OPEN_REFUSED) {
                         reviewOpenFailed(trade, player);
@@ -851,19 +851,6 @@ public class TradeService {
                         case BACK -> reopenTradeWindow(trade, player);
                         case CONFIRM -> confirmFromPage(trade, player, revision);
                     }
-                }
-            }, task -> {
-                try {
-                    entity.execute(task);
-                } catch (RejectedExecutionException rejected) {
-                    // Quit retires the review synchronously. Never replay a rejected confirmation.
-                    boolean offline = !player.isOnline();
-                    scheduler.global().execute(() -> {
-                        if (reviewWindows.remove(id, review) && isCurrentSession(id, trade)) {
-                            cancelTrade(trade, offline ? tradeText.text("cancel_reason_player_offline") : null);
-                        }
-                    });
-                    if (!offline) throw rejected;
                 }
             }).exceptionally(error -> {
                 logQuietly(() -> plugin.getLogger().error(error, "Could not process trade review"));
