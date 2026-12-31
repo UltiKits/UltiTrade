@@ -12,10 +12,16 @@ trading partner, current offer and available funds or XP. The server checks the 
 The native dialogs and both inventory windows keep their existing behavior.
 Players may see an optional resource pack prompt when joining. To disable it, set `dialog-panel.mode`
 to `"off"` in the UltiTools configuration.
+The native dialogs keep `trade.input.money_prompt`, `trade.input.exp_prompt` and `trade.input.exp_current`.
+Panel translations under `trade.input` use `money_title`, `exp_title`, `money_label`, `exp_label`,
+`partner`, `limit`, `offered`, `available` and `unknown`.
 
 需要 UltiTools-API 7.15.0 或更高版本。加载面板材质包后，金币和经验输入框上方会显示交易对象、当前报价和可用余额或经验。
 提交时仍会重新校验。普通对话框和两个物品窗口的操作保持不变。
 玩家进服时可能看到可选材质包提示。服主可在 UltiTools 配置中将 `dialog-panel.mode` 设为 `"off"` 关闭提示。
+普通对话框沿用 `trade.input.money_prompt`、`trade.input.exp_prompt` 和 `trade.input.exp_current`。
+面板在 `trade.input` 下新增 `money_title`、`exp_title`、`money_label`、`exp_label`、
+`partner`、`limit`、`offered`、`available` 和 `unknown`。
 
 ## [4.1.1] - 2026-12-26
 

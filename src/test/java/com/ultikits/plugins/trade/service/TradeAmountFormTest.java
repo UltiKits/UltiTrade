@@ -310,6 +310,26 @@ class TradeAmountFormTest {
     }
 
     @Test
+    void longCustomTranslationsKeepThePartnerAmountsAndSubmissionVisible() {
+        for (boolean money : new boolean[] {true, false}) {
+            var session = open(money ? TradeGUI.YOUR_MONEY_SLOT : TradeGUI.YOUR_EXP_SLOT, money ? "0.0" : "0");
+            var layout = session.layout();
+            var scope = TestLayout.scope(layout, Locale.US, text ->
+                    text instanceof com.ultikits.ultitools.text.Text.Literal literal ? literal.component()
+                            : net.kyori.adventure.text.Component.text("Long custom translation ".repeat(32)));
+            var drawing = TestLayout.record(layout, scope);
+            assertThat(String.join(" ", drawing.lines())).contains(second.getName(),
+                    money ? "20.0" : Integer.toString(trades.getTotalExperience(first)));
+            var page = (FormPage<FormResponse>) layout.root();
+            var field = (TextInput) page.form().inputs().getFirst();
+            var response = FormResponse.of(page.form(), Map.of(field, "12"));
+            assertThat(page.submit(response).get(field)).isEqualTo("12");
+            session.close();
+            time.advanceTicks(5);
+        }
+    }
+
+    @Test
     void unavailablePreviewStillAllowsClearingTheOffer() {
         trade.setMoney(first.getUniqueId(), 12.25);
         time.advanceTicks(5);

@@ -10,7 +10,6 @@ import com.ultikits.ultitools.ui.UiIcon;
 import com.ultikits.ultitools.ui.layout.*;
 import org.bukkit.Material;
 
-import static com.ultikits.plugins.trade.text.TradeText.arg;
 import static com.ultikits.ultitools.ui.layout.FontSize.*;
 
 /** A snapshot for the trader. Only the native field is read on submission. */
@@ -27,17 +26,17 @@ final class TradeAmountPanel {
         var header = Canvas.<FormResponse>builder(288, 76);
         header.at(0, 0, Shape.rectangle().width(288).height(26).radius(1).fill(0x283454).build());
         header.at(6, 5, Node.icon(UiIcon.item(money ? Material.EMERALD : Material.EXPERIENCE_BOTTLE), 16));
-        header.at(27, 9, Node.<FormResponse>text(title).size(TITLE).bold(true).color(WHITE));
+        header.at(27, 9, caption(title, 76, TITLE, WHITE));
         header.at(106, 0, MARKET);
-        header.at(225, 9, Node.<FormResponse>text(messages.text("input_limit")).size(BODY).color(accent));
+        header.at(225, 9, caption(messages.text("input_limit"), 58, BODY, accent));
         bar(header, 1, 25, 286, 1, accent);
         bar(header, 1, 24, 38, 1, accent);
-        header.at(47, 32, Node.<FormResponse>text(messages.text("input_partner", arg("player", partner)))
-                .size(MEDIUM).color(WHITE));
-        header.at(47, 46, Node.<FormResponse>text(messages.text("input_offered")).size(BODY).color(MUTED));
+        header.at(47, 32, caption(messages.text("input_partner"), 54, BODY, MUTED));
+        header.at(105, 31, Node.<FormResponse>text(Text.plain(partner)).size(MEDIUM).color(WHITE));
+        header.at(47, 46, caption(messages.text("input_offered"), 54, BODY, MUTED));
         header.at(105, 46, Node.<FormResponse>text(Text.plain(offered)).size(BODY).color(accent));
-        header.at(47, 59, Node.<FormResponse>text(messages.text("input_available")).size(BODY).color(MUTED));
-        header.at(105, 59, Node.<FormResponse>text(available).size(BODY).color(WHITE));
+        header.at(47, 59, caption(messages.text("input_available"), 54, BODY, MUTED));
+        header.at(105, 59, caption(available, 178, BODY, WHITE));
 
         var panel = Form.builder(title).input(input).build();
         return FormPage.of(panel, response -> response).theme(Theme.DARK).noTitle()
@@ -45,11 +44,17 @@ final class TradeAmountPanel {
                 .style(LayoutPart.PLATE, (s, state) -> s.fill(INK).border(0x57647d))
                 .style(LayoutPart.LEAVE, (s, state) -> s.fill(CARD).textColor(MUTED)
                         .radius(0).bold(false).border(0x0d1120).borderWidth(1))
-                .render(input, FormPart.LABEL, c -> Node.<FormResponse>text(label).color(WHITE))
+                .render(input, FormPart.LABEL, c -> caption(label, 194, BODY, WHITE))
                 .style(FormPart.INPUT, (s, state) -> s.width(194).radius(1).fill(0x0d1120)
                         .border(0x8393b3).textColor(WHITE))
                 .style(FormPart.SUBMIT, (s, state) -> s.fill(accent).textColor(INK).radius(1).bold(true))
                 .build();
+    }
+
+    private static Node<FormResponse> caption(Text text, int width, FontSize size, int color) {
+        return Node.box(Style.builder().width(width).build(),
+                Node.<FormResponse>text(text).size(size).bold(size == TITLE).color(color)
+                        .overflow(Node.Overflow.ELLIPSIS));
     }
 
     // Two striped market stalls under a square moon, shared by both forms.
